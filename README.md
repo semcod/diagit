@@ -3,7 +3,7 @@
 
 ## AI Cost Tracking
 
-![PyPI](https://img.shields.io/badge/pypi-costs-blue) ![Version](https://img.shields.io/badge/version-0.5.0-blue) ![Python](https://img.shields.io/badge/python-3.11+-blue) ![License](https://img.shields.io/badge/license-Apache--2.0-green)
+![PyPI](https://img.shields.io/badge/pypi-costs-blue) ![Version](https://img.shields.io/badge/version-0.6.0-blue) ![Python](https://img.shields.io/badge/python-3.11+-blue) ![License](https://img.shields.io/badge/license-Apache--2.0-green)
 ![AI Cost](https://img.shields.io/badge/AI%20Cost-$0.45-orange) ![Human Time](https://img.shields.io/badge/Human%20Time-1.0h-blue) ![Model](https://img.shields.io/badge/Model-openrouter%2Fqwen%2Fqwen3--coder--next-lightgrey)
 
 - 🤖 **LLM usage:** $0.4500 (3 commits)
@@ -38,6 +38,7 @@ diagit uri 'diagit://fleet/query/summary'
 diagit remote audit --organization subactor
 diagit remote summary --organization subactor
 diagit plan governance --organization subactor --output governance.json
+diagit plan repairs --organization subactor --output-dir repair-plans
 diagit plan governance --organization legacy-org \
   --rename-default-to-main --archive-unmerged --output governance.json
 diagit onedev status \
@@ -147,6 +148,15 @@ checks before materializing a Planfile ticket. OneDev then owns Doctor → Repai
 remains `submitted`; only validator evidence can satisfy the terminal EQL.
 The referenced `diagit-repair-delegation.pl.aql` decision model is packaged with
 the wheel, so the envelope never relies on an unresolved model name.
+
+`diagit plan repairs` compiles the latest remote audit into one independently
+authorizable plan per affected repository plus a
+`diagit.repair-plan-set/v1` manifest. It selects only diagnostics whose
+registered repair URI delegates to OneDev, deduplicates them into a bounded
+instruction, and preserves the source audit run ID. `--code` can be repeated
+to restrict generation to specific delegable diagnostic codes. Generating the
+set never submits work; each plan still requires its own digest-bound authority
+grant before `diagit apply` can cross the OneDev boundary.
 
 The audit uses only local Git metadata. Ahead/behind values therefore describe
 the locally known upstream refs and do not imply a network refresh.

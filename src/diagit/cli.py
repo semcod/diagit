@@ -72,6 +72,10 @@ def _parser() -> argparse.ArgumentParser:
     repair.add_argument("--task-id", required=True)
     repair.add_argument("--instruction-file", type=Path, required=True)
     repair.add_argument("--output", type=Path, required=True)
+    repairs = plan_commands.add_parser("repairs")
+    repairs.add_argument("--organization", required=True)
+    repairs.add_argument("--output-dir", type=Path, required=True)
+    repairs.add_argument("--code", action="append", dest="codes")
     restore = plan_commands.add_parser("restore")
     restore.add_argument("--repository", required=True)
     restore.add_argument("--branch", required=True)
@@ -141,6 +145,10 @@ def _control_dispatch(service: ControlService, args: argparse.Namespace) -> dict
         if args.plan_command == "restore":
             return service.generate_restore_plan(
                 args.repository, args.branch, args.tag, args.expected_head, args.output
+            )
+        if args.plan_command == "repairs":
+            return service.generate_repair_plans_from_findings(
+                args.organization, args.output_dir, codes=args.codes
             )
         instruction = args.instruction_file.read_text(encoding="utf-8")
         return service.generate_repair_plan(args.repository, args.task_id, instruction, args.output)

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.0 - 2026-08-08
+
+- Added deterministic repair-plan sets compiled from registered findings in
+  the latest organization audit.
+- Added a versioned repair-plan-set schema and per-repository AQL planfiles for
+  OneDev Doctor, Repair, and Validator delegation.
+- Enforced consistency between the package, project, and `VERSION` versions.
+
 ## 0.5.0 - 2026-08-08
 
 - Added structured pull-request mergeability, check-rollup, and timestamp

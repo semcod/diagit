@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
+import os
 import time
 import uuid
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +20,7 @@ from diagit.control_dsl import (
     restore_plan,
     write_plan,
 )
+from diagit.diagnostics import diagnostic
 from diagit.domain import finding
 from diagit.infrastructure.event_store import EventStore
 from diagit.infrastructure.github import GitHubProvider
@@ -174,6 +179,110 @@ class ControlService:
             "action_count": 1,
             "output": str(output.resolve()),
         }
+
+    def generate_repair_plans_from_findings(
+        self,
+        organization: str,
+        output_dir: Path,
+        *,
+        codes: list[str] | None = None,
+    ) -> dict[str, Any]:
+        latest = self.projection.latest_organization(organization)
+        if latest is None:
+            raise ValueError(f"organization has no completed audit: {organization}")
+        requested_codes = set(codes or [])
+        for code in requested_codes:
+            definition = diagnostic(code)
+            if not definition.repair_uri.startswith("diagit://onedev/"):
+                raise ValueError(f"diagnostic is not delegable to OneDev: {code}")
+
+        run_id, snapshots = latest
+        output_dir = output_dir.expanduser().resolve()
+        output_dir.mkdir(parents=True, exist_ok=True)
+        generated: list[dict[str, Any]] = []
+        events: list[audit_pb2.AuditEvent] = []
+        for snapshot in sorted(snapshots, key=lambda item: item.repository_id):
+            selected = [
+                item
+                for item in snapshot.findings
+                if (not requested_codes or item.code in requested_codes)
+                and diagnostic(item.code).repair_uri.startswith("diagit://onedev/")
+            ]
+            if not selected:
+                continue
+            counts = Counter(item.code for item in selected)
+            definitions = [diagnostic(code) for code in sorted(counts)]
+            instruction_lines = [
+                f"Resolve Diagit findings from audit {run_id} for {snapshot.repository_id}.",
+                "Preserve unrelated changes. Run the repository verification gate and return independent validator evidence.",
+                "Findings:",
+            ]
+            for definition in definitions:
+                matches = sorted(
+                    (item for item in selected if item.code == definition.code),
+                    key=lambda item: item.fingerprint,
+                )
+                samples = [
+                    ", ".join(f"{key}={value}" for key, value in sorted(item.evidence.items()))
+                    for item in matches[:3]
+                    if item.evidence
+                ]
+                evidence = f" Evidence: {'; '.join(samples)}." if samples else ""
+                if len(matches) > len(samples):
+                    evidence += f" Additional occurrences: {len(matches) - len(samples)}."
+                instruction_lines.append(
+                    f"- {definition.diagnostic_id} {definition.code} x{counts[definition.code]}: "
+                    f"{definition.message}{evidence}"
+                )
+            instruction = "\n".join(instruction_lines)
+            if len(instruction) > 2000:
+                instruction = instruction[:1960].rstrip() + "\n[Evidence truncated; re-audit current state.]"
+            identity = "\0".join(
+                [snapshot.repository_id, run_id, *sorted(item.fingerprint for item in selected)]
+            )
+            task_id = "diagit-" + hashlib.sha256(identity.encode()).hexdigest()[:20]
+            plan = repair_plan(
+                repository_id=snapshot.repository_id,
+                task_id=task_id,
+                instruction=instruction,
+                source_run_id=run_id,
+            )
+            filename = snapshot.repository_id.replace("/", "--") + ".repair.json"
+            plan_path = output_dir / filename
+            write_plan(plan, plan_path)
+            events.append(
+                audit_pb2.AuditEvent(
+                    stream_id=plan.plan_id,
+                    control_plan_generated=audit_pb2.ControlPlanGenerated(plan=plan),
+                )
+            )
+            generated.append(
+                {
+                    "repository_id": snapshot.repository_id,
+                    "diagnostic_ids": [definition.diagnostic_id for definition in definitions],
+                    "finding_count": len(selected),
+                    "plan_id": plan.plan_id,
+                    "digest": plan.digest,
+                    "path": filename,
+                }
+            )
+        if events:
+            self._record(events)
+        manifest = {
+            "schema": "diagit.repair-plan-set/v1",
+            "organization": organization,
+            "source_run_id": run_id,
+            "plan_count": len(generated),
+            "finding_count": sum(int(item["finding_count"]) for item in generated),
+            "plans": generated,
+        }
+        manifest_path = output_dir / "manifest.json"
+        descriptor = os.open(manifest_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        os.fchmod(descriptor, 0o600)
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            json.dump(manifest, handle, indent=2, sort_keys=True)
+            handle.write("\n")
+        return {**manifest, "output": str(manifest_path)}
 
     def audit_onedev(self) -> dict[str, Any]:
         if self.onedev is None:

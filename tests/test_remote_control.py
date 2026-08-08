@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from diagit.application.control_service import ControlService
-from diagit.control_dsl import AUTHORITY_SCHEMA
+from diagit.control_dsl import AUTHORITY_SCHEMA, load_plan
 from diagit.infrastructure.github import GitHubCliProvider, remote_findings
 from diagit.v1 import audit_pb2
 
@@ -180,6 +180,56 @@ def test_repair_plan_submits_to_onedev_lifecycle(tmp_path: Path) -> None:
         "task_control_error": "",
         "findings": [],
     }
+    service.close()
+
+
+def test_repair_plans_are_derived_from_registered_findings(tmp_path: Path) -> None:
+    class RepairableGitHub(FakeGitHub):
+        @staticmethod
+        def audit_organization(organization: str) -> list[audit_pb2.RemoteRepositorySnapshot]:
+            snapshot = audit_pb2.RemoteRepositorySnapshot(
+                repository_id=f"{organization}/core",
+                default_branch="main",
+                branches=[
+                    audit_pb2.BranchSnapshot(
+                        name="main", head_sha="a" * 40, merged_into_main=True
+                    ),
+                    audit_pb2.BranchSnapshot(
+                        name="fix/broken", head_sha="b" * 40, merged_into_main=False
+                    ),
+                ],
+            )
+            snapshot.findings.extend(remote_findings(snapshot))
+            return [snapshot]
+
+    service = ControlService(tmp_path / "state", RepairableGitHub())
+    audit = service.audit_organization("subactor")
+    output_dir = tmp_path / "repairs"
+    result = service.generate_repair_plans_from_findings("subactor", output_dir)
+    assert result["source_run_id"] == audit["run_id"]
+    assert result["plan_count"] == 1
+    assert result["finding_count"] == 1
+    assert result["plans"][0]["diagnostic_ids"] == ["DIAGIT-GOV-003"]
+    manifest = json.loads((output_dir / "manifest.json").read_text())
+    assert manifest["schema"] == "diagit.repair-plan-set/v1"
+    assert (output_dir / "manifest.json").stat().st_mode & 0o077 == 0
+    plan = load_plan(output_dir / "subactor--core.repair.json")
+    assert plan.source_run_id == audit["run_id"]
+    instruction = plan.actions[0].parameters["instruction"]
+    assert "DIAGIT-GOV-003 UNMERGED_REMOTE_BRANCH x1" in instruction
+    assert "branch=fix/broken" in instruction
+    assert len(instruction) <= 2000
+    assert plan.process_envelope.aql[0].model == "diagit-repair-delegation.pl.aql"
+    service.close()
+
+
+def test_repair_plan_set_rejects_non_delegable_diagnostic(tmp_path: Path) -> None:
+    service = ControlService(tmp_path / "state", FakeGitHub())
+    service.audit_organization("subactor")
+    with pytest.raises(ValueError, match="not delegable"):
+        service.generate_repair_plans_from_findings(
+            "subactor", tmp_path / "repairs", codes=["OPEN_PULL_REQUEST"]
+        )
     service.close()
 
 

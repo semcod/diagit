@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "diagit://schema/repair-plan-set/v1",
+  "title": "Diagit repair plan set",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "organization", "source_run_id", "plan_count", "finding_count", "plans"],
+  "properties": {
+    "schema": {"const": "diagit.repair-plan-set/v1"},
+    "organization": {"type": "string", "minLength": 1},
+    "source_run_id": {"type": "string", "minLength": 1},
+    "plan_count": {"type": "integer", "minimum": 0},
+    "finding_count": {"type": "integer", "minimum": 0},
+    "plans": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["repository_id", "diagnostic_ids", "finding_count", "plan_id", "digest", "path"],
+        "properties": {
+          "repository_id": {"type": "string", "pattern": "^[^/]+/[^/]+$"},
+          "diagnostic_ids": {"type": "array", "items": {"type": "string", "pattern": "^DIAGIT-[A-Z]+-[0-9]{3}$"}},
+          "finding_count": {"type": "integer", "minimum": 1},
+          "plan_id": {"type": "string", "minLength": 1},
+          "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+          "path": {"type": "string", "pattern": "^[^/]+\\.repair\\.json$"}
+        }
+      }
+    }
+  }
+}

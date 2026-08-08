@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import json
+import tomllib
 from importlib.resources import files
+from pathlib import Path
 
+import diagit
 from diagit.diagnostics import diagnostic, diagnostics_catalog, registry
 from diagit.domain import finding
 from diagit.v1 import audit_pb2
@@ -22,6 +25,10 @@ def test_registry_has_unique_stable_ids_and_packaged_schema() -> None:
         files("diagit").joinpath("schemas/diagnostic-registry.v2.schema.json").read_text()
     )
     assert current_schema["$id"] == "diagit://schema/diagnostic-registry/v2"
+    plan_set_schema = json.loads(
+        files("diagit").joinpath("schemas/repair-plan-set.v1.schema.json").read_text()
+    )
+    assert plan_set_schema["$id"] == "diagit://schema/repair-plan-set/v1"
 
 
 def test_finding_is_enriched_from_registry() -> None:
@@ -36,3 +43,10 @@ def test_catalog_is_sorted_and_machine_readable() -> None:
     catalog = diagnostics_catalog()
     assert catalog == sorted(catalog, key=lambda item: item["id"])
     assert diagnostic("PROBE_FAILED").severity_name == "CRITICAL"
+
+
+def test_package_versions_are_consistent() -> None:
+    root = Path(__file__).parents[1]
+    declared = (root / "VERSION").read_text(encoding="utf-8").strip()
+    project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
+    assert diagit.__version__ == declared == project["project"]["version"]
