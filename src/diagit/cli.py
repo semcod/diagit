@@ -34,6 +34,34 @@ def default_state_dir() -> Path:
     return Path(os.environ.get("DIAGIT_STATE_DIR", base / "diagit"))
 
 
+def _github_provider() -> GitHubCliProvider:
+    vault_url = os.environ.get("DIAGIT_VAULT_URL", "").strip()
+    if not vault_url:
+        return GitHubCliProvider()
+    try:
+        from subactor_credential_vault import VaultLeaseClient  # type: ignore[import-untyped]
+    except ImportError as error:
+        raise RuntimeError("diagit_vault_client_unavailable") from error
+    client = VaultLeaseClient(
+        vault_url,
+        Path(os.environ.get("DIAGIT_VAULT_SERVICE_TOKEN_FILE", "secrets/browser-agent-service-token")),
+    )
+    entry_id = os.environ.get("DIAGIT_GITHUB_VAULT_ENTRY_ID", "github-cli-runtime")
+
+    def credential() -> str:
+        return str(client.lease(
+            entry_id=entry_id,
+            origin="https://github.com",
+            field="api_key",
+            actor="bot:diagit",
+            purpose="diagit.github.control",
+            ticket_id=os.environ.get("DIAGIT_TICKET_ID", ""),
+            grant_id=os.environ.get("DIAGIT_GRANT_ID", ""),
+        ).value)
+
+    return GitHubCliProvider(credential_provider=credential)
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="diagit", description="Read-only audit of a local Git fleet")
     parser.add_argument("--state-dir", type=Path, default=default_state_dir())
@@ -186,7 +214,7 @@ def main(argv: list[str] | None = None) -> int:
             os.environ.get("ONEDEV_AGENT_USER", "onedev-admin"),
             Path(os.environ.get("ONEDEV_AGENT_PASSWORD_FILE", "secrets/onedev-admin-password")),
         )
-        control = ControlService(args.state_dir, GitHubCliProvider(), operator_onedev)
+        control = ControlService(args.state_dir, _github_provider(), operator_onedev)
         try:
             return OperatorService(
                 detect_scope(Path.cwd()),
@@ -232,7 +260,7 @@ def main(argv: list[str] | None = None) -> int:
         onedev = None
         if args.command in {"apply", "onedev"}:
             onedev = OneDevControlClient(args.onedev_url, args.onedev_user, args.onedev_password_file)
-        control = ControlService(args.state_dir, GitHubCliProvider(), onedev)
+        control = ControlService(args.state_dir, _github_provider(), onedev)
         try:
             result = _control_dispatch(control, args)
         finally:

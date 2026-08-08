@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
 from urllib.parse import quote
@@ -142,8 +143,31 @@ def _pull_check_state(row: dict[str, object]) -> str:
 class GitHubCliProvider:
     """Use authenticated gh without exposing its token in arguments or logs."""
 
-    def __init__(self, executable: str = "gh") -> None:
+    def __init__(
+        self,
+        executable: str = "gh",
+        credential_provider: Callable[[], str] | None = None,
+        credential_ttl_seconds: int = 20,
+    ) -> None:
         self.executable = executable
+        self.credential_provider = credential_provider
+        self.credential_ttl_seconds = credential_ttl_seconds
+        self._credential = ""
+        self._credential_expires_at = 0.0
+
+    def _environment(self) -> dict[str, str]:
+        environment = dict(os.environ)
+        if self.credential_provider is None:
+            return environment
+        now = time.monotonic()
+        if now >= self._credential_expires_at:
+            credential = self.credential_provider()
+            if not credential:
+                raise GitHubError("github_vault_lease_empty")
+            self._credential = credential
+            self._credential_expires_at = now + self.credential_ttl_seconds
+        environment["GH_TOKEN"] = self._credential
+        return environment
 
     def _run(self, args: Sequence[str], *, allow_failure: bool = False) -> str:
         result = subprocess.run(
@@ -152,6 +176,7 @@ class GitHubCliProvider:
             capture_output=True,
             text=True,
             timeout=60,
+            env=self._environment(),
         )
         if result.returncode and not allow_failure:
             raise GitHubError((result.stderr.strip() or f"gh exited {result.returncode}")[:1000])

@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -117,6 +119,33 @@ def authority(path: Path, digest: str, actions: list[str]) -> None:
         encoding="utf-8",
     )
     path.chmod(0o600)
+
+
+def test_github_provider_injects_a_cached_vault_lease_only_into_process_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    leases: list[str] = []
+    environments: list[dict[str, str]] = []
+    commands: list[object] = []
+
+    def credential() -> str:
+        leases.append("requested")
+        return "provider-token"
+
+    def run(command: object, **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        commands.append(command)
+        environments.append(kwargs["env"])
+        return subprocess.CompletedProcess(command, 0, "{}", "")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    provider = GitHubCliProvider(credential_provider=credential)
+    provider._run(("api", "graphql"))
+    provider._run(("api", "graphql"))
+    assert leases == ["requested"]
+    assert [environment["GH_TOKEN"] for environment in environments] == [
+        "provider-token", "provider-token"
+    ]
+    assert "provider-token" not in repr(commands)
 
 
 def test_remote_audit_plan_apply_and_rebuild(tmp_path: Path) -> None:
