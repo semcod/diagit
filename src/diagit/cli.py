@@ -8,18 +8,18 @@ import os
 from pathlib import Path
 from typing import Any
 
-from git_audit.application.service import AuditService
-from git_audit.messages import AuditFleet, Findings, FleetSummary, RebuildProjection, RepositoryReport
-from git_audit.uri import parse_process_uri
+from diagit.application.service import AuditService
+from diagit.messages import AuditFleet, Findings, FleetSummary, RebuildProjection, RepositoryReport
+from diagit.uri import parse_process_uri
 
 
 def default_state_dir() -> Path:
     base = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local" / "state"))
-    return Path(os.environ.get("GIT_AUDIT_STATE_DIR", base / "git-audit"))
+    return Path(os.environ.get("DIAGIT_STATE_DIR", base / "diagit"))
 
 
 def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="git-audit", description="Read-only audit of a local Git fleet")
+    parser = argparse.ArgumentParser(prog="diagit", description="Read-only audit of a local Git fleet")
     parser.add_argument("--state-dir", type=Path, default=default_state_dir())
     subparsers = parser.add_subparsers(dest="command", required=True)
     audit = subparsers.add_parser("audit")

@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from git_audit.application.service import AuditService
-from git_audit.messages import AuditFleet, Findings, FleetSummary, RebuildProjection, RepositoryReport
+from diagit.application.service import AuditService
+from diagit.messages import AuditFleet, Findings, FleetSummary, RebuildProjection, RepositoryReport
 
 
 def test_audit_projects_and_rebuilds(fleet: Path, tmp_path: Path) -> None:

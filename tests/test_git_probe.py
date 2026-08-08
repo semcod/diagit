@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from git_audit.infrastructure.git_probe import discover_repositories, inspect_repository
+from diagit.infrastructure.git_probe import discover_repositories, inspect_repository
 
 
 def test_discovers_only_owner_repository_depth(fleet: Path) -> None:

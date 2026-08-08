@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from git_audit.infrastructure.event_store import CorruptEventStore, EventStore
-from git_audit.v1 import audit_pb2
+from diagit.infrastructure.event_store import CorruptEventStore, EventStore
+from diagit.v1 import audit_pb2
 
 
 def test_protobuf_events_round_trip_with_monotonic_sequences(tmp_path: Path) -> None:

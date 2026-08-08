@@ -6,7 +6,7 @@ import hashlib
 from collections.abc import Mapping
 from typing import Any
 
-from git_audit.v1 import audit_pb2
+from diagit.v1 import audit_pb2
 
 
 def finding(

@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path, PurePosixPath
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from git_audit.messages import AuditFleet, Findings, FleetSummary, RebuildProjection, RepositoryReport
+from diagit.messages import AuditFleet, Findings, FleetSummary, RebuildProjection, RepositoryReport
 
 Process = AuditFleet | RebuildProjection | FleetSummary | RepositoryReport | Findings
 
@@ -16,8 +16,8 @@ class InvalidProcessUri(ValueError):
 
 def parse_process_uri(uri: str) -> Process:
     parsed = urlsplit(uri)
-    if parsed.scheme != "git-audit" or parsed.fragment:
-        raise InvalidProcessUri("URI must use git-audit:// and must not contain a fragment")
+    if parsed.scheme != "diagit" or parsed.fragment:
+        raise InvalidProcessUri("URI must use diagit:// and must not contain a fragment")
     path = PurePosixPath(unquote(parsed.path))
     parts = tuple(part for part in path.parts if part != "/")
     query = parse_qs(parsed.query, strict_parsing=True)
@@ -41,4 +41,4 @@ def parse_process_uri(uri: str) -> Process:
         return RepositoryReport(repository_id=f"{parts[0]}/{parts[1]}")
     if parsed.netloc == "projection" and parts == ("rebuild",) and not query:
         return RebuildProjection()
-    raise InvalidProcessUri("URI is not in the git-audit process catalog")
+    raise InvalidProcessUri("URI is not in the diagit process catalog")

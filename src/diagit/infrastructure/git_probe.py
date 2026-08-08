@@ -7,8 +7,8 @@ import re
 import subprocess
 from pathlib import Path
 
-from git_audit.domain import derive_findings
-from git_audit.v1 import audit_pb2
+from diagit.domain import derive_findings
+from diagit.v1 import audit_pb2
 
 _CREDENTIALS = re.compile(r"(?P<scheme>://)[^/@]+@")
 _README_NAMES = ("README", "README.md", "README.rst", "README.txt")
@@ -62,7 +62,7 @@ def _has_local_verify(repo: Path) -> bool:
     if pyproject.is_file():
         try:
             text = pyproject.read_text(encoding="utf-8")
-            if re.search(r"(?m)^\s*(?:git-audit\s+)?verify\s*=", text):
+            if re.search(r"(?m)^\s*(?:diagit\s+)?verify\s*=", text):
                 return True
         except (OSError, UnicodeError):
             pass

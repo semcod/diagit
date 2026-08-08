@@ -11,7 +11,7 @@ from typing import BinaryIO
 
 from google.protobuf.message import DecodeError
 
-from git_audit.v1 import audit_pb2
+from diagit.v1 import audit_pb2
 
 
 class CorruptEventStore(RuntimeError):

@@ -9,12 +9,12 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-from git_audit.domain import finding
-from git_audit.infrastructure.event_store import EventStore
-from git_audit.infrastructure.git_probe import GitProbeError, discover_repositories, inspect_repository
-from git_audit.infrastructure.projection import Projection
-from git_audit.messages import AuditFleet, Findings, FleetSummary, RebuildProjection, RepositoryReport
-from git_audit.v1 import audit_pb2
+from diagit.domain import finding
+from diagit.infrastructure.event_store import EventStore
+from diagit.infrastructure.git_probe import GitProbeError, discover_repositories, inspect_repository
+from diagit.infrastructure.projection import Projection
+from diagit.messages import AuditFleet, Findings, FleetSummary, RebuildProjection, RepositoryReport
+from diagit.v1 import audit_pb2
 
 
 def _inspect_or_failure(path: Path, root: Path) -> audit_pb2.RepositorySnapshot:

@@ -1,6 +1,6 @@
 syntax = "proto3";
 
-package git_audit.v1;
+package diagit.v1;
 
 import "google/protobuf/timestamp.proto";
 
