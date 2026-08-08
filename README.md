@@ -176,7 +176,7 @@ data, never a command:
 ```sh
 diagit plan repair \
   --repository subactor/core \
-  --task-id repair-code \
+  --task-id 0004_node-domain-tickets \
   --instruction-file repair-instruction.txt \
   --output repair.json
 ```

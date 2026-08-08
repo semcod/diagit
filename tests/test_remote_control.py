@@ -291,6 +291,7 @@ def test_local_repair_plan_set_filters_repository_and_diagnostic(
     assert result["plans"][0]["repository_id"] == "example/demo"
     plan = load_plan(tmp_path / "plans" / "example--demo.repair.json")
     instruction = plan.actions[0].parameters["instruction"]
+    assert plan.actions[0].parameters["task_id"] == "0003_python-domain-tickets"
     assert "DIAGIT-LLM-001 OPENROUTER_APP_IDENTITY_MISSING" in instruction
     assert "default_app_name=demo" in instruction
     service.close()

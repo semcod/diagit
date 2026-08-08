@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import fnmatch
-import hashlib
 import json
 import os
 import time
@@ -28,6 +27,39 @@ from diagit.infrastructure.github import GitHubProvider
 from diagit.infrastructure.onedev_control import OneDevControlProvider
 from diagit.infrastructure.projection import Projection
 from diagit.v1 import audit_pb2
+
+_SKILL_BY_TRAIT = {
+    "python": "0003_python-domain-tickets",
+    "node": "0004_node-domain-tickets",
+    "go": "0005_go-domain-tickets",
+    "rust": "0006_rust-domain-tickets",
+    "php": "0007_php-domain-tickets",
+    "java": "0008_java-domain-tickets",
+    "docker": "0009_docker-domain-tickets",
+    "make": "0010_make-domain-tickets",
+}
+_SKILL_BY_SUFFIX = (
+    ((".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"), _SKILL_BY_TRAIT["node"]),
+    ((".py",), _SKILL_BY_TRAIT["python"]),
+    ((".go",), _SKILL_BY_TRAIT["go"]),
+    ((".rs",), _SKILL_BY_TRAIT["rust"]),
+    ((".php",), _SKILL_BY_TRAIT["php"]),
+    ((".java",), _SKILL_BY_TRAIT["java"]),
+)
+
+
+def _repair_skill(
+    snapshot: audit_pb2.RepositorySnapshot | audit_pb2.RemoteRepositorySnapshot,
+    findings: list[audit_pb2.Finding],
+) -> str:
+    usage_files = ",".join(item.evidence.get("usage_files", "") for item in findings).lower()
+    for suffixes, skill_id in _SKILL_BY_SUFFIX:
+        if any(suffix in usage_files for suffix in suffixes):
+            return skill_id
+    for trait in getattr(snapshot, "traits", ()):
+        if trait in _SKILL_BY_TRAIT:
+            return _SKILL_BY_TRAIT[trait]
+    return "0002_integration-selfcheck"
 
 
 class ControlService:
@@ -282,10 +314,7 @@ class ControlService:
             instruction = "\n".join(instruction_lines)
             if len(instruction) > 2000:
                 instruction = instruction[:1960].rstrip() + "\n[Evidence truncated; re-audit current state.]"
-            identity = "\0".join(
-                [snapshot.repository_id, run_id, *sorted(item.fingerprint for item in selected)]
-            )
-            task_id = "diagit-" + hashlib.sha256(identity.encode()).hexdigest()[:20]
+            task_id = _repair_skill(snapshot, selected)
             plan = repair_plan(
                 repository_id=snapshot.repository_id,
                 task_id=task_id,
