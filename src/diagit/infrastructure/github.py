@@ -26,14 +26,37 @@ query($organization: String!) {
         name isArchived
         defaultBranchRef { name }
         refs(refPrefix: "refs/heads/", first: 100) {
-          totalCount pageInfo { hasNextPage }
+          totalCount pageInfo { hasNextPage endCursor }
           nodes { name target { oid } }
         }
         pullRequests(states: OPEN, first: 100, orderBy: {field: CREATED_AT, direction: ASC}) {
-          totalCount pageInfo { hasNextPage }
+          totalCount pageInfo { hasNextPage endCursor }
           nodes { number title isDraft url headRefName baseRefName headRefOid }
         }
       }
+    }
+  }
+}
+"""
+
+_REPOSITORY_REFS_PAGE_QUERY = """
+query($owner: String!, $repository: String!, $after: String!) {
+  repository(owner: $owner, name: $repository) {
+    refs(refPrefix: "refs/heads/", first: 100, after: $after) {
+      pageInfo { hasNextPage endCursor }
+      nodes { name target { oid } }
+    }
+  }
+}
+"""
+
+_REPOSITORY_PULLS_PAGE_QUERY = """
+query($owner: String!, $repository: String!, $after: String!) {
+  repository(owner: $owner, name: $repository) {
+    pullRequests(states: OPEN, first: 100, after: $after, orderBy: {field: CREATED_AT, direction: ASC})
+    {
+      pageInfo { hasNextPage endCursor }
+      nodes { number title isDraft url headRefName baseRefName headRefOid }
     }
   }
 }
@@ -80,6 +103,48 @@ class GitHubCliProvider:
             raise GitHubError((result.stderr.strip() or f"gh exited {result.returncode}")[:1000])
         return result.stdout if result.returncode == 0 else ""
 
+    def _remaining_connection_nodes(
+        self,
+        *,
+        owner: str,
+        repository: str,
+        connection: str,
+        page_info: dict[str, object],
+    ) -> list[dict[str, object]]:
+        nodes: list[dict[str, object]] = []
+        query = (
+            _REPOSITORY_REFS_PAGE_QUERY
+            if connection == "refs"
+            else _REPOSITORY_PULLS_PAGE_QUERY
+        )
+        while page_info.get("hasNextPage"):
+            cursor = page_info.get("endCursor")
+            if not isinstance(cursor, str) or not cursor:
+                raise GitHubError(f"missing pagination cursor for {owner}/{repository}:{connection}")
+            payload = json.loads(
+                self._run(
+                    (
+                        "api",
+                        "graphql",
+                        "-f",
+                        f"query={query}",
+                        "-F",
+                        f"owner={owner}",
+                        "-F",
+                        f"repository={repository}",
+                        "-F",
+                        f"after={cursor}",
+                    )
+                )
+            )
+            repository_data = payload.get("data", {}).get("repository")
+            page = repository_data.get(connection) if isinstance(repository_data, dict) else None
+            if not isinstance(page, dict):
+                raise GitHubError(f"pagination failed for {owner}/{repository}:{connection}")
+            nodes.extend(node for node in page.get("nodes", []) if isinstance(node, dict))
+            page_info = page.get("pageInfo") or {}
+        return nodes
+
     def audit_organization(self, organization: str) -> list[audit_pb2.RemoteRepositorySnapshot]:
         if not _OWNER.fullmatch(organization):
             raise GitHubError(f"invalid organization: {organization}")
@@ -97,8 +162,25 @@ class GitHubCliProvider:
         for row in repositories.get("nodes", []):
             refs = row.get("refs") or {}
             pulls = row.get("pullRequests") or {}
-            if refs.get("pageInfo", {}).get("hasNextPage") or pulls.get("pageInfo", {}).get("hasNextPage"):
-                raise GitHubError(f"{organization}/{row.get('name')} exceeds the bounded 100-item window")
+            owner, repository = organization, row["name"]
+            branch_rows = list(refs.get("nodes", []))
+            branch_rows.extend(
+                self._remaining_connection_nodes(
+                    owner=owner,
+                    repository=repository,
+                    connection="refs",
+                    page_info=refs.get("pageInfo") or {},
+                )
+            )
+            pull_rows = list(pulls.get("nodes", []))
+            pull_rows.extend(
+                self._remaining_connection_nodes(
+                    owner=owner,
+                    repository=repository,
+                    connection="pullRequests",
+                    page_info=pulls.get("pageInfo") or {},
+                )
+            )
             snapshot = audit_pb2.RemoteRepositorySnapshot(
                 repository_id=f"{organization}/{row['name']}",
                 default_branch=(row.get("defaultBranchRef") or {}).get("name", ""),
@@ -107,7 +189,7 @@ class GitHubCliProvider:
                     audit_pb2.BranchSnapshot(
                         name=branch["name"], head_sha=(branch.get("target") or {}).get("oid", "")
                     )
-                    for branch in refs.get("nodes", [])
+                    for branch in branch_rows
                 ],
                 open_pull_requests=[
                     audit_pb2.PullRequestSnapshot(
@@ -119,7 +201,7 @@ class GitHubCliProvider:
                         draft=bool(pull.get("isDraft")),
                         url=pull.get("url", ""),
                     )
-                    for pull in pulls.get("nodes", [])
+                    for pull in pull_rows
                 ],
             )
             for branch in snapshot.branches:
@@ -127,14 +209,21 @@ class GitHubCliProvider:
                     branch.merged_into_main = branch.name == "main"
                     continue
                 owner, repository = _identity(snapshot.repository_id)
-                comparison = json.loads(
-                    self._run(
-                        (
-                            "api",
-                            f"repos/{owner}/{repository}/compare/main...{quote(branch.name, safe='')}",
-                        )
-                    )
+                comparison_raw = self._run(
+                    (
+                        "api",
+                        f"repos/{owner}/{repository}/compare/main...{quote(branch.name, safe='')}",
+                    ),
+                    allow_failure=True,
                 )
+                if not comparison_raw:
+                    # GitHub returns 404 for valid branches with disconnected history.
+                    # Conservatively classify them as unmerged instead of aborting the fleet audit.
+                    branch.ahead_of_main = 1
+                    branch.behind_main = 0
+                    branch.merged_into_main = False
+                    continue
+                comparison = json.loads(comparison_raw)
                 branch.ahead_of_main = int(comparison.get("ahead_by", 0))
                 branch.behind_main = int(comparison.get("behind_by", 0))
                 branch.merged_into_main = branch.ahead_of_main == 0

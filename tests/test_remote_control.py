@@ -172,3 +172,66 @@ def test_branch_delete_tolerates_bounded_eventual_consistency(monkeypatch: pytes
     github = EventuallyConsistentGitHub()
     assert github.delete_branch("subactor/core", "fix/test", "b" * 40) == "deleted"
     assert github.reads == 3
+
+
+def test_remote_audit_paginates_branches_and_keeps_disconnected_history() -> None:
+    class PaginatedGitHub(GitHubCliProvider):
+        def _run(self, args: tuple[str, ...], *, allow_failure: bool = False) -> str:
+            endpoint = next((arg for arg in args if arg.startswith("repos/")), "")
+            if endpoint:
+                assert allow_failure is True
+                return ""
+            query = next(arg.removeprefix("query=") for arg in args if arg.startswith("query="))
+            if "organization(login:" in query:
+                return json.dumps(
+                    {
+                        "data": {
+                            "organization": {
+                                "repositories": {
+                                    "pageInfo": {"hasNextPage": False},
+                                    "nodes": [
+                                        {
+                                            "name": "core",
+                                            "isArchived": False,
+                                            "defaultBranchRef": {"name": "main"},
+                                            "refs": {
+                                                "pageInfo": {
+                                                    "hasNextPage": True,
+                                                    "endCursor": "cursor-1",
+                                                },
+                                                "nodes": [
+                                                    {"name": "main", "target": {"oid": "a" * 40}}
+                                                ],
+                                            },
+                                            "pullRequests": {
+                                                "pageInfo": {"hasNextPage": False},
+                                                "nodes": [],
+                                            },
+                                        }
+                                    ],
+                                }
+                            }
+                        }
+                    }
+                )
+            return json.dumps(
+                {
+                    "data": {
+                        "repository": {
+                            "refs": {
+                                "pageInfo": {"hasNextPage": False, "endCursor": None},
+                                "nodes": [
+                                    {"name": "orphan", "target": {"oid": "b" * 40}}
+                                ],
+                            }
+                        }
+                    }
+                }
+            )
+
+    snapshots = PaginatedGitHub().audit_organization("subactor")
+    assert [branch.name for branch in snapshots[0].branches] == ["main", "orphan"]
+    orphan = snapshots[0].branches[1]
+    assert orphan.merged_into_main is False
+    assert orphan.ahead_of_main == 1
+    assert "UNMERGED_REMOTE_BRANCH" in {item.code for item in snapshots[0].findings}
