@@ -1,0 +1,33 @@
+from __future__ import annotations
+
+import json
+from importlib.resources import files
+
+from diagit.diagnostics import diagnostic, diagnostics_catalog, registry
+from diagit.domain import finding
+from diagit.v1 import audit_pb2
+
+
+def test_registry_has_unique_stable_ids_and_packaged_schema() -> None:
+    definitions = registry()
+    assert len(definitions) == 18
+    assert len({item.diagnostic_id for item in definitions.values()}) == len(definitions)
+    assert files("diagit").joinpath("diagnostics.v1.json").is_file()
+    schema = json.loads(
+        files("diagit").joinpath("schemas/diagnostic-registry.v1.schema.json").read_text()
+    )
+    assert schema["$id"] == "diagit://schema/diagnostic-registry/v1"
+
+
+def test_finding_is_enriched_from_registry() -> None:
+    item = finding("DETACHED_HEAD", audit_pb2.SEVERITY_ERROR, "Repository has a detached HEAD.")
+    assert item.diagnostic_id == "DIAGIT-GIT-002"
+    assert item.category == "git-state"
+    assert item.error_class == "integrity"
+    assert item.retryable is False
+
+
+def test_catalog_is_sorted_and_machine_readable() -> None:
+    catalog = diagnostics_catalog()
+    assert catalog == sorted(catalog, key=lambda item: item["id"])
+    assert diagnostic("PROBE_FAILED").severity_name == "CRITICAL"

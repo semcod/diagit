@@ -1,0 +1,24 @@
+{
+  "schema": "diagit.diagnostic-registry/v1",
+  "version": 1,
+  "diagnostics": [
+    {"id":"DIAGIT-GIT-001","code":"EMPTY_REPOSITORY","category":"git-state","severity":"INFO","error_class":"state","retryable":false,"message":"Repository has no commits yet."},
+    {"id":"DIAGIT-GIT-002","code":"DETACHED_HEAD","category":"git-state","severity":"ERROR","error_class":"integrity","retryable":false,"message":"Repository has a detached HEAD.","repair_uri":"diagit://repository/{repository}/repair/attach-main"},
+    {"id":"DIAGIT-GIT-003","code":"DIRTY_WORKTREE","category":"git-state","severity":"WARNING","error_class":"state","retryable":false,"message":"Repository contains uncommitted changes."},
+    {"id":"DIAGIT-GIT-004","code":"NO_ORIGIN","category":"git-remote","severity":"WARNING","error_class":"configuration","retryable":false,"message":"Repository has no origin remote."},
+    {"id":"DIAGIT-GIT-005","code":"NO_UPSTREAM","category":"git-remote","severity":"INFO","error_class":"configuration","retryable":false,"message":"Current branch has no upstream."},
+    {"id":"DIAGIT-GIT-006","code":"AHEAD_OF_UPSTREAM","category":"git-remote","severity":"WARNING","error_class":"state","retryable":false,"message":"Local branch contains commits absent from its locally known upstream."},
+    {"id":"DIAGIT-GIT-007","code":"BEHIND_UPSTREAM","category":"git-remote","severity":"WARNING","error_class":"state","retryable":true,"message":"Local branch lacks commits present in its locally known upstream."},
+    {"id":"DIAGIT-META-001","code":"NO_README","category":"repository-metadata","severity":"WARNING","error_class":"policy","retryable":false,"message":"Repository has no root README."},
+    {"id":"DIAGIT-META-002","code":"NO_LICENSE","category":"repository-metadata","severity":"INFO","error_class":"policy","retryable":false,"message":"Repository has no root license file."},
+    {"id":"DIAGIT-CI-001","code":"NO_CI_OR_LOCAL_VERIFY","category":"verification","severity":"WARNING","error_class":"configuration","retryable":false,"message":"Repository declares neither a GitHub workflow nor a local verification entry point."},
+    {"id":"DIAGIT-PROBE-001","code":"PROBE_FAILED","category":"observation","severity":"CRITICAL","error_class":"availability","retryable":true,"message":"Repository inspection failed."},
+    {"id":"DIAGIT-GOV-001","code":"DEFAULT_BRANCH_NOT_MAIN","category":"governance","severity":"ERROR","error_class":"policy","retryable":false,"message":"Remote repository default branch is not main.","repair_uri":"diagit://github/{repository}/default-branch/rename-main"},
+    {"id":"DIAGIT-GOV-002","code":"EXTRA_REMOTE_BRANCHES","category":"governance","severity":"WARNING","error_class":"policy","retryable":false,"message":"Remote repository contains branches other than main."},
+    {"id":"DIAGIT-GOV-003","code":"UNMERGED_REMOTE_BRANCH","category":"governance","severity":"ERROR","error_class":"integrity","retryable":false,"message":"Remote branch contains commits absent from main and requires Repair/Validator review.","repair_uri":"diagit://onedev/{repository}/doctor-repair-validator"},
+    {"id":"DIAGIT-PR-001","code":"OPEN_PULL_REQUEST","category":"pull-request","severity":"WARNING","error_class":"state","retryable":false,"message":"Remote repository contains an open pull request."},
+    {"id":"DIAGIT-PR-002","code":"OPEN_PR_REQUIRES_VALIDATION","category":"pull-request","severity":"ERROR","error_class":"integrity","retryable":false,"message":"Open pull request head is not contained in main.","repair_uri":"diagit://onedev/{repository}/doctor-repair-validator"},
+    {"id":"DIAGIT-CTL-001","code":"ONEDEV_TASK_CONTROL_UNAVAILABLE","category":"control-plane","severity":"CRITICAL","error_class":"availability","retryable":true,"message":"OneDev Doctor/Repair/Validator task control is unavailable."},
+    {"id":"DIAGIT-CTL-002","code":"ONEDEV_NO_EXECUTION_ELIGIBLE_REPOSITORIES","category":"control-plane","severity":"WARNING","error_class":"configuration","retryable":false,"message":"OneDev has no repository with complete execution authority and validation gates."}
+  ]
+}

@@ -3,7 +3,7 @@
 
 ## AI Cost Tracking
 
-![PyPI](https://img.shields.io/badge/pypi-costs-blue) ![Version](https://img.shields.io/badge/version-0.3.0-blue) ![Python](https://img.shields.io/badge/python-3.11+-blue) ![License](https://img.shields.io/badge/license-Apache--2.0-green)
+![PyPI](https://img.shields.io/badge/pypi-costs-blue) ![Version](https://img.shields.io/badge/version-0.4.0-blue) ![Python](https://img.shields.io/badge/python-3.11+-blue) ![License](https://img.shields.io/badge/license-Apache--2.0-green)
 ![AI Cost](https://img.shields.io/badge/AI%20Cost-$0.45-orange) ![Human Time](https://img.shields.io/badge/Human%20Time-1.0h-blue) ![Model](https://img.shields.io/badge/Model-openrouter%2Fqwen%2Fqwen3--coder--next-lightgrey)
 
 - 🤖 **LLM usage:** $0.4500 (3 commits)
@@ -32,10 +32,14 @@ diagit audit --root ~/github
 diagit query summary
 diagit query findings --severity SEVERITY_CRITICAL
 diagit query repo subactor/core
+diagit diagnostics list
+diagit diagnostics show DIRTY_WORKTREE
 diagit uri 'diagit://fleet/query/summary'
 diagit remote audit --organization subactor
 diagit remote summary --organization subactor
 diagit plan governance --organization subactor --output governance.json
+diagit plan governance --organization legacy-org \
+  --rename-default-to-main --archive-unmerged --output governance.json
 diagit onedev status \
   --onedev-password-file /path/to/onedev-admin-password
 ```
@@ -43,6 +47,20 @@ diagit onedev status \
 The default state directory is `$XDG_STATE_HOME/diagit`, or
 `~/.local/state/diagit`. Override it with `--state-dir` or
 `DIAGIT_STATE_DIR`.
+
+## Diagnostic registry
+
+Every finding keeps its concise compatibility code, such as
+`DIRTY_WORKTREE`, and is enriched from the packaged
+`diagit.diagnostic-registry/v1` catalog with a stable identifier such as
+`DIAGIT-GIT-003`, category, severity, error class, retryability, and an optional
+repair URI. The registry is the source of truth: emitting an unknown code or a
+severity/message that differs from its definition fails closed.
+
+The four severities have consistent operational meaning: `INFO` records useful
+state, `WARNING` requires planned attention, `ERROR` blocks the requested
+invariant, and `CRITICAL` means the audit or control boundary itself is not
+trustworthy or available.
 
 ## Architecture
 
@@ -73,9 +91,13 @@ Remote audit observations can be compiled into the versioned
 `diagit.control-plan/v1` JSON DSL. Every executable plan embeds a
 `subactor.process-envelope.v2` with all four governed definitions: AQL authority,
 transport-independent OQL operations, exact URI processes, and EQL expectations.
-A governance plan closes an open pull request
-or deletes an extra branch only when the branch head is already contained in
-`main`. Unmerged branches are emitted as blockers for Repair/Validator review.
+A governance plan closes an open pull request or deletes an extra branch only
+when the branch head is already contained in `main`. By default, unmerged
+branches remain blockers. The explicit `--archive-unmerged` policy first creates
+and independently validates a deterministic `diagit/archive/<branch>-<sha>` tag,
+then permits branch deletion and PR closure through dependent URI steps.
+`--rename-default-to-main` safely migrates a default branch only when `main`
+does not already exist and the observed head SHA still matches.
 
 Applying a plan requires a separate mode-0600 `diagit.authority-grant/v1` file.
 The grant must name the organization and allowed action kinds, bind the exact
@@ -86,6 +108,15 @@ is explicit:
 diagit apply governance.json \
   --authority-file authority.json \
   --confirm-apply
+```
+
+An archived branch can be restored through a separately authorized plan:
+
+```sh
+diagit plan restore --repository owner/repository --branch fix/recover \
+  --tag diagit/archive/fix/recover-0123456789ab \
+  --expected-head 0123456789abcdef0123456789abcdef01234567 \
+  --output restore.json
 ```
 
 For code repair, generate a single OneDev handoff action. The instruction is
@@ -116,7 +147,7 @@ the locally known upstream refs and do not imply a network refresh.
 ## Development
 
 ```sh
-python -m grpc_tools.protoc -Iproto --python_out=src proto/diagit/v1/audit.proto
+python -m grpc_tools.protoc -Iproto --python_out=src --pyi_out=src proto/diagit/v1/audit.proto
 scripts/verify
 ```
 

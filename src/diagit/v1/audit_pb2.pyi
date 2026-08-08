@@ -24,6 +24,9 @@ class ControlActionKind(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     CONTROL_ACTION_CLOSE_PULL_REQUEST: _ClassVar[ControlActionKind]
     CONTROL_ACTION_DELETE_BRANCH: _ClassVar[ControlActionKind]
     CONTROL_ACTION_SUBMIT_REPAIR: _ClassVar[ControlActionKind]
+    CONTROL_ACTION_RENAME_BRANCH_TO_MAIN: _ClassVar[ControlActionKind]
+    CONTROL_ACTION_ARCHIVE_BRANCH: _ClassVar[ControlActionKind]
+    CONTROL_ACTION_RESTORE_BRANCH: _ClassVar[ControlActionKind]
 SEVERITY_UNSPECIFIED: Severity
 SEVERITY_INFO: Severity
 SEVERITY_WARNING: Severity
@@ -33,9 +36,12 @@ CONTROL_ACTION_UNSPECIFIED: ControlActionKind
 CONTROL_ACTION_CLOSE_PULL_REQUEST: ControlActionKind
 CONTROL_ACTION_DELETE_BRANCH: ControlActionKind
 CONTROL_ACTION_SUBMIT_REPAIR: ControlActionKind
+CONTROL_ACTION_RENAME_BRANCH_TO_MAIN: ControlActionKind
+CONTROL_ACTION_ARCHIVE_BRANCH: ControlActionKind
+CONTROL_ACTION_RESTORE_BRANCH: ControlActionKind
 
 class Finding(_message.Message):
-    __slots__ = ("code", "severity", "message", "fingerprint", "evidence")
+    __slots__ = ("code", "severity", "message", "fingerprint", "evidence", "diagnostic_id", "category", "error_class", "retryable")
     class EvidenceEntry(_message.Message):
         __slots__ = ("key", "value")
         KEY_FIELD_NUMBER: _ClassVar[int]
@@ -48,12 +54,20 @@ class Finding(_message.Message):
     MESSAGE_FIELD_NUMBER: _ClassVar[int]
     FINGERPRINT_FIELD_NUMBER: _ClassVar[int]
     EVIDENCE_FIELD_NUMBER: _ClassVar[int]
+    DIAGNOSTIC_ID_FIELD_NUMBER: _ClassVar[int]
+    CATEGORY_FIELD_NUMBER: _ClassVar[int]
+    ERROR_CLASS_FIELD_NUMBER: _ClassVar[int]
+    RETRYABLE_FIELD_NUMBER: _ClassVar[int]
     code: str
     severity: Severity
     message: str
     fingerprint: str
     evidence: _containers.ScalarMap[str, str]
-    def __init__(self, code: _Optional[str] = ..., severity: _Optional[_Union[Severity, str]] = ..., message: _Optional[str] = ..., fingerprint: _Optional[str] = ..., evidence: _Optional[_Mapping[str, str]] = ...) -> None: ...
+    diagnostic_id: str
+    category: str
+    error_class: str
+    retryable: bool
+    def __init__(self, code: _Optional[str] = ..., severity: _Optional[_Union[Severity, str]] = ..., message: _Optional[str] = ..., fingerprint: _Optional[str] = ..., evidence: _Optional[_Mapping[str, str]] = ..., diagnostic_id: _Optional[str] = ..., category: _Optional[str] = ..., error_class: _Optional[str] = ..., retryable: _Optional[bool] = ...) -> None: ...
 
 class RepositorySnapshot(_message.Message):
     __slots__ = ("repository_id", "path", "branch", "head_sha", "upstream", "remote_url", "dirty", "changed_files", "untracked_files", "ahead", "behind", "last_commit_unix", "traits", "workflow_count", "has_local_verify", "has_readme", "has_license", "findings")

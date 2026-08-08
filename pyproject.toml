@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "diagit"
-version = "0.3.0"
+version = "0.4.0"
 description = "Git fleet diagnostics and AQL-governed control plans with CQRS, event sourcing, protobuf, and URI processes."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -34,7 +34,7 @@ git-diagit = "diagit.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-diagit = ["py.typed", "aql/*.aql", "schemas/*.json"]
+diagit = ["py.typed", "diagnostics.v1.json", "aql/*.aql", "schemas/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -13,6 +13,7 @@ from diagit.control_dsl import (
     load_plan,
     process_envelope_dict,
     repair_plan,
+    restore_plan,
     write_plan,
 )
 from diagit.domain import finding
@@ -90,12 +91,25 @@ class ControlService:
     def organization_summary(self, organization: str) -> dict[str, Any]:
         return self.projection.organization_summary(organization)
 
-    def generate_governance_plan(self, organization: str, output: Path) -> dict[str, Any]:
+    def generate_governance_plan(
+        self,
+        organization: str,
+        output: Path,
+        *,
+        archive_unmerged: bool = False,
+        rename_default_to_main: bool = False,
+    ) -> dict[str, Any]:
         latest = self.projection.latest_organization(organization)
         if latest is None:
             raise ValueError(f"organization has no completed audit: {organization}")
         run_id, snapshots = latest
-        plan = governance_plan(organization, run_id, snapshots)
+        plan = governance_plan(
+            organization,
+            run_id,
+            snapshots,
+            archive_unmerged=archive_unmerged,
+            rename_default_to_main=rename_default_to_main,
+        )
         write_plan(plan, output)
         self._record(
             [
@@ -111,6 +125,32 @@ class ControlService:
             "digest": plan.digest,
             "action_count": len(plan.actions),
             "blocker_count": len(plan.blockers),
+            "output": str(output.resolve()),
+        }
+
+    def generate_restore_plan(
+        self, repository_id: str, branch: str, tag: str, expected_head: str, output: Path
+    ) -> dict[str, Any]:
+        plan = restore_plan(
+            repository_id=repository_id,
+            branch=branch,
+            tag=tag,
+            expected_head=expected_head,
+        )
+        write_plan(plan, output)
+        self._record(
+            [
+                audit_pb2.AuditEvent(
+                    stream_id=plan.plan_id,
+                    control_plan_generated=audit_pb2.ControlPlanGenerated(plan=plan),
+                )
+            ]
+        )
+        return {
+            "status": "generated",
+            "plan_id": plan.plan_id,
+            "digest": plan.digest,
+            "action_count": 1,
             "output": str(output.resolve()),
         }
 
@@ -264,6 +304,32 @@ class ControlService:
                 action.repository_id, branch, action.parameters["expected_head"]
             )
             return result, f"github://{action.repository_id}/branch/{branch}?state=absent", "validated"
+        if action.kind == audit_pb2.CONTROL_ACTION_RENAME_BRANCH_TO_MAIN:
+            branch = action.parameters["branch"]
+            result = self.github.rename_branch_to_main(
+                action.repository_id, branch, action.parameters["expected_head"]
+            )
+            return result, f"github://{action.repository_id}/branch/main?state=default", "validated"
+        if action.kind == audit_pb2.CONTROL_ACTION_ARCHIVE_BRANCH:
+            branch = action.parameters["branch"]
+            tag = action.parameters["tag"]
+            result = self.github.archive_branch(
+                action.repository_id,
+                branch,
+                action.parameters["expected_head"],
+                tag,
+            )
+            return result, f"github://{action.repository_id}/tag/{tag}?state=present", "validated"
+        if action.kind == audit_pb2.CONTROL_ACTION_RESTORE_BRANCH:
+            branch = action.parameters["branch"]
+            tag = action.parameters["tag"]
+            result = self.github.restore_branch(
+                action.repository_id,
+                branch,
+                action.parameters["expected_head"],
+                tag,
+            )
+            return result, f"github://{action.repository_id}/branch/{branch}?state=present", "validated"
         if action.kind == audit_pb2.CONTROL_ACTION_SUBMIT_REPAIR:
             if self.onedev is None:
                 raise RuntimeError("OneDev control adapter is not configured")

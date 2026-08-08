@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.0 - 2026-08-08
+
+- Added the versioned `diagit.diagnostic-registry/v1` catalog with stable
+  `DIAGIT-<DOMAIN>-NNN` identifiers and compatibility codes.
+- Enriched protobuf findings and CQRS queries with category, error class, and
+  retryability while preserving prior event compatibility.
+- Added paginated GitHub branch/PR observation and fail-closed handling for
+  disconnected histories.
+- Added `diagit diagnostics list/show` and packaged registry validation.
+- Added authority-gated branch rename, archive-before-delete, and restore
+  operations with exact-SHA preconditions and ordered URI dependencies.
+
 ## 0.3.0 - 2026-08-08
 
 - Embedded a complete `subactor.process-envelope.v2` in executable control

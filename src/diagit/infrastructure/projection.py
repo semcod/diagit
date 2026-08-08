@@ -27,7 +27,9 @@ CREATE TABLE IF NOT EXISTS repositories (
 CREATE TABLE IF NOT EXISTS findings (
   run_id TEXT NOT NULL, repository_id TEXT NOT NULL, code TEXT NOT NULL,
   severity INTEGER NOT NULL, message TEXT NOT NULL, fingerprint TEXT NOT NULL,
-  evidence_json TEXT NOT NULL
+  evidence_json TEXT NOT NULL, diagnostic_id TEXT NOT NULL DEFAULT '',
+  category TEXT NOT NULL DEFAULT '', error_class TEXT NOT NULL DEFAULT '',
+  retryable INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS findings_run_idx ON findings(run_id, severity, code);
 CREATE TABLE IF NOT EXISTS organization_runs (
@@ -54,6 +56,20 @@ class Projection:
         self.connection = sqlite3.connect(path)
         self.connection.row_factory = sqlite3.Row
         self.connection.executescript(_SCHEMA)
+        columns = {
+            str(row["name"])
+            for row in self.connection.execute("PRAGMA table_info(findings)").fetchall()
+        }
+        migrations = {
+            "diagnostic_id": "TEXT NOT NULL DEFAULT ''",
+            "category": "TEXT NOT NULL DEFAULT ''",
+            "error_class": "TEXT NOT NULL DEFAULT ''",
+            "retryable": "INTEGER NOT NULL DEFAULT 0",
+        }
+        for name, declaration in migrations.items():
+            if name not in columns:
+                self.connection.execute(f"ALTER TABLE findings ADD COLUMN {name} {declaration}")
+        self.connection.commit()
 
     @property
     def last_sequence(self) -> int:
@@ -112,7 +128,10 @@ class Projection:
                         (value.run_id, snapshot.repository_id),
                     )
                     self.connection.executemany(
-                        "INSERT INTO findings VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        """INSERT INTO findings
+                        (run_id, repository_id, code, severity, message, fingerprint, evidence_json,
+                         diagnostic_id, category, error_class, retryable)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                         [
                             (
                                 value.run_id,
@@ -122,6 +141,10 @@ class Projection:
                                 item.message,
                                 item.fingerprint,
                                 json.dumps(dict(item.evidence), sort_keys=True),
+                                item.diagnostic_id,
+                                item.category,
+                                item.error_class,
+                                int(item.retryable),
                             )
                             for item in snapshot.findings
                         ],
@@ -274,7 +297,8 @@ class Projection:
             values.append(severity_value)
         values.append(max(1, min(limit, 1000)))
         rows = self.connection.execute(
-            f"""SELECT repository_id, code, severity, message, fingerprint, evidence_json
+            f"""SELECT repository_id, code, severity, message, fingerprint, evidence_json,
+            diagnostic_id, category, error_class, retryable
             FROM findings WHERE {" AND ".join(clauses)}
             ORDER BY severity DESC, repository_id, code LIMIT ?""",
             values,
@@ -283,6 +307,10 @@ class Projection:
             {
                 **{key: row[key] for key in ("repository_id", "code", "message", "fingerprint")},
                 "severity": audit_pb2.Severity.Name(row["severity"]),
+                "diagnostic_id": row["diagnostic_id"],
+                "category": row["category"],
+                "error_class": row["error_class"],
+                "retryable": bool(row["retryable"]),
                 "evidence": json.loads(row["evidence_json"]),
             }
             for row in rows

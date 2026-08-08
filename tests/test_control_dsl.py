@@ -14,6 +14,7 @@ from diagit.control_dsl import (
     load_authority,
     load_plan,
     repair_plan,
+    restore_plan,
     write_plan,
 )
 from diagit.v1 import audit_pb2
@@ -45,8 +46,8 @@ def test_governance_plan_is_deterministic_and_ordered() -> None:
     assert first == second
     assert first.digest
     assert [action.kind for action in first.actions] == [
-        audit_pb2.CONTROL_ACTION_CLOSE_PULL_REQUEST,
         audit_pb2.CONTROL_ACTION_DELETE_BRANCH,
+        audit_pb2.CONTROL_ACTION_CLOSE_PULL_REQUEST,
     ]
 
 
@@ -70,6 +71,41 @@ def test_governance_plan_blocks_unmerged_branch_and_pull_request() -> None:
         "OPEN_PR_REQUIRES_VALIDATION",
         "UNMERGED_REMOTE_BRANCH",
     }
+
+
+def test_governance_can_archive_unmerged_branch_before_delete_and_close() -> None:
+    snapshot = remote_snapshot()
+    snapshot.branches[1].merged_into_main = False
+    snapshot.branches[1].ahead_of_main = 2
+    plan = governance_plan("subactor", "run-1", [snapshot], archive_unmerged=True)
+    assert [action.kind for action in plan.actions] == [
+        audit_pb2.CONTROL_ACTION_ARCHIVE_BRANCH,
+        audit_pb2.CONTROL_ACTION_DELETE_BRANCH,
+        audit_pb2.CONTROL_ACTION_CLOSE_PULL_REQUEST,
+    ]
+    archive, delete, close = plan.actions
+    assert archive.parameters["tag"] == f"diagit/archive/fix/test-{'b' * 12}"
+    assert delete.parameters["depends_on_action_id"] == archive.action_id
+    assert close.parameters["depends_on_action_id"] == archive.action_id
+    steps = {step.id: step for step in plan.process_envelope.uri}
+    archive_step = next(step.id for step in steps.values() if step.uri == archive.process_uri)
+    assert next(step for step in steps.values() if step.uri == delete.process_uri).depends_on == [
+        archive_step
+    ]
+
+
+def test_governance_can_rename_only_default_branch_to_main() -> None:
+    snapshot = audit_pb2.RemoteRepositorySnapshot(
+        repository_id="subactor/legacy",
+        default_branch="master",
+        branches=[audit_pb2.BranchSnapshot(name="master", head_sha="c" * 40)],
+    )
+    plan = governance_plan(
+        "subactor", "run-1", [snapshot], rename_default_to_main=True
+    )
+    assert len(plan.actions) == 1
+    assert plan.actions[0].kind == audit_pb2.CONTROL_ACTION_RENAME_BRANCH_TO_MAIN
+    assert plan.actions[0].parameters["expected_head"] == "c" * 40
 
 
 def test_plan_digest_detects_tampering(tmp_path: Path) -> None:
@@ -113,3 +149,15 @@ def test_authority_is_private_expiring_and_bound_to_plan(tmp_path: Path) -> None
     grant.chmod(0o644)
     with pytest.raises(ControlPlanError, match="group or others"):
         load_authority(grant, plan)
+
+
+def test_restore_plan_is_authority_gated_and_exact_sha_bound() -> None:
+    plan = restore_plan(
+        repository_id="subactor/core",
+        branch="fix/recover",
+        tag="diagit/archive/fix/recover-abc123",
+        expected_head="d" * 40,
+    )
+    assert plan.actions[0].kind == audit_pb2.CONTROL_ACTION_RESTORE_BRANCH
+    assert plan.actions[0].parameters["expected_head"] == "d" * 40
+    assert plan.process_envelope.aql[0].allow == ["github.branch.restore"]

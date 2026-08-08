@@ -12,17 +12,23 @@ from typing import Any, cast
 
 from google.protobuf.json_format import MessageToDict, ParseDict
 
+from diagit.domain import finding
 from diagit.v1 import audit_pb2
 
 PLAN_SCHEMA = "diagit.control-plan/v1"
 AUTHORITY_SCHEMA = "diagit.authority-grant/v1"
 PROCESS_ENVELOPE_SCHEMA = "subactor.process-envelope.v2"
 _IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:/-]{0,199}")
+_SHA = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+_GIT_REF = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,199}")
 
 _ACTION_OPERATIONS = {
     audit_pb2.CONTROL_ACTION_CLOSE_PULL_REQUEST: "github.pull_request.close",
     audit_pb2.CONTROL_ACTION_DELETE_BRANCH: "github.branch.delete",
     audit_pb2.CONTROL_ACTION_SUBMIT_REPAIR: "onedev.repair.delegate",
+    audit_pb2.CONTROL_ACTION_RENAME_BRANCH_TO_MAIN: "github.branch.rename_main",
+    audit_pb2.CONTROL_ACTION_ARCHIVE_BRANCH: "github.branch.archive",
+    audit_pb2.CONTROL_ACTION_RESTORE_BRANCH: "github.branch.restore",
 }
 
 
@@ -66,17 +72,23 @@ def _process_envelope(
     processes: list[audit_pb2.UriProcess] = []
     expectations: list[audit_pb2.EqlExpectation] = []
     allowed: list[str] = []
+    action_steps = {action.action_id: f"execute-{index}" for index, action in enumerate(actions, start=1)}
     for index, action in enumerate(actions, start=1):
         operation = _ACTION_OPERATIONS.get(action.kind)
         if operation is None:
             raise ControlPlanError(f"unsupported action in process envelope: {action.kind}")
         step_id = f"execute-{index}"
+        dependency_action = action.parameters.get("depends_on_action_id", "")
+        if dependency_action and dependency_action not in action_steps:
+            raise ControlPlanError("control action references an unknown dependency action")
+        dependencies = [action_steps[dependency_action]] if dependency_action else []
         allowed.append(operation)
         operations.append(
             audit_pb2.OqlOperation(
                 id=step_id,
                 op=operation,
                 target=action.repository_id,
+                depends_on=dependencies,
             )
         )
         processes.append(
@@ -85,6 +97,7 @@ def _process_envelope(
                 uri=action.process_uri,
                 actor="bot:diagit",
                 payload={"action_id": action.action_id, "repository_id": action.repository_id},
+                depends_on=dependencies,
                 human_approval=False,
             )
         )
@@ -168,12 +181,17 @@ def validate_process_envelope(plan: audit_pb2.ControlPlan) -> None:
             raise ControlPlanError("AQL denies the requested OQL operation")
 
     step_ids = set(processes)
+    step_order = {process.id: index for index, process in enumerate(envelope.uri, start=1)}
     for process in envelope.uri:
         if any(dependency not in step_ids for dependency in process.depends_on):
             raise ControlPlanError("URI process has an unknown dependency")
+        if any(step_order[dependency] >= step_order[process.id] for dependency in process.depends_on):
+            raise ControlPlanError("URI process dependency must precede the dependent step")
     for operation in envelope.oql:
         if any(dependency not in step_ids for dependency in operation.depends_on):
             raise ControlPlanError("OQL operation has an unknown dependency")
+        if any(step_order[dependency] >= step_order[operation.id] for dependency in operation.depends_on):
+            raise ControlPlanError("OQL operation dependency must precede the dependent step")
     if any(
         not expectation.verified_by and not expectation.verified_by_control
         for expectation in envelope.eql
@@ -195,51 +213,73 @@ def governance_plan(
     organization: str,
     source_run_id: str,
     snapshots: list[audit_pb2.RemoteRepositorySnapshot],
+    *,
+    archive_unmerged: bool = False,
+    rename_default_to_main: bool = False,
 ) -> audit_pb2.ControlPlan:
     actions: list[audit_pb2.ControlAction] = []
     blockers: list[audit_pb2.Finding] = []
     for snapshot in sorted(snapshots, key=lambda item: item.repository_id):
-        if snapshot.archived or snapshot.default_branch != "main":
-            blockers.extend(item for item in snapshot.findings if item.code == "DEFAULT_BRANCH_NOT_MAIN")
+        if snapshot.archived:
+            blockers.extend(snapshot.findings)
             continue
-        merged_branches = {branch.name: branch for branch in snapshot.branches if branch.merged_into_main}
-        for pull in sorted(snapshot.open_pull_requests, key=lambda item: item.number):
-            if pull.head_branch not in merged_branches:
-                blockers.append(
-                    audit_pb2.Finding(
-                        code="OPEN_PR_REQUIRES_VALIDATION",
-                        severity=audit_pb2.SEVERITY_ERROR,
-                        message="Open pull request head is not contained in main.",
-                        fingerprint=action_id(
-                            "blocked_pull_request",
-                            snapshot.repository_id,
-                            {"number": str(pull.number), "head_sha": pull.head_sha},
-                        ),
-                        evidence={"repository": snapshot.repository_id, "number": str(pull.number)},
+        if snapshot.default_branch != "main":
+            default = next(
+                (branch for branch in snapshot.branches if branch.name == snapshot.default_branch),
+                None,
+            )
+            main_exists = any(branch.name == "main" for branch in snapshot.branches)
+            if rename_default_to_main and default is not None and not main_exists:
+                parameters = {"branch": default.name, "expected_head": default.head_sha}
+                actions.append(
+                    audit_pb2.ControlAction(
+                        action_id=action_id("rename_branch_to_main", snapshot.repository_id, parameters),
+                        kind=audit_pb2.CONTROL_ACTION_RENAME_BRANCH_TO_MAIN,
+                        repository_id=snapshot.repository_id,
+                        process_uri=f"diagit://github/{snapshot.repository_id}/branch/{default.name}/rename-main",
+                        parameters=parameters,
                     )
                 )
-                continue
-            parameters = {"number": str(pull.number), "expected_head": pull.head_sha}
-            actions.append(
-                audit_pb2.ControlAction(
-                    action_id=action_id("close_pull_request", snapshot.repository_id, parameters),
-                    kind=audit_pb2.CONTROL_ACTION_CLOSE_PULL_REQUEST,
-                    repository_id=snapshot.repository_id,
-                    process_uri=f"diagit://github/{snapshot.repository_id}/pull-request/{pull.number}/close",
-                    parameters=parameters,
+            else:
+                blockers.extend(
+                    item for item in snapshot.findings if item.code == "DEFAULT_BRANCH_NOT_MAIN"
                 )
-            )
+            continue
+        merged_branches = {branch.name: branch for branch in snapshot.branches if branch.merged_into_main}
+        archive_actions: dict[tuple[str, str], str] = {}
         for branch in sorted(snapshot.branches, key=lambda item: item.name):
             if branch.name == "main":
                 continue
             if not branch.merged_into_main:
-                blockers.extend(
-                    item
-                    for item in snapshot.findings
-                    if item.code == "UNMERGED_REMOTE_BRANCH" and item.evidence.get("branch") == branch.name
+                if not archive_unmerged:
+                    blockers.extend(
+                        item
+                        for item in snapshot.findings
+                        if item.code == "UNMERGED_REMOTE_BRANCH"
+                        and item.evidence.get("branch") == branch.name
+                    )
+                    continue
+                tag = f"diagit/archive/{branch.name}-{branch.head_sha[:12]}"
+                archive_parameters = {
+                    "branch": branch.name,
+                    "expected_head": branch.head_sha,
+                    "tag": tag,
+                }
+                archive_id = action_id("archive_branch", snapshot.repository_id, archive_parameters)
+                actions.append(
+                    audit_pb2.ControlAction(
+                        action_id=archive_id,
+                        kind=audit_pb2.CONTROL_ACTION_ARCHIVE_BRANCH,
+                        repository_id=snapshot.repository_id,
+                        process_uri=f"diagit://github/{snapshot.repository_id}/branch/{branch.name}/archive",
+                        parameters=archive_parameters,
+                    )
                 )
-                continue
+                archive_actions[(branch.name, branch.head_sha)] = archive_id
             parameters = {"branch": branch.name, "expected_head": branch.head_sha}
+            dependency = archive_actions.get((branch.name, branch.head_sha))
+            if dependency:
+                parameters["depends_on_action_id"] = dependency
             actions.append(
                 audit_pb2.ControlAction(
                     action_id=action_id("delete_branch", snapshot.repository_id, parameters),
@@ -249,7 +289,37 @@ def governance_plan(
                     parameters=parameters,
                 )
             )
-    plan_id = "governance-" + hashlib.sha256(f"{organization}\0{source_run_id}".encode()).hexdigest()[:20]
+        for pull in sorted(snapshot.open_pull_requests, key=lambda item: item.number):
+            dependency = archive_actions.get((pull.head_branch, pull.head_sha), "")
+            if pull.head_branch not in merged_branches and not dependency:
+                blockers.append(
+                    finding(
+                        "OPEN_PR_REQUIRES_VALIDATION",
+                        evidence={
+                            "repository": snapshot.repository_id,
+                            "number": str(pull.number),
+                            "head_sha": pull.head_sha,
+                        },
+                    )
+                )
+                continue
+            parameters = {"number": str(pull.number), "expected_head": pull.head_sha}
+            if dependency:
+                parameters["depends_on_action_id"] = dependency
+            actions.append(
+                audit_pb2.ControlAction(
+                    action_id=action_id("close_pull_request", snapshot.repository_id, parameters),
+                    kind=audit_pb2.CONTROL_ACTION_CLOSE_PULL_REQUEST,
+                    repository_id=snapshot.repository_id,
+                    process_uri=f"diagit://github/{snapshot.repository_id}/pull-request/{pull.number}/close",
+                    parameters=parameters,
+                )
+            )
+    plan_material = (
+        f"{organization}\0{source_run_id}\0archive={archive_unmerged}\0"
+        f"rename={rename_default_to_main}"
+    )
+    plan_id = "governance-" + hashlib.sha256(plan_material.encode()).hexdigest()[:20]
     plan = audit_pb2.ControlPlan(
             schema=PLAN_SCHEMA,
             plan_id=plan_id,
@@ -270,6 +340,48 @@ def governance_plan(
             )
         )
         validate_process_envelope(plan)
+    return finalize_plan(plan)
+
+
+def restore_plan(
+    *, repository_id: str, branch: str, tag: str, expected_head: str
+) -> audit_pb2.ControlPlan:
+    if (
+        "/" not in repository_id
+        or branch == "main"
+        or not _GIT_REF.fullmatch(branch)
+        or not _GIT_REF.fullmatch(tag)
+        or any(token in branch or token in tag for token in ("..", "//"))
+        or branch.endswith(("/", ".", ".lock"))
+        or tag.endswith(("/", ".", ".lock"))
+        or not _SHA.fullmatch(expected_head)
+    ):
+        raise ControlPlanError("invalid restore identity")
+    parameters = {"branch": branch, "tag": tag, "expected_head": expected_head}
+    action = audit_pb2.ControlAction(
+        action_id=action_id("restore_branch", repository_id, parameters),
+        kind=audit_pb2.CONTROL_ACTION_RESTORE_BRANCH,
+        repository_id=repository_id,
+        process_uri=f"diagit://github/{repository_id}/branch/{branch}/restore",
+        parameters=parameters,
+    )
+    plan_id = "restore-" + action.action_id[:20]
+    plan = audit_pb2.ControlPlan(
+        schema=PLAN_SCHEMA,
+        plan_id=plan_id,
+        source_run_id="manual",
+        organization=repository_id.split("/", 1)[0],
+        actions=[action],
+        authority_required=True,
+        independent_validation_required=True,
+        process_envelope=_process_envelope(
+            plan_id,
+            [action],
+            reason=f"Restore archived branch {branch} in {repository_id}.",
+            requested_by="human:founder",
+        ),
+    )
+    validate_process_envelope(plan)
     return finalize_plan(plan)
 
 

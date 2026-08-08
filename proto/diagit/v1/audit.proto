@@ -18,6 +18,10 @@ message Finding {
   string message = 3;
   string fingerprint = 4;
   map<string, string> evidence = 5;
+  string diagnostic_id = 6;
+  string category = 7;
+  string error_class = 8;
+  bool retryable = 9;
 }
 
 message RepositorySnapshot {
@@ -107,6 +111,9 @@ enum ControlActionKind {
   CONTROL_ACTION_CLOSE_PULL_REQUEST = 1;
   CONTROL_ACTION_DELETE_BRANCH = 2;
   CONTROL_ACTION_SUBMIT_REPAIR = 3;
+  CONTROL_ACTION_RENAME_BRANCH_TO_MAIN = 4;
+  CONTROL_ACTION_ARCHIVE_BRANCH = 5;
+  CONTROL_ACTION_RESTORE_BRANCH = 6;
 }
 
 message ControlAction {

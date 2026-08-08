@@ -19,6 +19,8 @@ def test_audit_projects_and_rebuilds(fleet: Path, tmp_path: Path) -> None:
     findings = service.query(Findings(severity="SEVERITY_INFO"))
     assert isinstance(findings, list)
     assert findings[0]["repository_id"] == "example/demo"
+    assert findings[0]["diagnostic_id"] == "DIAGIT-GIT-005"
+    assert findings[0]["error_class"] == "configuration"
     report = service.query(RepositoryReport("example/demo"))
     assert report is not None
     assert report["repository_id"] == "example/demo"

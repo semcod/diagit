@@ -16,6 +16,9 @@ class FakeGitHub:
     def __init__(self) -> None:
         self.closed: list[tuple[str, int, str]] = []
         self.deleted: list[tuple[str, str, str]] = []
+        self.archived: list[tuple[str, str, str, str]] = []
+        self.restored: list[tuple[str, str, str, str]] = []
+        self.renamed: list[tuple[str, str, str]] = []
 
     @staticmethod
     def audit_organization(organization: str) -> list[audit_pb2.RemoteRepositorySnapshot]:
@@ -40,6 +43,24 @@ class FakeGitHub:
     def delete_branch(self, repository_id: str, branch: str, expected_head: str) -> str:
         self.deleted.append((repository_id, branch, expected_head))
         return "deleted"
+
+    def archive_branch(
+        self, repository_id: str, branch: str, expected_head: str, tag: str
+    ) -> str:
+        self.archived.append((repository_id, branch, expected_head, tag))
+        return "archived"
+
+    def restore_branch(
+        self, repository_id: str, branch: str, expected_head: str, tag: str
+    ) -> str:
+        self.restored.append((repository_id, branch, expected_head, tag))
+        return "restored"
+
+    def rename_branch_to_main(
+        self, repository_id: str, branch: str, expected_head: str
+    ) -> str:
+        self.renamed.append((repository_id, branch, expected_head))
+        return "renamed"
 
 
 class FakeOneDev:
@@ -235,3 +256,127 @@ def test_remote_audit_paginates_branches_and_keeps_disconnected_history() -> Non
     assert orphan.merged_into_main is False
     assert orphan.ahead_of_main == 1
     assert "UNMERGED_REMOTE_BRANCH" in {item.code for item in snapshots[0].findings}
+
+
+def test_archive_branch_requires_exact_head_and_validates_tag_readback() -> None:
+    class ArchiveGitHub(GitHubCliProvider):
+        def __init__(self) -> None:
+            self.created = False
+
+        def _run(self, args: tuple[str, ...], *, allow_failure: bool = False) -> str:
+            endpoint = next((item for item in args if item.startswith("repos/")), "")
+            if "/git/ref/heads/" in endpoint:
+                return json.dumps({"ref": "refs/heads/fix/test", "object": {"sha": "b" * 40}})
+            if "/git/ref/tags/" in endpoint:
+                if not self.created:
+                    return ""
+                return json.dumps(
+                    {
+                        "ref": f"refs/tags/diagit/archive/fix/test-{'b' * 12}",
+                        "object": {"sha": "b" * 40},
+                    }
+                )
+            if endpoint.endswith("/git/refs") and "POST" in args:
+                self.created = True
+                return "{}"
+            raise AssertionError(args)
+
+    tag = f"diagit/archive/fix/test-{'b' * 12}"
+    github = ArchiveGitHub()
+    assert github.archive_branch("subactor/core", "fix/test", "b" * 40, tag) == "archived"
+    assert github.created is True
+
+
+def test_archive_governance_applies_archive_before_delete_and_close(tmp_path: Path) -> None:
+    class UnmergedGitHub(FakeGitHub):
+        @staticmethod
+        def audit_organization(organization: str) -> list[audit_pb2.RemoteRepositorySnapshot]:
+            snapshot = audit_pb2.RemoteRepositorySnapshot(
+                repository_id=f"{organization}/core",
+                default_branch="main",
+                branches=[
+                    audit_pb2.BranchSnapshot(name="main", head_sha="a" * 40, merged_into_main=True),
+                    audit_pb2.BranchSnapshot(
+                        name="fix/test", head_sha="b" * 40, ahead_of_main=1
+                    ),
+                ],
+                open_pull_requests=[
+                    audit_pb2.PullRequestSnapshot(
+                        number=7, head_branch="fix/test", head_sha="b" * 40
+                    )
+                ],
+            )
+            snapshot.findings.extend(remote_findings(snapshot))
+            return [snapshot]
+
+    github = UnmergedGitHub()
+    service = ControlService(tmp_path / "state", github)
+    service.audit_organization("subactor")
+    plan_path = tmp_path / "archive.json"
+    generated = service.generate_governance_plan(
+        "subactor", plan_path, archive_unmerged=True
+    )
+    grant_path = tmp_path / "grant.json"
+    authority(
+        grant_path,
+        generated["digest"],
+        [
+            "CONTROL_ACTION_ARCHIVE_BRANCH",
+            "CONTROL_ACTION_DELETE_BRANCH",
+            "CONTROL_ACTION_CLOSE_PULL_REQUEST",
+        ],
+    )
+    result = service.apply_plan(plan_path, grant_path)
+    assert result["status"] == "validated"
+    assert github.archived == [
+        ("subactor/core", "fix/test", "b" * 40, f"diagit/archive/fix/test-{'b' * 12}")
+    ]
+    assert github.deleted == [("subactor/core", "fix/test", "b" * 40)]
+    assert github.closed == [("subactor/core", 7, "b" * 40)]
+    service.close()
+
+
+def test_restore_plan_applies_through_control_service(tmp_path: Path) -> None:
+    github = FakeGitHub()
+    service = ControlService(tmp_path / "state", github)
+    plan_path = tmp_path / "restore.json"
+    generated = service.generate_restore_plan(
+        "subactor/core",
+        "fix/recover",
+        "diagit/archive/fix/recover-abc123",
+        "d" * 40,
+        plan_path,
+    )
+    grant_path = tmp_path / "grant.json"
+    authority(grant_path, generated["digest"], ["CONTROL_ACTION_RESTORE_BRANCH"])
+    assert service.apply_plan(plan_path, grant_path)["status"] == "validated"
+    assert github.restored == [
+        ("subactor/core", "fix/recover", "d" * 40, "diagit/archive/fix/recover-abc123")
+    ]
+    service.close()
+
+
+def test_default_branch_rename_applies_through_control_service(tmp_path: Path) -> None:
+    class LegacyGitHub(FakeGitHub):
+        @staticmethod
+        def audit_organization(organization: str) -> list[audit_pb2.RemoteRepositorySnapshot]:
+            snapshot = audit_pb2.RemoteRepositorySnapshot(
+                repository_id=f"{organization}/legacy",
+                default_branch="master",
+                branches=[audit_pb2.BranchSnapshot(name="master", head_sha="e" * 40)],
+            )
+            snapshot.findings.extend(remote_findings(snapshot))
+            return [snapshot]
+
+    github = LegacyGitHub()
+    service = ControlService(tmp_path / "state", github)
+    service.audit_organization("subactor")
+    plan_path = tmp_path / "rename.json"
+    generated = service.generate_governance_plan(
+        "subactor", plan_path, rename_default_to_main=True
+    )
+    grant_path = tmp_path / "grant.json"
+    authority(grant_path, generated["digest"], ["CONTROL_ACTION_RENAME_BRANCH_TO_MAIN"])
+    assert service.apply_plan(plan_path, grant_path)["status"] == "validated"
+    assert github.renamed == [("subactor/legacy", "master", "e" * 40)]
+    service.close()

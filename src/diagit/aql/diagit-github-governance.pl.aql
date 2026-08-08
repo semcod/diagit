@@ -1,5 +1,5 @@
 PROFILE aql:decision/v1
-VERSION: 1
+VERSION: 2
 FLOW apply verified GitHub governance actions:
   META owner "diagit"
   INPUT authority_accepted boolean
@@ -11,7 +11,7 @@ FLOW apply verified GitHub governance actions:
     WHEN authority_accepted == true and head_precondition_matches == true and independent_readback_required == true
     THEN VARIANT "apply_and_read_back"
     AUDIENCE "github"
-    MODULES "github.pull_request.close,github.branch.delete"
+    MODULES "github.pull_request.close,github.branch.delete,github.branch.rename_main,github.branch.archive,github.branch.restore"
     REASON "AQL_AUTHORITY_AND_READBACK_GATES_PASSED"
 
   DECISION reject_missing_gate PRIORITY 200:

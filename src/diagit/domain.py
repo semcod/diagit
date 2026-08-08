@@ -6,24 +6,36 @@ import hashlib
 from collections.abc import Mapping
 from typing import Any
 
+from diagit.diagnostics import diagnostic
 from diagit.v1 import audit_pb2
 
 
 def finding(
     code: str,
-    severity: Any,
-    message: str,
+    severity: Any | None = None,
+    message: str | None = None,
     evidence: Mapping[str, str] | None = None,
 ) -> audit_pb2.Finding:
     """Create a finding with a stable, repository-independent fingerprint."""
+    definition = diagnostic(code)
+    if severity is not None and severity != definition.severity:
+        raise ValueError(f"severity for {code} differs from the diagnostic registry")
+    if message is not None and message != definition.message:
+        raise ValueError(f"message for {code} differs from the diagnostic registry")
     normalized = dict(sorted((evidence or {}).items()))
-    material = "\0".join((code, message, *(f"{key}={value}" for key, value in normalized.items())))
+    material = "\0".join(
+        (definition.diagnostic_id, definition.message, *(f"{key}={value}" for key, value in normalized.items()))
+    )
     return audit_pb2.Finding(
         code=code,
-        severity=severity,
-        message=message,
+        severity=definition.severity,
+        message=definition.message,
         fingerprint=hashlib.sha256(material.encode()).hexdigest(),
         evidence=normalized,
+        diagnostic_id=definition.diagnostic_id,
+        category=definition.category,
+        error_class=definition.error_class,
+        retryable=definition.retryable,
     )
 
 

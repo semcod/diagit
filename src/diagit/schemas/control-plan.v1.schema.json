@@ -107,7 +107,10 @@
             "enum": [
               "CONTROL_ACTION_CLOSE_PULL_REQUEST",
               "CONTROL_ACTION_DELETE_BRANCH",
-              "CONTROL_ACTION_SUBMIT_REPAIR"
+              "CONTROL_ACTION_SUBMIT_REPAIR",
+              "CONTROL_ACTION_RENAME_BRANCH_TO_MAIN",
+              "CONTROL_ACTION_ARCHIVE_BRANCH",
+              "CONTROL_ACTION_RESTORE_BRANCH"
             ]
           },
           "repository_id": {"type": "string", "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"},

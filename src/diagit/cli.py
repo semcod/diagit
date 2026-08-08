@@ -10,6 +10,7 @@ from typing import Any
 
 from diagit.application.control_service import ControlService
 from diagit.application.service import AuditService
+from diagit.diagnostics import diagnostic, diagnostics_catalog
 from diagit.infrastructure.github import GitHubCliProvider
 from diagit.infrastructure.onedev_control import OneDevControlClient
 from diagit.messages import (
@@ -48,6 +49,11 @@ def _parser() -> argparse.ArgumentParser:
     uri = subparsers.add_parser("uri")
     uri.add_argument("process_uri")
     subparsers.add_parser("rebuild")
+    diagnostics = subparsers.add_parser("diagnostics")
+    diagnostic_commands = diagnostics.add_subparsers(dest="diagnostic_command", required=True)
+    diagnostic_commands.add_parser("list")
+    diagnostic_show = diagnostic_commands.add_parser("show")
+    diagnostic_show.add_argument("code")
     remote = subparsers.add_parser("remote")
     remote_commands = remote.add_subparsers(dest="remote_command", required=True)
     remote_audit = remote_commands.add_parser("audit")
@@ -59,11 +65,19 @@ def _parser() -> argparse.ArgumentParser:
     governance = plan_commands.add_parser("governance")
     governance.add_argument("--organization", required=True)
     governance.add_argument("--output", type=Path, required=True)
+    governance.add_argument("--archive-unmerged", action="store_true")
+    governance.add_argument("--rename-default-to-main", action="store_true")
     repair = plan_commands.add_parser("repair")
     repair.add_argument("--repository", required=True)
     repair.add_argument("--task-id", required=True)
     repair.add_argument("--instruction-file", type=Path, required=True)
     repair.add_argument("--output", type=Path, required=True)
+    restore = plan_commands.add_parser("restore")
+    restore.add_argument("--repository", required=True)
+    restore.add_argument("--branch", required=True)
+    restore.add_argument("--tag", required=True)
+    restore.add_argument("--expected-head", required=True)
+    restore.add_argument("--output", type=Path, required=True)
     apply = subparsers.add_parser("apply")
     apply.add_argument("plan", type=Path)
     apply.add_argument("--authority-file", type=Path, required=True)
@@ -118,7 +132,16 @@ def _control_dispatch(service: ControlService, args: argparse.Namespace) -> dict
         return service.organization_summary(args.organization)
     if args.command == "plan":
         if args.plan_command == "governance":
-            return service.generate_governance_plan(args.organization, args.output)
+            return service.generate_governance_plan(
+                args.organization,
+                args.output,
+                archive_unmerged=args.archive_unmerged,
+                rename_default_to_main=args.rename_default_to_main,
+            )
+        if args.plan_command == "restore":
+            return service.generate_restore_plan(
+                args.repository, args.branch, args.tag, args.expected_head, args.output
+            )
         instruction = args.instruction_file.read_text(encoding="utf-8")
         return service.generate_repair_plan(args.repository, args.task_id, instruction, args.output)
     if args.command == "apply":
@@ -136,6 +159,14 @@ def _control_dispatch(service: ControlService, args: argparse.Namespace) -> dict
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     result: dict[str, Any] | list[dict[str, Any]] | None
+    if args.command == "diagnostics":
+        result = (
+            diagnostics_catalog()
+            if args.diagnostic_command == "list"
+            else diagnostic(args.code).as_dict()
+        )
+        print(json.dumps(result, indent=2, sort_keys=True))
+        return 0
     remote_uri = args.command == "uri" and args.process_uri.startswith("diagit://github/")
     if args.command in {"remote", "plan", "apply", "onedev"} or remote_uri:
         onedev = None

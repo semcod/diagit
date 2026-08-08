@@ -74,6 +74,18 @@ class GitHubProvider(Protocol):
 
     def delete_branch(self, repository_id: str, branch: str, expected_head: str) -> str: ...
 
+    def rename_branch_to_main(
+        self, repository_id: str, branch: str, expected_head: str
+    ) -> str: ...
+
+    def archive_branch(
+        self, repository_id: str, branch: str, expected_head: str, tag: str
+    ) -> str: ...
+
+    def restore_branch(
+        self, repository_id: str, branch: str, expected_head: str, tag: str
+    ) -> str: ...
+
 
 def _identity(full_name: str) -> tuple[str, str]:
     try:
@@ -83,6 +95,18 @@ def _identity(full_name: str) -> tuple[str, str]:
     if not _OWNER.fullmatch(owner) or not _REPOSITORY.fullmatch(repository):
         raise GitHubError(f"invalid repository identity: {full_name}")
     return owner, repository
+
+
+def _validate_ref_name(value: str, *, kind: str) -> None:
+    forbidden = ("..", "//", "@{", "\\", "~", "^", ":", "?", "*", "[")
+    if (
+        not value
+        or value.startswith(("-", "/", "."))
+        or value.endswith(("/", ".", ".lock"))
+        or any(token in value for token in forbidden)
+        or any(ord(character) < 32 or ord(character) == 127 for character in value)
+    ):
+        raise GitHubError(f"invalid {kind} ref: {value!r}")
 
 
 class GitHubCliProvider:
@@ -270,6 +294,147 @@ class GitHubCliProvider:
         else:
             raise GitHubError(f"branch read-back failed: {repository_id}:{branch}")
         return "deleted"
+
+    def rename_branch_to_main(
+        self, repository_id: str, branch: str, expected_head: str
+    ) -> str:
+        owner, repository = _identity(repository_id)
+        _validate_ref_name(branch, kind="branch")
+        if branch == "main":
+            return "already_main"
+        metadata = json.loads(self._run(("api", f"repos/{owner}/{repository}")))
+        if metadata.get("default_branch") == "main":
+            current = json.loads(self._run(("api", f"repos/{owner}/{repository}/git/ref/heads/main")))
+            if current.get("object", {}).get("sha") == expected_head:
+                return "already_main"
+            raise GitHubError(f"main already exists with a different head: {repository_id}")
+        if metadata.get("default_branch") != branch:
+            raise GitHubError(f"default branch changed: {repository_id}")
+        encoded = quote(branch, safe="")
+        current = json.loads(
+            self._run(("api", f"repos/{owner}/{repository}/git/ref/heads/{encoded}"))
+        )
+        if current.get("object", {}).get("sha") != expected_head:
+            raise GitHubError(f"branch head changed: {repository_id}:{branch}")
+        self._run(
+            (
+                "api",
+                f"repos/{owner}/{repository}/branches/{encoded}/rename",
+                "-X",
+                "POST",
+                "-f",
+                "new_name=main",
+            )
+        )
+        for attempt in range(8):
+            metadata = json.loads(self._run(("api", f"repos/{owner}/{repository}")))
+            main_raw = self._run(
+                ("api", f"repos/{owner}/{repository}/git/ref/heads/main"), allow_failure=True
+            )
+            if metadata.get("default_branch") == "main" and main_raw:
+                if json.loads(main_raw).get("object", {}).get("sha") != expected_head:
+                    raise GitHubError(f"renamed main has a different head: {repository_id}")
+                return "renamed"
+            if attempt < 7:
+                time.sleep(0.25)
+        raise GitHubError(f"branch rename read-back failed: {repository_id}:{branch}")
+
+    def _exact_tag_sha(self, repository_id: str, tag: str) -> str:
+        owner, repository = _identity(repository_id)
+        encoded = quote(tag, safe="")
+        raw = self._run(
+            ("api", f"repos/{owner}/{repository}/git/ref/tags/{encoded}"), allow_failure=True
+        )
+        if not raw:
+            return ""
+        payload = json.loads(raw)
+        rows = payload if isinstance(payload, list) else [payload]
+        expected_ref = f"refs/tags/{tag}"
+        match = next((row for row in rows if row.get("ref") == expected_ref), None)
+        return str((match or {}).get("object", {}).get("sha", ""))
+
+    def archive_branch(
+        self, repository_id: str, branch: str, expected_head: str, tag: str
+    ) -> str:
+        owner, repository = _identity(repository_id)
+        _validate_ref_name(branch, kind="branch")
+        _validate_ref_name(tag, kind="tag")
+        encoded = quote(branch, safe="")
+        current_raw = self._run(
+            ("api", f"repos/{owner}/{repository}/git/ref/heads/{encoded}"),
+            allow_failure=True,
+        )
+        existing = self._exact_tag_sha(repository_id, tag)
+        if not current_raw:
+            if existing == expected_head:
+                return "already_archived"
+            raise GitHubError(f"branch is absent without the expected archive: {repository_id}:{branch}")
+        current = json.loads(current_raw)
+        if current.get("object", {}).get("sha") != expected_head:
+            raise GitHubError(f"branch head changed: {repository_id}:{branch}")
+        if existing and existing != expected_head:
+            raise GitHubError(f"archive tag conflicts: {repository_id}:{tag}")
+        if not existing:
+            self._run(
+                (
+                    "api",
+                    f"repos/{owner}/{repository}/git/refs",
+                    "-X",
+                    "POST",
+                    "-f",
+                    f"ref=refs/tags/{tag}",
+                    "-f",
+                    f"sha={expected_head}",
+                )
+            )
+        for attempt in range(8):
+            archived = self._exact_tag_sha(repository_id, tag)
+            if archived == expected_head:
+                return "already_archived" if existing else "archived"
+            if attempt < 7:
+                time.sleep(0.25)
+        raise GitHubError(f"archive tag read-back failed: {repository_id}:{tag}")
+
+    def restore_branch(
+        self, repository_id: str, branch: str, expected_head: str, tag: str
+    ) -> str:
+        owner, repository = _identity(repository_id)
+        _validate_ref_name(branch, kind="branch")
+        _validate_ref_name(tag, kind="tag")
+        if branch == "main":
+            raise GitHubError("restore cannot replace main")
+        if self._exact_tag_sha(repository_id, tag) != expected_head:
+            raise GitHubError(f"archive tag head differs: {repository_id}:{tag}")
+        encoded = quote(branch, safe="")
+        existing_raw = self._run(
+            ("api", f"repos/{owner}/{repository}/git/ref/heads/{encoded}"), allow_failure=True
+        )
+        if existing_raw:
+            if json.loads(existing_raw).get("object", {}).get("sha") == expected_head:
+                return "already_restored"
+            raise GitHubError(f"restore branch already exists: {repository_id}:{branch}")
+        self._run(
+            (
+                "api",
+                f"repos/{owner}/{repository}/git/refs",
+                "-X",
+                "POST",
+                "-f",
+                f"ref=refs/heads/{branch}",
+                "-f",
+                f"sha={expected_head}",
+            )
+        )
+        for attempt in range(4):
+            restored_raw = self._run(
+                ("api", f"repos/{owner}/{repository}/git/ref/heads/{encoded}"),
+                allow_failure=True,
+            )
+            if restored_raw and json.loads(restored_raw).get("object", {}).get("sha") == expected_head:
+                return "restored"
+            if attempt < 3:
+                time.sleep(0.25)
+        raise GitHubError(f"restore read-back failed: {repository_id}:{branch}")
 
 
 def remote_findings(snapshot: audit_pb2.RemoteRepositorySnapshot) -> list[audit_pb2.Finding]:

@@ -24,6 +24,8 @@ def test_snapshot_is_read_only_and_sanitizes_remote(fleet: Path) -> None:
     assert snapshot.has_readme
     assert snapshot.has_license
     assert [item.code for item in snapshot.findings] == ["NO_UPSTREAM"]
+    assert snapshot.findings[0].diagnostic_id == "DIAGIT-GIT-005"
+    assert snapshot.findings[0].category == "git-remote"
     assert (repo / ".git" / "HEAD").read_bytes() == before
 
 
