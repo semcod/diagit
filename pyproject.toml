@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Read-only Git repository fleet auditing with CQRS, event sourcing, protobuf, and URI processes."
 readme = "README.md"
 requires-python = ">=3.11"
-license = "MIT"
+license = "Apache-2.0"
 authors = [{name = "Tom Sapletta"}]
 keywords = ["git", "audit", "cqrs", "event-sourcing", "protobuf"]
 classifiers = [
