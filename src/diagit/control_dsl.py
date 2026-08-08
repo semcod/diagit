@@ -16,7 +16,14 @@ from diagit.v1 import audit_pb2
 
 PLAN_SCHEMA = "diagit.control-plan/v1"
 AUTHORITY_SCHEMA = "diagit.authority-grant/v1"
+PROCESS_ENVELOPE_SCHEMA = "subactor.process-envelope.v2"
 _IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:/-]{0,199}")
+
+_ACTION_OPERATIONS = {
+    audit_pb2.CONTROL_ACTION_CLOSE_PULL_REQUEST: "github.pull_request.close",
+    audit_pb2.CONTROL_ACTION_DELETE_BRANCH: "github.branch.delete",
+    audit_pb2.CONTROL_ACTION_SUBMIT_REPAIR: "onedev.repair.delegate",
+}
 
 
 class ControlPlanError(ValueError):
@@ -46,6 +53,142 @@ def finalize_plan(plan: audit_pb2.ControlPlan) -> audit_pb2.ControlPlan:
 def action_id(kind: str, repository_id: str, parameters: dict[str, str]) -> str:
     material = _canonical({"kind": kind, "repository_id": repository_id, "parameters": parameters})
     return hashlib.sha256(material).hexdigest()
+
+
+def _process_envelope(
+    plan_id: str,
+    actions: list[audit_pb2.ControlAction],
+    *,
+    reason: str,
+    requested_by: str,
+) -> audit_pb2.ProcessEnvelope:
+    operations: list[audit_pb2.OqlOperation] = []
+    processes: list[audit_pb2.UriProcess] = []
+    expectations: list[audit_pb2.EqlExpectation] = []
+    allowed: list[str] = []
+    for index, action in enumerate(actions, start=1):
+        operation = _ACTION_OPERATIONS.get(action.kind)
+        if operation is None:
+            raise ControlPlanError(f"unsupported action in process envelope: {action.kind}")
+        step_id = f"execute-{index}"
+        allowed.append(operation)
+        operations.append(
+            audit_pb2.OqlOperation(
+                id=step_id,
+                op=operation,
+                target=action.repository_id,
+            )
+        )
+        processes.append(
+            audit_pb2.UriProcess(
+                id=step_id,
+                uri=action.process_uri,
+                actor="bot:diagit",
+                payload={"action_id": action.action_id, "repository_id": action.repository_id},
+                human_approval=False,
+            )
+        )
+        expectation = "doctor_repair_validator_completed" if action.kind == audit_pb2.CONTROL_ACTION_SUBMIT_REPAIR else "remote_state_read_back_verified"
+        controls = ["onedev-agent:validator-agent"] if action.kind == audit_pb2.CONTROL_ACTION_SUBMIT_REPAIR else ["github:independent-read-back"]
+        expectations.append(
+            audit_pb2.EqlExpectation(
+                id=f"verify-{index}",
+                expected=expectation,
+                verified_by=[step_id],
+                verified_by_control=controls,
+            )
+        )
+    return audit_pb2.ProcessEnvelope(
+        schema=PROCESS_ENVELOPE_SCHEMA,
+        plan_id=plan_id,
+        reason=reason,
+        requested_by=requested_by,
+        idempotency_key=plan_id,
+        aql=[
+            audit_pb2.AqlAuthority(
+                model=(
+                    "diagit-repair-delegation.pl.aql"
+                    if set(allowed) == {"onedev.repair.delegate"}
+                    else "diagit-github-governance.pl.aql"
+                ),
+                actor="bot:diagit",
+                allow=sorted(set(allowed)),
+                deny=[
+                    "authority.infer",
+                    "policy.bypass",
+                    "validator.bypass",
+                ],
+            )
+        ],
+        eql=expectations,
+        oql=operations,
+        uri=processes,
+    )
+
+
+def process_envelope_dict(plan: audit_pb2.ControlPlan) -> dict[str, Any]:
+    return cast(
+        dict[str, Any],
+        MessageToDict(plan.process_envelope, preserving_proto_field_name=True),
+    )
+
+
+def validate_process_envelope(plan: audit_pb2.ControlPlan) -> None:
+    envelope = plan.process_envelope
+    if envelope.schema != PROCESS_ENVELOPE_SCHEMA or envelope.plan_id != plan.plan_id:
+        raise ControlPlanError("control plan has an invalid process envelope")
+    if not envelope.reason or not envelope.requested_by or envelope.idempotency_key != plan.plan_id:
+        raise ControlPlanError("process envelope identity is incomplete")
+    if not envelope.aql or not envelope.eql or not envelope.oql or not envelope.uri:
+        raise ControlPlanError("process envelope requires AQL, EQL, OQL, and URI definitions")
+
+    operations = {operation.id: operation for operation in envelope.oql}
+    processes = {process.id: process for process in envelope.uri}
+    if len(operations) != len(envelope.oql) or len(processes) != len(envelope.uri):
+        raise ControlPlanError("process envelope contains duplicate step identifiers")
+    if set(operations) != set(processes):
+        raise ControlPlanError("OQL and URI process steps do not match")
+    if len(processes) != len(plan.actions):
+        raise ControlPlanError("every URI process must bind exactly one control action")
+
+    for action in plan.actions:
+        matching = [process for process in envelope.uri if process.uri == action.process_uri]
+        if len(matching) != 1 or matching[0].payload.get("action_id") != action.action_id:
+            raise ControlPlanError("control action is not bound to one exact URI process")
+        process = matching[0]
+        operation = operations[process.id]
+        expected_operation = _ACTION_OPERATIONS.get(action.kind)
+        if operation.op != expected_operation or operation.target != action.repository_id:
+            raise ControlPlanError("control action does not match its OQL operation")
+        authorities = [authority for authority in envelope.aql if authority.actor == process.actor]
+        if not authorities or not any(
+            operation.op in authority.allow and operation.op not in authority.deny
+            for authority in authorities
+        ):
+            raise ControlPlanError("AQL denies the requested OQL operation")
+
+    step_ids = set(processes)
+    for process in envelope.uri:
+        if any(dependency not in step_ids for dependency in process.depends_on):
+            raise ControlPlanError("URI process has an unknown dependency")
+    for operation in envelope.oql:
+        if any(dependency not in step_ids for dependency in operation.depends_on):
+            raise ControlPlanError("OQL operation has an unknown dependency")
+    if any(
+        not expectation.verified_by and not expectation.verified_by_control
+        for expectation in envelope.eql
+    ):
+        raise ControlPlanError("EQL expectation has no verifier")
+    if any(
+        verifier not in step_ids
+        for expectation in envelope.eql
+        for verifier in expectation.verified_by
+    ):
+        raise ControlPlanError("EQL expectation references an unknown URI process")
+    if plan.independent_validation_required and not any(
+        expectation.verified_by_control for expectation in envelope.eql
+    ):
+        raise ControlPlanError("independent EQL validation is not declared")
 
 
 def governance_plan(
@@ -107,8 +250,7 @@ def governance_plan(
                 )
             )
     plan_id = "governance-" + hashlib.sha256(f"{organization}\0{source_run_id}".encode()).hexdigest()[:20]
-    return finalize_plan(
-        audit_pb2.ControlPlan(
+    plan = audit_pb2.ControlPlan(
             schema=PLAN_SCHEMA,
             plan_id=plan_id,
             source_run_id=source_run_id,
@@ -117,8 +259,18 @@ def governance_plan(
             authority_required=True,
             independent_validation_required=True,
             blockers=blockers,
-        )
     )
+    if actions:
+        plan.process_envelope.CopyFrom(
+            _process_envelope(
+                plan_id,
+                actions,
+                reason=f"Apply safe remote Git governance actions for {organization}.",
+                requested_by="human:founder",
+            )
+        )
+        validate_process_envelope(plan)
+    return finalize_plan(plan)
 
 
 def repair_plan(
@@ -138,8 +290,7 @@ def repair_plan(
         parameters=parameters,
     )
     plan_id = "repair-" + action.action_id[:20]
-    return finalize_plan(
-        audit_pb2.ControlPlan(
+    plan = audit_pb2.ControlPlan(
             schema=PLAN_SCHEMA,
             plan_id=plan_id,
             source_run_id=source_run_id,
@@ -147,8 +298,15 @@ def repair_plan(
             actions=[action],
             authority_required=True,
             independent_validation_required=True,
-        )
+            process_envelope=_process_envelope(
+                plan_id,
+                [action],
+                reason=f"Delegate governed Doctor, Repair, and Validator lifecycle for {repository_id}.",
+                requested_by="human:founder",
+            ),
     )
+    validate_process_envelope(plan)
+    return finalize_plan(plan)
 
 
 def write_plan(plan: audit_pb2.ControlPlan, path: Path) -> None:
@@ -172,6 +330,8 @@ def load_plan(path: Path) -> audit_pb2.ControlPlan:
         raise ControlPlanError("control plan digest does not match its content")
     if len({action.action_id for action in plan.actions}) != len(plan.actions):
         raise ControlPlanError("control plan contains duplicate action identifiers")
+    if plan.actions:
+        validate_process_envelope(plan)
     return plan
 
 

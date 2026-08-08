@@ -1,0 +1,26 @@
+PROFILE aql:decision/v1
+VERSION: 1
+FLOW delegate a diagnosed Git repair to OneDev:
+  META owner "diagit"
+  INPUT authority_accepted boolean
+  INPUT repository_eligible boolean
+  INPUT validator_required boolean
+  GOAL governed_repair "Delegate one bounded repository repair only with accepted authority and independent validation."
+
+  DECISION delegate PRIORITY 300:
+    WHEN authority_accepted == true and repository_eligible == true and validator_required == true
+    THEN VARIANT "doctor_repair_validator"
+    AUDIENCE "onedev-agent"
+    MODULES "onedev.repair.delegate"
+    REASON "AQL_AUTHORITY_AND_VALIDATOR_GATES_PASSED"
+
+  DECISION reject_missing_gate PRIORITY 200:
+    WHEN authority_accepted == false or repository_eligible == false or validator_required == false
+    THEN VARIANT "deny"
+    AUDIENCE "founder"
+    MODULES "audit.rejection"
+    REASON "AQL_REQUIRED_GATE_MISSING"
+
+  FALLBACK VARIANT "deny"
+    AUDIENCE "founder"
+    MODULES "audit.rejection"

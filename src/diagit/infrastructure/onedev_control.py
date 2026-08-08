@@ -19,7 +19,16 @@ class OneDevControlError(RuntimeError):
 
 
 class OneDevControlProvider(Protocol):
-    def submit_repair(self, repository_id: str, task_id: str, instruction: str) -> str: ...
+    def submit_repair(
+        self,
+        repository_id: str,
+        task_id: str,
+        instruction: str,
+        process_envelope: dict[str, object],
+        plan_digest: str,
+        grant_id: str,
+        approved_by: str,
+    ) -> str: ...
 
     def status(self) -> dict[str, object]: ...
 
@@ -65,13 +74,30 @@ class OneDevControlClient:
             raise OneDevControlError("OneDev Agent returned an invalid status payload")
         return payload
 
-    def submit_repair(self, repository_id: str, task_id: str, instruction: str) -> str:
+    def submit_repair(
+        self,
+        repository_id: str,
+        task_id: str,
+        instruction: str,
+        process_envelope: dict[str, object],
+        plan_digest: str,
+        grant_id: str,
+        approved_by: str,
+    ) -> str:
         if not _REPOSITORY.fullmatch(repository_id):
             raise OneDevControlError(f"invalid repository identity: {repository_id}")
         payload = urlencode(
             {
                 "task_id": task_id,
                 "instruction": instruction,
+                "process_envelope": json.dumps(
+                    process_envelope,
+                    sort_keys=True,
+                    separators=(",", ":"),
+                ),
+                "plan_digest": plan_digest,
+                "grant_id": grant_id,
+                "approved_by": approved_by,
                 f"repository:{repository_id}": "on",
             }
         ).encode()

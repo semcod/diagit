@@ -9,6 +9,7 @@ import pytest
 from diagit.control_dsl import (
     AUTHORITY_SCHEMA,
     ControlPlanError,
+    finalize_plan,
     governance_plan,
     load_authority,
     load_plan,
@@ -78,6 +79,15 @@ def test_plan_digest_detects_tampering(tmp_path: Path) -> None:
     payload["actions"][0]["parameters"]["instruction"] = "Different"
     path.write_text(json.dumps(payload), encoding="utf-8")
     with pytest.raises(ControlPlanError, match="digest"):
+        load_plan(path)
+
+
+def test_aql_denial_fails_closed_even_with_recomputed_digest(tmp_path: Path) -> None:
+    path = tmp_path / "plan.json"
+    plan = repair_plan(repository_id="subactor/core", task_id="repair-code", instruction="Fix it")
+    plan.process_envelope.aql[0].allow.clear()
+    write_plan(finalize_plan(plan), path)
+    with pytest.raises(ControlPlanError, match="AQL denies"):
         load_plan(path)
 
 

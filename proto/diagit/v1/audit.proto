@@ -117,6 +117,48 @@ message ControlAction {
   map<string, string> parameters = 5;
 }
 
+message AqlAuthority {
+  string model = 1;
+  string actor = 2;
+  repeated string allow = 3;
+  repeated string deny = 4;
+}
+
+message EqlExpectation {
+  string id = 1;
+  string expected = 2;
+  repeated string verified_by = 3;
+  repeated string verified_by_control = 4;
+}
+
+message OqlOperation {
+  string id = 1;
+  string op = 2;
+  string target = 3;
+  repeated string depends_on = 4;
+}
+
+message UriProcess {
+  string id = 1;
+  string uri = 2;
+  string actor = 3;
+  map<string, string> payload = 4;
+  repeated string depends_on = 5;
+  bool human_approval = 6;
+}
+
+message ProcessEnvelope {
+  string schema = 1;
+  string plan_id = 2;
+  string reason = 3;
+  string requested_by = 4;
+  string idempotency_key = 5;
+  repeated AqlAuthority aql = 6;
+  repeated EqlExpectation eql = 7;
+  repeated OqlOperation oql = 8;
+  repeated UriProcess uri = 9;
+}
+
 message ControlPlan {
   string schema = 1;
   string plan_id = 2;
@@ -127,6 +169,7 @@ message ControlPlan {
   bool authority_required = 7;
   bool independent_validation_required = 8;
   repeated Finding blockers = 9;
+  ProcessEnvelope process_envelope = 10;
 }
 
 message ControlPlanGenerated {

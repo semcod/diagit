@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0 - 2026-08-08
+
+- Embedded a complete `subactor.process-envelope.v2` in executable control
+  plans, covering AQL, OQL, exact URI processes, and EQL.
+- Added fail-closed AQL/OQL/URI binding validation before every action.
+- Bound OneDev delegations to the accepted plan digest, authority grant, and
+  independent `validator-agent` evidence requirement.
+
 ## 0.2.0 - 2026-08-08
 
 - Added bounded GitHub organization audits for default branches, remote branches,

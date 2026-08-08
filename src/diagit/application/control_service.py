@@ -7,7 +7,14 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from diagit.control_dsl import governance_plan, load_authority, load_plan, repair_plan, write_plan
+from diagit.control_dsl import (
+    governance_plan,
+    load_authority,
+    load_plan,
+    process_envelope_dict,
+    repair_plan,
+    write_plan,
+)
 from diagit.domain import finding
 from diagit.infrastructure.event_store import EventStore
 from diagit.infrastructure.github import GitHubProvider
@@ -194,7 +201,7 @@ class ControlService:
         receipts: list[audit_pb2.ActionReceipt] = []
         for action in plan.actions:
             try:
-                detail, evidence_uri, status = self._apply_action(action)
+                detail, evidence_uri, status = self._apply_action(plan, action, grant)
             except (RuntimeError, ValueError) as exc:
                 receipts.append(
                     audit_pb2.ActionReceipt(
@@ -239,7 +246,12 @@ class ControlService:
             ],
         }
 
-    def _apply_action(self, action: audit_pb2.ControlAction) -> tuple[str, str, str]:
+    def _apply_action(
+        self,
+        plan: audit_pb2.ControlPlan,
+        action: audit_pb2.ControlAction,
+        grant: dict[str, Any],
+    ) -> tuple[str, str, str]:
         if action.kind == audit_pb2.CONTROL_ACTION_CLOSE_PULL_REQUEST:
             number = int(action.parameters["number"])
             result = self.github.close_pull_request(
@@ -259,6 +271,10 @@ class ControlService:
                 action.repository_id,
                 action.parameters["task_id"],
                 action.parameters["instruction"],
+                process_envelope_dict(plan),
+                plan.digest,
+                str(grant["grant_id"]),
+                str(grant["approved_by"]),
             )
             return request_id, f"onedev://execution/{request_id}", "submitted"
         raise ValueError(f"unsupported control action: {action.kind}")

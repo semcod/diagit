@@ -3,7 +3,7 @@
 
 ## AI Cost Tracking
 
-![PyPI](https://img.shields.io/badge/pypi-costs-blue) ![Version](https://img.shields.io/badge/version-0.2.0-blue) ![Python](https://img.shields.io/badge/python-3.11+-blue) ![License](https://img.shields.io/badge/license-Apache--2.0-green)
+![PyPI](https://img.shields.io/badge/pypi-costs-blue) ![Version](https://img.shields.io/badge/version-0.3.0-blue) ![Python](https://img.shields.io/badge/python-3.11+-blue) ![License](https://img.shields.io/badge/license-Apache--2.0-green)
 ![AI Cost](https://img.shields.io/badge/AI%20Cost-$0.45-orange) ![Human Time](https://img.shields.io/badge/Human%20Time-1.0h-blue) ![Model](https://img.shields.io/badge/Model-openrouter%2Fqwen%2Fqwen3--coder--next-lightgrey)
 
 - 🤖 **LLM usage:** $0.4500 (3 commits)
@@ -70,7 +70,10 @@ diagit://github/<organization>/query/summary
 ## Governed control plans
 
 Remote audit observations can be compiled into the versioned
-`diagit.control-plan/v1` JSON DSL. A governance plan closes an open pull request
+`diagit.control-plan/v1` JSON DSL. Every executable plan embeds a
+`subactor.process-envelope.v2` with all four governed definitions: AQL authority,
+transport-independent OQL operations, exact URI processes, and EQL expectations.
+A governance plan closes an open pull request
 or deletes an extra branch only when the branch head is already contained in
 `main`. Unmerged branches are emitted as blockers for Repair/Validator review.
 
@@ -96,10 +99,16 @@ diagit plan repair \
   --output repair.json
 ```
 
-After an authorized apply, Diagit submits the request to the existing OneDev
-Agent `/tasks/execute` boundary. OneDev owns Doctor → Repair → Validator, test
-gates, exact-SHA checks, and publication. A submission receipt is not treated
-as successful validation.
+Before applying an action, Diagit fails closed unless its AQL actor explicitly
+allows the matching OQL operation and the action is bound to exactly one URI
+step. After an authorized apply, Diagit sends the complete envelope, canonical
+plan digest, grant ID, and approving principal to the existing OneDev Agent
+`/tasks/execute` boundary. OneDev independently repeats the AQL/OQL/URI/EQL
+checks before materializing a Planfile ticket. OneDev then owns Doctor → Repair
+→ Validator, test gates, exact-SHA checks, and publication. A submission receipt
+remains `submitted`; only validator evidence can satisfy the terminal EQL.
+The referenced `diagit-repair-delegation.pl.aql` decision model is packaged with
+the wheel, so the envelope never relies on an unresolved model name.
 
 The audit uses only local Git metadata. Ahead/behind values therefore describe
 the locally known upstream refs and do not imply a network refresh.

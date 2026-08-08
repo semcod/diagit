@@ -1,2 +1,3 @@
 include proto/diagit/v1/audit.proto
 recursive-include src/diagit/schemas *.json
+recursive-include src/diagit/aql *.aql

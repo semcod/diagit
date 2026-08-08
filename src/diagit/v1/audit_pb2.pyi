@@ -220,8 +220,89 @@ class ControlAction(_message.Message):
     parameters: _containers.ScalarMap[str, str]
     def __init__(self, action_id: _Optional[str] = ..., kind: _Optional[_Union[ControlActionKind, str]] = ..., repository_id: _Optional[str] = ..., process_uri: _Optional[str] = ..., parameters: _Optional[_Mapping[str, str]] = ...) -> None: ...
 
+class AqlAuthority(_message.Message):
+    __slots__ = ("model", "actor", "allow", "deny")
+    MODEL_FIELD_NUMBER: _ClassVar[int]
+    ACTOR_FIELD_NUMBER: _ClassVar[int]
+    ALLOW_FIELD_NUMBER: _ClassVar[int]
+    DENY_FIELD_NUMBER: _ClassVar[int]
+    model: str
+    actor: str
+    allow: _containers.RepeatedScalarFieldContainer[str]
+    deny: _containers.RepeatedScalarFieldContainer[str]
+    def __init__(self, model: _Optional[str] = ..., actor: _Optional[str] = ..., allow: _Optional[_Iterable[str]] = ..., deny: _Optional[_Iterable[str]] = ...) -> None: ...
+
+class EqlExpectation(_message.Message):
+    __slots__ = ("id", "expected", "verified_by", "verified_by_control")
+    ID_FIELD_NUMBER: _ClassVar[int]
+    EXPECTED_FIELD_NUMBER: _ClassVar[int]
+    VERIFIED_BY_FIELD_NUMBER: _ClassVar[int]
+    VERIFIED_BY_CONTROL_FIELD_NUMBER: _ClassVar[int]
+    id: str
+    expected: str
+    verified_by: _containers.RepeatedScalarFieldContainer[str]
+    verified_by_control: _containers.RepeatedScalarFieldContainer[str]
+    def __init__(self, id: _Optional[str] = ..., expected: _Optional[str] = ..., verified_by: _Optional[_Iterable[str]] = ..., verified_by_control: _Optional[_Iterable[str]] = ...) -> None: ...
+
+class OqlOperation(_message.Message):
+    __slots__ = ("id", "op", "target", "depends_on")
+    ID_FIELD_NUMBER: _ClassVar[int]
+    OP_FIELD_NUMBER: _ClassVar[int]
+    TARGET_FIELD_NUMBER: _ClassVar[int]
+    DEPENDS_ON_FIELD_NUMBER: _ClassVar[int]
+    id: str
+    op: str
+    target: str
+    depends_on: _containers.RepeatedScalarFieldContainer[str]
+    def __init__(self, id: _Optional[str] = ..., op: _Optional[str] = ..., target: _Optional[str] = ..., depends_on: _Optional[_Iterable[str]] = ...) -> None: ...
+
+class UriProcess(_message.Message):
+    __slots__ = ("id", "uri", "actor", "payload", "depends_on", "human_approval")
+    class PayloadEntry(_message.Message):
+        __slots__ = ("key", "value")
+        KEY_FIELD_NUMBER: _ClassVar[int]
+        VALUE_FIELD_NUMBER: _ClassVar[int]
+        key: str
+        value: str
+        def __init__(self, key: _Optional[str] = ..., value: _Optional[str] = ...) -> None: ...
+    ID_FIELD_NUMBER: _ClassVar[int]
+    URI_FIELD_NUMBER: _ClassVar[int]
+    ACTOR_FIELD_NUMBER: _ClassVar[int]
+    PAYLOAD_FIELD_NUMBER: _ClassVar[int]
+    DEPENDS_ON_FIELD_NUMBER: _ClassVar[int]
+    HUMAN_APPROVAL_FIELD_NUMBER: _ClassVar[int]
+    id: str
+    uri: str
+    actor: str
+    payload: _containers.ScalarMap[str, str]
+    depends_on: _containers.RepeatedScalarFieldContainer[str]
+    human_approval: bool
+    def __init__(self, id: _Optional[str] = ..., uri: _Optional[str] = ..., actor: _Optional[str] = ..., payload: _Optional[_Mapping[str, str]] = ..., depends_on: _Optional[_Iterable[str]] = ..., human_approval: _Optional[bool] = ...) -> None: ...
+
+class ProcessEnvelope(_message.Message):
+    __slots__ = ("schema", "plan_id", "reason", "requested_by", "idempotency_key", "aql", "eql", "oql", "uri")
+    SCHEMA_FIELD_NUMBER: _ClassVar[int]
+    PLAN_ID_FIELD_NUMBER: _ClassVar[int]
+    REASON_FIELD_NUMBER: _ClassVar[int]
+    REQUESTED_BY_FIELD_NUMBER: _ClassVar[int]
+    IDEMPOTENCY_KEY_FIELD_NUMBER: _ClassVar[int]
+    AQL_FIELD_NUMBER: _ClassVar[int]
+    EQL_FIELD_NUMBER: _ClassVar[int]
+    OQL_FIELD_NUMBER: _ClassVar[int]
+    URI_FIELD_NUMBER: _ClassVar[int]
+    schema: str
+    plan_id: str
+    reason: str
+    requested_by: str
+    idempotency_key: str
+    aql: _containers.RepeatedCompositeFieldContainer[AqlAuthority]
+    eql: _containers.RepeatedCompositeFieldContainer[EqlExpectation]
+    oql: _containers.RepeatedCompositeFieldContainer[OqlOperation]
+    uri: _containers.RepeatedCompositeFieldContainer[UriProcess]
+    def __init__(self, schema: _Optional[str] = ..., plan_id: _Optional[str] = ..., reason: _Optional[str] = ..., requested_by: _Optional[str] = ..., idempotency_key: _Optional[str] = ..., aql: _Optional[_Iterable[_Union[AqlAuthority, _Mapping]]] = ..., eql: _Optional[_Iterable[_Union[EqlExpectation, _Mapping]]] = ..., oql: _Optional[_Iterable[_Union[OqlOperation, _Mapping]]] = ..., uri: _Optional[_Iterable[_Union[UriProcess, _Mapping]]] = ...) -> None: ...
+
 class ControlPlan(_message.Message):
-    __slots__ = ("schema", "plan_id", "source_run_id", "organization", "actions", "digest", "authority_required", "independent_validation_required", "blockers")
+    __slots__ = ("schema", "plan_id", "source_run_id", "organization", "actions", "digest", "authority_required", "independent_validation_required", "blockers", "process_envelope")
     SCHEMA_FIELD_NUMBER: _ClassVar[int]
     PLAN_ID_FIELD_NUMBER: _ClassVar[int]
     SOURCE_RUN_ID_FIELD_NUMBER: _ClassVar[int]
@@ -231,6 +312,7 @@ class ControlPlan(_message.Message):
     AUTHORITY_REQUIRED_FIELD_NUMBER: _ClassVar[int]
     INDEPENDENT_VALIDATION_REQUIRED_FIELD_NUMBER: _ClassVar[int]
     BLOCKERS_FIELD_NUMBER: _ClassVar[int]
+    PROCESS_ENVELOPE_FIELD_NUMBER: _ClassVar[int]
     schema: str
     plan_id: str
     source_run_id: str
@@ -240,7 +322,8 @@ class ControlPlan(_message.Message):
     authority_required: bool
     independent_validation_required: bool
     blockers: _containers.RepeatedCompositeFieldContainer[Finding]
-    def __init__(self, schema: _Optional[str] = ..., plan_id: _Optional[str] = ..., source_run_id: _Optional[str] = ..., organization: _Optional[str] = ..., actions: _Optional[_Iterable[_Union[ControlAction, _Mapping]]] = ..., digest: _Optional[str] = ..., authority_required: _Optional[bool] = ..., independent_validation_required: _Optional[bool] = ..., blockers: _Optional[_Iterable[_Union[Finding, _Mapping]]] = ...) -> None: ...
+    process_envelope: ProcessEnvelope
+    def __init__(self, schema: _Optional[str] = ..., plan_id: _Optional[str] = ..., source_run_id: _Optional[str] = ..., organization: _Optional[str] = ..., actions: _Optional[_Iterable[_Union[ControlAction, _Mapping]]] = ..., digest: _Optional[str] = ..., authority_required: _Optional[bool] = ..., independent_validation_required: _Optional[bool] = ..., blockers: _Optional[_Iterable[_Union[Finding, _Mapping]]] = ..., process_envelope: _Optional[_Union[ProcessEnvelope, _Mapping]] = ...) -> None: ...
 
 class ControlPlanGenerated(_message.Message):
     __slots__ = ("plan",)

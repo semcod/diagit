@@ -44,10 +44,29 @@ class FakeGitHub:
 
 class FakeOneDev:
     def __init__(self) -> None:
-        self.submissions: list[tuple[str, str, str]] = []
+        self.submissions: list[tuple[str, str, str, dict[str, object], str, str, str]] = []
 
-    def submit_repair(self, repository_id: str, task_id: str, instruction: str) -> str:
-        self.submissions.append((repository_id, task_id, instruction))
+    def submit_repair(
+        self,
+        repository_id: str,
+        task_id: str,
+        instruction: str,
+        process_envelope: dict[str, object],
+        plan_digest: str,
+        grant_id: str,
+        approved_by: str,
+    ) -> str:
+        self.submissions.append(
+            (
+                repository_id,
+                task_id,
+                instruction,
+                process_envelope,
+                plan_digest,
+                grant_id,
+                approved_by,
+            )
+        )
         return "web-20260808-test"
 
     @staticmethod
@@ -118,7 +137,11 @@ def test_repair_plan_submits_to_onedev_lifecycle(tmp_path: Path) -> None:
     authority(grant_path, generated["digest"], ["CONTROL_ACTION_SUBMIT_REPAIR"])
     result = service.apply_plan(plan_path, grant_path)
     assert result["status"] == "submitted"
-    assert onedev.submissions == [("subactor/core", "repair-code", "Repair the diagnosed invariant.")]
+    submission = onedev.submissions[0]
+    assert submission[:3] == ("subactor/core", "repair-code", "Repair the diagnosed invariant.")
+    assert submission[3]["schema"] == "subactor.process-envelope.v2"
+    assert submission[4] == generated["digest"]
+    assert submission[5:] == ("grant-test", "human:test")
     assert service.audit_onedev() == {
         "status": "ready",
         "repository_count": 2,

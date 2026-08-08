@@ -11,13 +11,18 @@ python -m pip wheel --no-deps --wheel-dir dist .
 
 # grep, not rg: this gate has to hold on a bare runner, and ripgrep is not part
 # of a base image. A missing tool would make the wheel assertions pass silently.
-for wheel_path in dist/diagit-*.whl; do
+package_version=$(tr -d '[:space:]' < VERSION)
+for wheel_path in dist/diagit-${package_version}-*.whl; do
   if unzip -Z1 "$wheel_path" | grep -q '^git_audit/'; then
     echo "legacy git_audit package leaked into $wheel_path" >&2
     exit 1
   fi
   if ! unzip -Z1 "$wheel_path" | grep -q '^diagit/schemas/control-plan\.v1\.schema\.json$'; then
     echo "control-plan schema is missing from $wheel_path" >&2
+    exit 1
+  fi
+  if ! unzip -Z1 "$wheel_path" | grep -q '^diagit/aql/diagit-repair-delegation\.pl\.aql$'; then
+    echo "AQL repair delegation model is missing from $wheel_path" >&2
     exit 1
   fi
 done

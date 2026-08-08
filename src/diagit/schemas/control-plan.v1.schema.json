@@ -21,6 +21,80 @@
     "digest": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
     "authority_required": {"const": true},
     "independent_validation_required": {"const": true},
+    "process_envelope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "plan_id", "reason", "requested_by", "idempotency_key", "aql", "eql", "oql", "uri"],
+      "properties": {
+        "schema": {"const": "subactor.process-envelope.v2"},
+        "plan_id": {"type": "string", "minLength": 1},
+        "reason": {"type": "string", "minLength": 1},
+        "requested_by": {"type": "string", "pattern": "^(human|bot|system):"},
+        "idempotency_key": {"type": "string", "minLength": 1},
+        "aql": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["model", "actor", "allow", "deny"],
+            "properties": {
+              "model": {"type": "string", "pattern": "^[a-z0-9-]+\\.pl\\.aql$"},
+              "actor": {"type": "string", "pattern": "^(human|bot|system):"},
+              "allow": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string"}},
+              "deny": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string"}}
+            }
+          }
+        },
+        "eql": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "expected"],
+            "properties": {
+              "id": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$"},
+              "expected": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
+              "verified_by": {"type": "array", "uniqueItems": true, "items": {"type": "string"}},
+              "verified_by_control": {"type": "array", "uniqueItems": true, "items": {"type": "string"}}
+            }
+          }
+        },
+        "oql": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "op", "target"],
+            "properties": {
+              "id": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$"},
+              "op": {"type": "string", "pattern": "^[a-z][a-z0-9_.-]+$"},
+              "target": {"type": "string", "minLength": 1},
+              "depends_on": {"type": "array", "uniqueItems": true, "items": {"type": "string"}}
+            }
+          }
+        },
+        "uri": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "uri", "actor"],
+            "properties": {
+              "id": {"type": "string", "pattern": "^[a-z][a-z0-9-]*$"},
+              "uri": {"type": "string", "pattern": "^[a-z][a-z0-9+.-]*://"},
+              "actor": {"type": "string", "pattern": "^(human|bot|system):"},
+              "payload": {"type": "object", "additionalProperties": {"type": "string"}},
+              "depends_on": {"type": "array", "uniqueItems": true, "items": {"type": "string"}},
+              "human_approval": {"type": "boolean"}
+            }
+          }
+        }
+      }
+    },
     "actions": {
       "type": "array",
       "items": {
@@ -43,5 +117,11 @@
       }
     },
     "blockers": {"type": "array"}
-  }
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"actions": {"minItems": 1}}, "required": ["actions"]},
+      "then": {"required": ["process_envelope"]}
+    }
+  ]
 }
