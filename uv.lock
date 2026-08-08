@@ -80,7 +80,7 @@ wheels = [
 ]
 
 [[package]]
-name = "git-audit"
+name = "diagit"
 version = "0.1.1"
 source = { editable = "." }
 dependencies = [

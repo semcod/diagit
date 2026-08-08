@@ -3,7 +3,7 @@ requires = ["setuptools>=69"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "git-audit"
+name = "diagit"
 version = "0.1.1"
 description = "Read-only Git repository fleet auditing with CQRS, event sourcing, protobuf, and URI processes."
 readme = "README.md"

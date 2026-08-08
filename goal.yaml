@@ -13,7 +13,7 @@
 
 version: '1.0'
 project:
-  name: git-audit
+  name: diagit
   type:
   - python
   description: Read-only Git repository fleet auditing with CQRS, event sourcing,
@@ -30,7 +30,7 @@ versioning:
 git:
   commit:
     strategy: conventional
-    scope: git-audit
+    scope: diagit
     abstraction_level: auto
     abstraction_levels:
       high: '{type}({domain}): {benefit}'
@@ -239,7 +239,7 @@ strategies:
   python:
     test: pytest tests/ -v
     build: python -m build
-    publish: twine upload dist/git-audit-{version}*
+    publish: twine upload dist/diagit-{version}*
     publish_enabled: true
     dependencies:
       file: requirements.txt
