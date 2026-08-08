@@ -1,0 +1,37 @@
+#!/bin/sh
+# diagit can close pull requests and delete branches across every repository in
+# the organisation, so it needs at least the scrutiny the repositories it
+# governs already get. Nothing else runs scripts/verify automatically.
+#
+# Enable once per clone:  git config core.hooksPath .githooks
+# Bypass deliberately:    git push --no-verify
+set -eu
+
+project_dir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+cd "$project_dir"
+
+# scripts/verify calls a bare `python`, which resolves to whatever the shell
+# happens to expose. On this workspace that is the monorepo virtualenv, where
+# diagit is not installed — the suite then fails to import in six places and
+# says nothing about why. Prefer the project's own environment, and if the
+# package still is not importable, say so once instead of burying it.
+if [ -x "${project_dir}/.venv/bin/python" ]; then
+  PATH="${project_dir}/.venv/bin:${PATH}"
+  export PATH
+fi
+
+if ! python -c "import diagit, google.protobuf" >/dev/null 2>&1; then
+  echo "pre-push: $(command -v python) cannot import diagit and protobuf." >&2
+  echo "          Install the package into this environment first:" >&2
+  echo "            python -m pip install -e '.[test]'" >&2
+  exit 1
+fi
+
+# scripts/verify asserts over every dist/diagit-*.whl, so a wheel left behind by
+# an earlier version fails the newest assertions and the gate goes red for a
+# reason that has nothing to do with the change being pushed. CI never sees this
+# — dist/ is gitignored, so a fresh checkout builds exactly one wheel — but a
+# developer sees it constantly, and a gate that cries wolf gets --no-verify.
+rm -f dist/diagit-*.whl
+
+exec sh scripts/verify
