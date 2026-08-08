@@ -9,8 +9,10 @@ from typing import Any
 import pytest
 
 from diagit.application.control_service import ControlService
+from diagit.application.service import AuditService
 from diagit.control_dsl import AUTHORITY_SCHEMA, load_plan
 from diagit.infrastructure.github import GitHubCliProvider, remote_findings
+from diagit.messages import AuditFleet
 from diagit.v1 import audit_pb2
 
 
@@ -259,6 +261,38 @@ def test_repair_plan_set_rejects_non_delegable_diagnostic(tmp_path: Path) -> Non
         service.generate_repair_plans_from_findings(
             "subactor", tmp_path / "repairs", codes=["OPEN_PULL_REQUEST"]
         )
+    service.close()
+
+
+def test_local_repair_plan_set_filters_repository_and_diagnostic(
+    fleet: Path, tmp_path: Path
+) -> None:
+    repo = fleet / "example" / "demo"
+    (repo / "client.py").write_text(
+        'endpoint = "https://openrouter.ai/api/v1"\n', encoding="utf-8"
+    )
+    subprocess.run(("git", "-C", str(repo), "add", "client.py"), check=True)
+    subprocess.run(("git", "-C", str(repo), "commit", "-m", "openrouter"), check=True)
+    state = tmp_path / "state"
+    audit = AuditService(state)
+    audited = audit.execute(AuditFleet(fleet, workers=1))
+    audit.close()
+
+    service = ControlService(state, FakeGitHub())
+    result = service.generate_local_repair_plans_from_findings(
+        tmp_path / "plans",
+        codes=["OPENROUTER_APP_IDENTITY_MISSING"],
+        organizations=["example"],
+        repositories=["example/d*"],
+    )
+    assert result["source_run_id"] == audited["run_id"]
+    assert result["organization"] == "example"
+    assert result["plan_count"] == 1
+    assert result["plans"][0]["repository_id"] == "example/demo"
+    plan = load_plan(tmp_path / "plans" / "example--demo.repair.json")
+    instruction = plan.actions[0].parameters["instruction"]
+    assert "DIAGIT-LLM-001 OPENROUTER_APP_IDENTITY_MISSING" in instruction
+    assert "default_app_name=demo" in instruction
     service.close()
 
 

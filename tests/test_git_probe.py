@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 
 from diagit.infrastructure.git_probe import discover_repositories, inspect_repository
@@ -18,6 +19,18 @@ def test_discovery_can_be_limited_to_organizations(fleet: Path) -> None:
     second.mkdir(parents=True)
     (second / ".git").mkdir()
     assert discover_repositories(fleet, ("second",)) == [second]
+
+
+def test_discovery_can_be_limited_by_repository_glob(fleet: Path) -> None:
+    second = fleet / "example" / "worker-agent"
+    second.mkdir(parents=True)
+    (second / ".git").mkdir()
+    assert discover_repositories(fleet, repositories=("example/*-agent",)) == [second]
+    assert discover_repositories(
+        fleet,
+        repositories=("example/*",),
+        excluded_repositories=("example/*-agent",),
+    ) == [fleet / "example" / "demo"]
 
 
 def test_snapshot_is_read_only_and_sanitizes_remote(fleet: Path) -> None:
@@ -45,3 +58,44 @@ def test_dirty_repository_produces_stable_finding(fleet: Path) -> None:
     assert dirty.fingerprint == next(
         item.fingerprint for item in second.findings if item.code == "DIRTY_WORKTREE"
     )
+
+
+def test_openrouter_consumer_requires_env_identity_and_runtime_fallback(fleet: Path) -> None:
+    repo = fleet / "example" / "demo"
+    source = repo / "client.ts"
+    source.write_text(
+        'const endpoint = "https://openrouter.ai/api/v1";\n'
+        'const token = process.env.OPENROUTER_API_KEY;\n',
+        encoding="utf-8",
+    )
+    subprocess.run(("git", "-C", str(repo), "add", "client.ts"), check=True)
+    subprocess.run(("git", "-C", str(repo), "commit", "-m", "openrouter"), check=True)
+
+    snapshot = inspect_repository(repo, fleet)
+    issue = next(item for item in snapshot.findings if item.code == "OPENROUTER_APP_IDENTITY_MISSING")
+    assert issue.diagnostic_id == "DIAGIT-LLM-001"
+    assert issue.evidence == {
+        "app_name_declared": "false",
+        "app_url_declared": "false",
+        "default_app_name": "demo",
+        "headers_bound": "false",
+        "runtime_binding": "false",
+        "usage_files": "client.ts",
+    }
+
+    (repo / ".env").write_text(
+        "OPENROUTER_APP_NAME=demo\nOPENROUTER_APP_URL=https://example.invalid/demo\n",
+        encoding="utf-8",
+    )
+    source.write_text(
+        source.read_text(encoding="utf-8")
+        + 'const appName = process.env.OPENROUTER_APP_NAME || "demo";\n'
+        + 'const headers = {"HTTP-Referer": process.env.OPENROUTER_APP_URL, '
+        + '"X-OpenRouter-Title": appName};\n',
+        encoding="utf-8",
+    )
+    subprocess.run(("git", "-C", str(repo), "add", "client.ts"), check=True)
+    subprocess.run(("git", "-C", str(repo), "commit", "-m", "identity"), check=True)
+    assert "OPENROUTER_APP_IDENTITY_MISSING" not in {
+        item.code for item in inspect_repository(repo, fleet).findings
+    }

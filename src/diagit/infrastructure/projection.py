@@ -9,7 +9,7 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
-from google.protobuf.json_format import MessageToDict
+from google.protobuf.json_format import MessageToDict, ParseDict
 
 from diagit.v1 import audit_pb2
 
@@ -359,9 +359,21 @@ class Projection:
             "SELECT snapshot_json FROM remote_repositories WHERE run_id=? ORDER BY repository_id",
             (run["run_id"],),
         ):
-            from google.protobuf.json_format import ParseDict
-
             snapshots.append(ParseDict(json.loads(row[0]), audit_pb2.RemoteRepositorySnapshot()))
+        return str(run["run_id"]), snapshots
+
+    def latest_fleet(self) -> tuple[str, list[audit_pb2.RepositorySnapshot]] | None:
+        run = self.connection.execute(
+            "SELECT run_id FROM runs WHERE completed_at IS NOT NULL ORDER BY completed_at DESC LIMIT 1"
+        ).fetchone()
+        if run is None:
+            return None
+        snapshots: list[audit_pb2.RepositorySnapshot] = []
+        for row in self.connection.execute(
+            "SELECT snapshot_json FROM repositories WHERE run_id=? ORDER BY repository_id",
+            (run["run_id"],),
+        ):
+            snapshots.append(ParseDict(json.loads(row[0]), audit_pb2.RepositorySnapshot()))
         return str(run["run_id"]), snapshots
 
     def organization_summary(self, organization: str) -> dict[str, Any]:

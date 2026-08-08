@@ -11,6 +11,8 @@ class AuditFleet:
     root: Path
     workers: int = 8
     organizations: tuple[str, ...] = ()
+    repositories: tuple[str, ...] = ()
+    excluded_repositories: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

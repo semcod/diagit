@@ -39,7 +39,7 @@ def _github_provider() -> GitHubCliProvider:
     if not vault_url:
         return GitHubCliProvider()
     try:
-        from subactor_credential_vault import VaultLeaseClient  # type: ignore[import-untyped]
+        from subactor_credential_vault import VaultLeaseClient
     except ImportError as error:
         raise RuntimeError("diagit_vault_client_unavailable") from error
     client = VaultLeaseClient(
@@ -69,6 +69,9 @@ def _parser() -> argparse.ArgumentParser:
     audit = subparsers.add_parser("audit")
     audit.add_argument("--root", type=Path, default=Path.home() / "github")
     audit.add_argument("--workers", type=int, default=min(32, (os.cpu_count() or 4) * 2))
+    audit.add_argument("--organization", action="append", dest="organizations")
+    audit.add_argument("--repository", action="append", dest="repositories")
+    audit.add_argument("--exclude-repository", action="append", dest="excluded_repositories")
     query = subparsers.add_parser("query")
     queries = query.add_subparsers(dest="query", required=True)
     queries.add_parser("summary")
@@ -108,6 +111,14 @@ def _parser() -> argparse.ArgumentParser:
     repairs.add_argument("--organization", required=True)
     repairs.add_argument("--output-dir", type=Path, required=True)
     repairs.add_argument("--code", action="append", dest="codes")
+    fleet_repairs = plan_commands.add_parser("fleet-repairs")
+    fleet_repairs.add_argument("--output-dir", type=Path, required=True)
+    fleet_repairs.add_argument("--organization", action="append", dest="organizations")
+    fleet_repairs.add_argument("--repository", action="append", dest="repositories")
+    fleet_repairs.add_argument(
+        "--exclude-repository", action="append", dest="excluded_repositories"
+    )
+    fleet_repairs.add_argument("--code", action="append", dest="codes")
     restore = plan_commands.add_parser("restore")
     restore.add_argument("--repository", required=True)
     restore.add_argument("--branch", required=True)
@@ -150,7 +161,15 @@ def _dispatch(
     service: AuditService, args: argparse.Namespace
 ) -> dict[str, Any] | list[dict[str, Any]] | None:
     if args.command == "audit":
-        return service.execute(AuditFleet(root=args.root, workers=args.workers))
+        return service.execute(
+            AuditFleet(
+                root=args.root,
+                workers=args.workers,
+                organizations=tuple(args.organizations or ()),
+                repositories=tuple(args.repositories or ()),
+                excluded_repositories=tuple(args.excluded_repositories or ()),
+            )
+        )
     if args.command == "rebuild":
         return service.execute(RebuildProjection())
     if args.command == "query":
@@ -190,6 +209,14 @@ def _control_dispatch(service: ControlService, args: argparse.Namespace) -> dict
         if args.plan_command == "repairs":
             return service.generate_repair_plans_from_findings(
                 args.organization, args.output_dir, codes=args.codes
+            )
+        if args.plan_command == "fleet-repairs":
+            return service.generate_local_repair_plans_from_findings(
+                args.output_dir,
+                codes=args.codes,
+                organizations=args.organizations,
+                repositories=args.repositories,
+                excluded_repositories=args.excluded_repositories,
             )
         instruction = args.instruction_file.read_text(encoding="utf-8")
         return service.generate_repair_plan(args.repository, args.task_id, instruction, args.output)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import fnmatch
 import hashlib
 import json
 import os
@@ -190,13 +191,57 @@ class ControlService:
         latest = self.projection.latest_organization(organization)
         if latest is None:
             raise ValueError(f"organization has no completed audit: {organization}")
+        run_id, snapshots = latest
+        return self._generate_repair_plan_set(
+            organization, run_id, snapshots, output_dir, codes=codes
+        )
+
+    def generate_local_repair_plans_from_findings(
+        self,
+        output_dir: Path,
+        *,
+        codes: list[str] | None = None,
+        organizations: list[str] | None = None,
+        repositories: list[str] | None = None,
+        excluded_repositories: list[str] | None = None,
+    ) -> dict[str, Any]:
+        latest = self.projection.latest_fleet()
+        if latest is None:
+            raise ValueError("fleet has no completed local audit")
+        run_id, snapshots = latest
+        allowed_organizations = set(organizations or [])
+        patterns = repositories or []
+        excluded_patterns = excluded_repositories or []
+        selected = [
+            snapshot
+            for snapshot in snapshots
+            if (not allowed_organizations or snapshot.repository_id.split("/", 1)[0] in allowed_organizations)
+            and (not patterns or any(fnmatch.fnmatchcase(snapshot.repository_id, pattern) for pattern in patterns))
+            and not any(
+                fnmatch.fnmatchcase(snapshot.repository_id, pattern)
+                for pattern in excluded_patterns
+            )
+        ]
+        scope = ",".join(sorted(allowed_organizations)) or "fleet"
+        return self._generate_repair_plan_set(
+            scope, run_id, selected, output_dir, codes=codes
+        )
+
+    def _generate_repair_plan_set(
+        self,
+        scope: str,
+        run_id: str,
+        snapshots: list[audit_pb2.RepositorySnapshot | audit_pb2.RemoteRepositorySnapshot],
+        output_dir: Path,
+        *,
+        codes: list[str] | None = None,
+    ) -> dict[str, Any]:
         requested_codes = set(codes or [])
         for code in requested_codes:
             definition = diagnostic(code)
             if not definition.repair_uri.startswith("diagit://onedev/"):
                 raise ValueError(f"diagnostic is not delegable to OneDev: {code}")
 
-        run_id, snapshots = latest
         output_dir = output_dir.expanduser().resolve()
         output_dir.mkdir(parents=True, exist_ok=True)
         generated: list[dict[str, Any]] = []
@@ -270,7 +315,7 @@ class ControlService:
             self._record(events)
         manifest = {
             "schema": "diagit.repair-plan-set/v1",
-            "organization": organization,
+            "organization": scope,
             "source_run_id": run_id,
             "plan_count": len(generated),
             "finding_count": sum(int(item["finding_count"]) for item in generated),

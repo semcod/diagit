@@ -34,3 +34,12 @@ def test_missing_repository_returns_none(tmp_path: Path) -> None:
     service = AuditService(tmp_path / "state")
     assert service.query(RepositoryReport("missing/repo")) is None
     service.close()
+
+
+def test_audit_filters_repositories(fleet: Path, tmp_path: Path) -> None:
+    service = AuditService(tmp_path / "state")
+    result = service.execute(
+        AuditFleet(fleet, workers=1, organizations=("example",), repositories=("example/nope*",))
+    )
+    assert result["repository_count"] == 0
+    service.close()

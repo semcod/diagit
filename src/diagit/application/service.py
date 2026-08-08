@@ -63,7 +63,12 @@ class AuditService:
             run_started=audit_pb2.AuditRunStarted(run_id=run_id, root=str(root)),
         )
         self.projection.apply(self.store.append([start_event]))
-        repositories = discover_repositories(root, command.organizations)
+        repositories = discover_repositories(
+            root,
+            command.organizations,
+            command.repositories,
+            command.excluded_repositories,
+        )
         snapshots: list[audit_pb2.RepositorySnapshot] = []
         with ThreadPoolExecutor(max_workers=max(1, command.workers)) as pool:
             futures = {

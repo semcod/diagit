@@ -27,6 +27,7 @@
     {"id":"DIAGIT-PR-009","code":"PR_MERGEABILITY_UNKNOWN","category":"pull-request","severity":"WARNING","error_class":"availability","retryable":true,"message":"GitHub has not determined pull request mergeability."},
     {"id":"DIAGIT-PR-010","code":"PR_GREEN_REQUIRES_MERGE","category":"pull-request","severity":"ERROR","error_class":"policy","retryable":false,"message":"Green pull request must be merged instead of archived.","repair_uri":"diagit://onedev/{repository}/doctor-repair-validator"},
     {"id":"DIAGIT-CTL-001","code":"ONEDEV_TASK_CONTROL_UNAVAILABLE","category":"control-plane","severity":"CRITICAL","error_class":"availability","retryable":true,"message":"OneDev Doctor/Repair/Validator task control is unavailable."},
-    {"id":"DIAGIT-CTL-002","code":"ONEDEV_NO_EXECUTION_ELIGIBLE_REPOSITORIES","category":"control-plane","severity":"WARNING","error_class":"configuration","retryable":false,"message":"OneDev has no repository with complete execution authority and validation gates."}
+    {"id":"DIAGIT-CTL-002","code":"ONEDEV_NO_EXECUTION_ELIGIBLE_REPOSITORIES","category":"control-plane","severity":"WARNING","error_class":"configuration","retryable":false,"message":"OneDev has no repository with complete execution authority and validation gates."},
+    {"id":"DIAGIT-LLM-001","code":"OPENROUTER_APP_IDENTITY_MISSING","category":"llm-cost-attribution","severity":"ERROR","error_class":"configuration","retryable":false,"message":"OpenRouter consumer must declare OPENROUTER_APP_NAME and OPENROUTER_APP_URL, bind them to HTTP-Referer and X-OpenRouter-Title, and fall back to the repository directory name when OPENROUTER_APP_NAME is unset.","repair_uri":"diagit://onedev/{repository}/doctor-repair-validator"}
   ]
 }

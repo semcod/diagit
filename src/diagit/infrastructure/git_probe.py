@@ -2,30 +2,48 @@
 
 from __future__ import annotations
 
+import fnmatch
 import json
 import re
 import subprocess
 from pathlib import Path
 
-from diagit.domain import derive_findings
+from diagit.domain import derive_findings, finding
 from diagit.v1 import audit_pb2
 
 _CREDENTIALS = re.compile(r"(?P<scheme>://)[^/@]+@")
 _README_NAMES = ("README", "README.md", "README.rst", "README.txt")
 _LICENSE_NAMES = ("LICENSE", "LICENSE.md", "LICENSE.txt", "COPYING", "COPYING.md")
+_OPENROUTER_MARKERS = ("openrouter.ai", "OPENROUTER_API_KEY")
+_OPENROUTER_IDENTITY = "OPENROUTER_APP_NAME"
+_OPENROUTER_APP_URL = "OPENROUTER_APP_URL"
+_IGNORED_SCAN_PARTS = {
+    ".git", ".intent", ".living-runtime", ".mypy_cache", ".pytest_cache", ".ruff_cache",
+    ".venv", "build", "coverage", "dist", "docs", "examples", "node_modules", "test",
+    "tests", "vendor", "venv",
+}
+_RUNTIME_SUFFIXES = {
+    ".cjs", ".go", ".java", ".js", ".json", ".jsx", ".mjs", ".php", ".py", ".rs",
+    ".sh", ".toml", ".ts", ".tsx", ".yaml", ".yml",
+}
 
 
 class GitProbeError(RuntimeError):
     """A repository could not be observed safely."""
 
 
-def discover_repositories(root: Path, organizations: tuple[str, ...] = ()) -> list[Path]:
+def discover_repositories(
+    root: Path,
+    organizations: tuple[str, ...] = (),
+    repositories: tuple[str, ...] = (),
+    excluded_repositories: tuple[str, ...] = (),
+) -> list[Path]:
     """Discover exactly ROOT/owner/repository Git worktrees."""
     root = root.expanduser().resolve()
     if not root.is_dir():
         raise ValueError(f"audit root is not a directory: {root}")
     allowed = set(organizations)
-    return sorted(
+    candidates = sorted(
         candidate
         for owner in root.iterdir()
         if owner.is_dir()
@@ -35,6 +53,21 @@ def discover_repositories(root: Path, organizations: tuple[str, ...] = ()) -> li
         for candidate in owner.iterdir()
         if candidate.is_dir() and not candidate.is_symlink() and (candidate / ".git").exists()
     )
+    return [
+        candidate
+        for candidate in candidates
+        if (
+            not repositories
+            or any(
+                fnmatch.fnmatchcase("/".join(candidate.relative_to(root).parts), pattern)
+                for pattern in repositories
+            )
+        )
+        and not any(
+            fnmatch.fnmatchcase("/".join(candidate.relative_to(root).parts), pattern)
+            for pattern in excluded_repositories
+        )
+    ]
 
 
 def _git(repo: Path, *args: str, allow_failure: bool = False) -> str:
@@ -92,6 +125,89 @@ def _traits(repo: Path) -> list[str]:
     return [trait for trait, names in markers.items() if any((repo / name).exists() for name in names)]
 
 
+def _safe_text(path: Path) -> str:
+    try:
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > 512_000:
+            return ""
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return ""
+
+
+def _tracked_runtime_files(repo: Path) -> list[Path]:
+    paths = _git(repo, "ls-files", "-z", allow_failure=True).split("\0")
+    result: list[Path] = []
+    for relative in paths:
+        if not relative:
+            continue
+        path = Path(relative)
+        if any(part in _IGNORED_SCAN_PARTS for part in path.parts[:-1]):
+            continue
+        if path.suffix.lower() in _RUNTIME_SUFFIXES or path.name in {
+            "Dockerfile", "Makefile", "compose.yml", "docker-compose.yml",
+        } or path.name.startswith(".env"):
+            result.append(repo / path)
+    return result
+
+
+def _openrouter_findings(repo: Path) -> list[audit_pb2.Finding]:
+    runtime_files = _tracked_runtime_files(repo)
+    texts = [(path, _safe_text(path)) for path in runtime_files]
+    consumers = [
+        path for path, text in texts if any(marker.lower() in text.lower() for marker in _OPENROUTER_MARKERS)
+    ]
+    if not consumers:
+        return []
+
+    env_candidates = {
+        path for path, _ in texts if path.name.startswith(".env")
+    }
+    env_candidates.update(
+        path for path in repo.iterdir()
+        if path.is_file() and path.name.startswith(".env")
+    )
+    name_declaration = any(
+        re.search(r"(?m)^\s*(?:export\s+)?OPENROUTER_APP_NAME\s*=", _safe_text(path))
+        for path in env_candidates
+    )
+    url_declaration = any(
+        re.search(r"(?m)^\s*(?:export\s+)?OPENROUTER_APP_URL\s*=", _safe_text(path))
+        for path in env_candidates
+    )
+    runtime_text = "\n".join(
+        text for path, text in texts if not path.name.startswith(".env")
+    )
+    lowered_runtime = runtime_text.lower()
+    headers_bound = (
+        ("http-referer" in lowered_runtime or "httpreferer" in lowered_runtime)
+        and any(
+            marker in lowered_runtime
+            for marker in ("x-openrouter-title", "x-title", "apptitle")
+        )
+    )
+    runtime_binding = (
+        _OPENROUTER_IDENTITY in runtime_text
+        and _OPENROUTER_APP_URL in runtime_text
+        and headers_bound
+    )
+    if name_declaration and url_declaration and runtime_binding:
+        return []
+    relative_consumers = sorted(str(path.relative_to(repo)) for path in consumers)[:8]
+    return [
+        finding(
+            "OPENROUTER_APP_IDENTITY_MISSING",
+            evidence={
+                "app_name_declared": str(name_declaration).lower(),
+                "app_url_declared": str(url_declaration).lower(),
+                "default_app_name": repo.name,
+                "headers_bound": str(headers_bound).lower(),
+                "runtime_binding": str(runtime_binding).lower(),
+                "usage_files": ",".join(relative_consumers),
+            },
+        )
+    ]
+
+
 def inspect_repository(repo: Path, root: Path) -> audit_pb2.RepositorySnapshot:
     """Create a local snapshot without mutating the repository or contacting remotes."""
     root = root.expanduser().resolve()
@@ -140,4 +256,5 @@ def inspect_repository(repo: Path, root: Path) -> audit_pb2.RepositorySnapshot:
         has_license=any((repo / name).is_file() for name in _LICENSE_NAMES),
     )
     snapshot.findings.extend(derive_findings(snapshot))
+    snapshot.findings.extend(_openrouter_findings(repo))
     return snapshot

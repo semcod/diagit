@@ -29,6 +29,8 @@ independent read-back validation.
 ```sh
 python -m pip install -e '.[test]'
 diagit audit --root ~/github
+diagit audit --root ~/github --organization subactor \
+  --repository 'subactor/*-agent' --exclude-repository 'subactor/*-worktree'
 diagit query summary
 diagit query findings --severity SEVERITY_CRITICAL
 diagit query repo subactor/core
@@ -39,6 +41,10 @@ diagit remote audit --organization subactor
 diagit remote summary --organization subactor
 diagit plan governance --organization subactor --output governance.json
 diagit plan repairs --organization subactor --output-dir repair-plans
+diagit plan fleet-repairs --organization subactor \
+  --repository 'subactor/*-agent' \
+  --exclude-repository 'subactor/*-worktree' \
+  --code OPENROUTER_APP_IDENTITY_MISSING --output-dir openrouter-repairs
 diagit plan governance --organization legacy-org \
   --rename-default-to-main --archive-unmerged --output governance.json
 diagit onedev status \
@@ -194,6 +200,21 @@ instruction, and preserves the source audit run ID. `--code` can be repeated
 to restrict generation to specific delegable diagnostic codes. Generating the
 set never submits work; each plan still requires its own digest-bound authority
 grant before `diagit apply` can cross the OneDev boundary.
+
+`diagit audit` accepts repeatable exact or glob repository selectors. The
+`fleet-repairs` variant compiles local findings from the latest completed audit,
+so one diagnostic becomes an independently authorized OneDev ticket for each
+selected repository rather than one unbounded fleet mutation.
+
+## OpenRouter application attribution
+
+`DIAGIT-LLM-001 / OPENROUTER_APP_IDENTITY_MISSING` identifies tracked runtime
+consumers of OpenRouter that do not provide verifiable cost attribution. A
+compliant repair declares `OPENROUTER_APP_NAME` and `OPENROUTER_APP_URL` in the
+environment template and binds them to `X-OpenRouter-Title` and `HTTP-Referer`.
+When the name is blank, runtime code must use the repository directory name.
+Diagit reads only variable names and bounded tracked source files; finding
+evidence never contains environment values or API keys.
 
 The audit uses only local Git metadata. Ahead/behind values therefore describe
 the locally known upstream refs and do not imply a network refresh.
