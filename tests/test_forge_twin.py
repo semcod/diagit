@@ -31,6 +31,8 @@ def test_recommendation_names_blockers_and_prefers_self_managed() -> None:
     assert result["status"] == "selected"
     assert result["selected"]["provider"] == "gitlab"
     assert result["candidates"][1]["blockers"] == ["capability_missing:projects"]
+    assert result["policy_source"]["repository"] == "https://github.com/uri-twin/uri-twin-forge.git"
+    assert result["policy_source"]["revision"] == "3061d584b5e82626ebd3ba2cf886114b6c0e519e"
 
 
 def test_audit_appends_protobuf_event_and_rebuilds_projection(monkeypatch: Any, tmp_path: Any) -> None:
@@ -41,6 +43,7 @@ def test_audit_appends_protobuf_event_and_rebuilds_projection(monkeypatch: Any, 
     try:
         result = service.execute(AuditForgeAccounts(("github", "gitlab"), 100))
         assert result["status"] == "complete" and result["observed"] == 2
+        assert result["policy_source"]["tag"] == "v0.1.0"
         selected = service.query(RecommendForgeProvider(("projects",), "private", True))
         assert selected["selected"]["provider"] == "gitlab"
         assert service.projection.rebuild(service.store.events()) > 0

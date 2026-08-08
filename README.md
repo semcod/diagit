@@ -3,7 +3,7 @@
 
 ## AI Cost Tracking
 
-![PyPI](https://img.shields.io/badge/pypi-costs-blue) ![Version](https://img.shields.io/badge/version-0.8.0-blue) ![Python](https://img.shields.io/badge/python-3.11+-blue) ![License](https://img.shields.io/badge/license-Apache--2.0-green)
+![PyPI](https://img.shields.io/badge/pypi-costs-blue) ![Version](https://img.shields.io/badge/version-0.8.1-blue) ![Python](https://img.shields.io/badge/python-3.11+-blue) ![License](https://img.shields.io/badge/license-Apache--2.0-green)
 ![AI Cost](https://img.shields.io/badge/AI%20Cost-$0.45-orange) ![Human Time](https://img.shields.io/badge/Human%20Time-1.0h-blue) ![Model](https://img.shields.io/badge/Model-openrouter%2Fqwen%2Fqwen3--coder--next-lightgrey)
 
 - 🤖 **LLM usage:** $0.4500 (3 commits)
@@ -109,6 +109,9 @@ policy.
   are stored as `ForgeAccountTwinObserved` protobuf events. Their read model
   ranks providers from visible scopes, repositories, capabilities, visibility,
   completeness, and self-managed preference; it never reads repository content.
+  The canonical contract and reviewed decision baseline are pinned to
+  [`uri-twin/uri-twin-forge`](https://github.com/uri-twin/uri-twin-forge);
+  Diagit returns that source revision with each audit and recommendation.
 - `diagit rebuild` recreates the projection solely from stored events.
 - URI processes are explicit adapters to the same command/query handlers; an
   arbitrary URI can never become a shell command.

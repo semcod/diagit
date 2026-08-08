@@ -19,6 +19,14 @@ _COLLECTORS = {
     "bitbucket": ("urirun_connector_bitbucket.core", "account_query_twin"),
 }
 
+FORGE_TWIN_POLICY_SOURCE = {
+    "schema": "uri-twin.source/v1",
+    "repository": "https://github.com/uri-twin/uri-twin-forge.git",
+    "revision": "3061d584b5e82626ebd3ba2cf886114b6c0e519e",
+    "tag": "v0.1.0",
+    "baseline_path": "baseline/forge-surface.v1.json",
+}
+
 
 def _protobuf_twin(document: dict[str, Any]) -> audit_pb2.ForgeAccountTwin:
     if document.get("schema") != "urirun.forge-account-twin/v1":
@@ -92,6 +100,7 @@ def recommend(twins: list[dict[str, Any]], query: RecommendForgeProvider) -> dic
     candidates.sort(key=lambda row: (-int(row["eligible"]), -int(row["score"]), row["provider"], row["instance_id"]))
     selected = next((row for row in candidates if row["eligible"]), None)
     return {"status": "selected" if selected else "no_match", "selected": selected, "candidates": candidates,
+            "policy_source": dict(FORGE_TWIN_POLICY_SOURCE),
             "requirements": {"features": sorted(required), "visibility": query.visibility,
                              "prefer_self_managed": query.prefer_self_managed}}
 
@@ -124,7 +133,8 @@ class ForgeTwinService:
         applied = self.store.append(events)
         self.projection.apply(applied)
         return {"status": "complete" if not failures else ("partial" if events else "failed"),
-                "observed": len(events), "failed": failures, "providers": list(command.providers)}
+                "observed": len(events), "failed": failures, "providers": list(command.providers),
+                "policy_source": dict(FORGE_TWIN_POLICY_SOURCE)}
 
     def query(self, query: RecommendForgeProvider) -> dict[str, Any]:
         return recommend(self.projection.forge_twins(), query)
