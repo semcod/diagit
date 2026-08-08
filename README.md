@@ -3,7 +3,7 @@
 
 ## AI Cost Tracking
 
-![PyPI](https://img.shields.io/badge/pypi-costs-blue) ![Version](https://img.shields.io/badge/version-0.7.0-blue) ![Python](https://img.shields.io/badge/python-3.11+-blue) ![License](https://img.shields.io/badge/license-Apache--2.0-green)
+![PyPI](https://img.shields.io/badge/pypi-costs-blue) ![Version](https://img.shields.io/badge/version-0.8.0-blue) ![Python](https://img.shields.io/badge/python-3.11+-blue) ![License](https://img.shields.io/badge/license-Apache--2.0-green)
 ![AI Cost](https://img.shields.io/badge/AI%20Cost-$0.45-orange) ![Human Time](https://img.shields.io/badge/Human%20Time-1.0h-blue) ![Model](https://img.shields.io/badge/Model-openrouter%2Fqwen%2Fqwen3--coder--next-lightgrey)
 
 - 🤖 **LLM usage:** $0.4500 (3 commits)
@@ -43,6 +43,9 @@ diagit plan governance --organization legacy-org \
   --rename-default-to-main --archive-unmerged --output governance.json
 diagit onedev status \
   --onedev-password-file /path/to/onedev-admin-password
+diagit forge audit --max-items 1000
+diagit forge recommend --require actions --require projects \
+  --visibility private --prefer-self-managed
 ```
 
 The default state directory is `$XDG_STATE_HOME/diagit`, or
@@ -102,6 +105,10 @@ policy.
   `AuditRunCompleted` protobuf events.
 - The length-delimited `events.pb` file is the canonical event store.
 - Queries read a rebuildable SQLite projection (`projection.sqlite3`).
+- Forge account observations from GitHub, GitLab, Gitea/Forgejo, and Bitbucket
+  are stored as `ForgeAccountTwinObserved` protobuf events. Their read model
+  ranks providers from visible scopes, repositories, capabilities, visibility,
+  completeness, and self-managed preference; it never reads repository content.
 - `diagit rebuild` recreates the projection solely from stored events.
 - URI processes are explicit adapters to the same command/query handlers; an
   arbitrary URI can never become a shell command.
@@ -116,6 +123,8 @@ diagit://repository/<owner>/<repo>/query/report
 diagit://projection/rebuild
 diagit://github/<organization>/audit
 diagit://github/<organization>/query/summary
+diagit://forge/audit?providers=github,gitlab,gitea,bitbucket&max_items=1000
+diagit://forge/query/recommend?requires=actions,projects&visibility=private&prefer_self_managed=true
 ```
 
 ## Governed control plans

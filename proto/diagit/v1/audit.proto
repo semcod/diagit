@@ -215,6 +215,57 @@ message OneDevControlAudited {
   OneDevControlSnapshot snapshot = 1;
 }
 
+message ForgeSubject {
+  string id = 1;
+  string username = 2;
+  string display_name = 3;
+  string account_type = 4;
+}
+
+message ForgeScope {
+  string id = 1;
+  string name = 2;
+  string kind = 3;
+  string role = 4;
+  bool private = 5;
+  string url = 6;
+  string parent_id = 7;
+}
+
+message ForgeRepository {
+  string id = 1;
+  string full_name = 2;
+  string scope_id = 3;
+  string project_id = 4;
+  string default_branch = 5;
+  string visibility = 6;
+  bool archived = 7;
+  bool fork = 8;
+  string url = 9;
+  string updated_at = 10;
+  uint64 size_bytes = 11;
+  repeated string features = 12;
+}
+
+message ForgeAccountTwin {
+  string schema = 1;
+  string provider = 2;
+  string instance_id = 3;
+  ForgeSubject subject = 4;
+  repeated ForgeScope scopes = 5;
+  repeated ForgeRepository repositories = 6;
+  map<string, bool> capabilities = 7;
+  bool complete = 8;
+  uint32 requests = 9;
+  repeated string errors = 10;
+  string map_hash = 11;
+  string observed_at = 12;
+}
+
+message ForgeAccountTwinObserved {
+  ForgeAccountTwin snapshot = 1;
+}
+
 message AuditEvent {
   string event_id = 1;
   string stream_id = 2;
@@ -232,5 +283,6 @@ message AuditEvent {
     ControlPlanGenerated control_plan_generated = 16;
     ControlPlanApplied control_plan_applied = 17;
     OneDevControlAudited onedev_control_audited = 18;
+    ForgeAccountTwinObserved forge_account_twin_observed = 19;
   }
 }

@@ -401,8 +401,107 @@ class OneDevControlAudited(_message.Message):
     snapshot: OneDevControlSnapshot
     def __init__(self, snapshot: _Optional[_Union[OneDevControlSnapshot, _Mapping]] = ...) -> None: ...
 
+class ForgeSubject(_message.Message):
+    __slots__ = ("id", "username", "display_name", "account_type")
+    ID_FIELD_NUMBER: _ClassVar[int]
+    USERNAME_FIELD_NUMBER: _ClassVar[int]
+    DISPLAY_NAME_FIELD_NUMBER: _ClassVar[int]
+    ACCOUNT_TYPE_FIELD_NUMBER: _ClassVar[int]
+    id: str
+    username: str
+    display_name: str
+    account_type: str
+    def __init__(self, id: _Optional[str] = ..., username: _Optional[str] = ..., display_name: _Optional[str] = ..., account_type: _Optional[str] = ...) -> None: ...
+
+class ForgeScope(_message.Message):
+    __slots__ = ("id", "name", "kind", "role", "private", "url", "parent_id")
+    ID_FIELD_NUMBER: _ClassVar[int]
+    NAME_FIELD_NUMBER: _ClassVar[int]
+    KIND_FIELD_NUMBER: _ClassVar[int]
+    ROLE_FIELD_NUMBER: _ClassVar[int]
+    PRIVATE_FIELD_NUMBER: _ClassVar[int]
+    URL_FIELD_NUMBER: _ClassVar[int]
+    PARENT_ID_FIELD_NUMBER: _ClassVar[int]
+    id: str
+    name: str
+    kind: str
+    role: str
+    private: bool
+    url: str
+    parent_id: str
+    def __init__(self, id: _Optional[str] = ..., name: _Optional[str] = ..., kind: _Optional[str] = ..., role: _Optional[str] = ..., private: _Optional[bool] = ..., url: _Optional[str] = ..., parent_id: _Optional[str] = ...) -> None: ...
+
+class ForgeRepository(_message.Message):
+    __slots__ = ("id", "full_name", "scope_id", "project_id", "default_branch", "visibility", "archived", "fork", "url", "updated_at", "size_bytes", "features")
+    ID_FIELD_NUMBER: _ClassVar[int]
+    FULL_NAME_FIELD_NUMBER: _ClassVar[int]
+    SCOPE_ID_FIELD_NUMBER: _ClassVar[int]
+    PROJECT_ID_FIELD_NUMBER: _ClassVar[int]
+    DEFAULT_BRANCH_FIELD_NUMBER: _ClassVar[int]
+    VISIBILITY_FIELD_NUMBER: _ClassVar[int]
+    ARCHIVED_FIELD_NUMBER: _ClassVar[int]
+    FORK_FIELD_NUMBER: _ClassVar[int]
+    URL_FIELD_NUMBER: _ClassVar[int]
+    UPDATED_AT_FIELD_NUMBER: _ClassVar[int]
+    SIZE_BYTES_FIELD_NUMBER: _ClassVar[int]
+    FEATURES_FIELD_NUMBER: _ClassVar[int]
+    id: str
+    full_name: str
+    scope_id: str
+    project_id: str
+    default_branch: str
+    visibility: str
+    archived: bool
+    fork: bool
+    url: str
+    updated_at: str
+    size_bytes: int
+    features: _containers.RepeatedScalarFieldContainer[str]
+    def __init__(self, id: _Optional[str] = ..., full_name: _Optional[str] = ..., scope_id: _Optional[str] = ..., project_id: _Optional[str] = ..., default_branch: _Optional[str] = ..., visibility: _Optional[str] = ..., archived: _Optional[bool] = ..., fork: _Optional[bool] = ..., url: _Optional[str] = ..., updated_at: _Optional[str] = ..., size_bytes: _Optional[int] = ..., features: _Optional[_Iterable[str]] = ...) -> None: ...
+
+class ForgeAccountTwin(_message.Message):
+    __slots__ = ("schema", "provider", "instance_id", "subject", "scopes", "repositories", "capabilities", "complete", "requests", "errors", "map_hash", "observed_at")
+    class CapabilitiesEntry(_message.Message):
+        __slots__ = ("key", "value")
+        KEY_FIELD_NUMBER: _ClassVar[int]
+        VALUE_FIELD_NUMBER: _ClassVar[int]
+        key: str
+        value: bool
+        def __init__(self, key: _Optional[str] = ..., value: _Optional[bool] = ...) -> None: ...
+    SCHEMA_FIELD_NUMBER: _ClassVar[int]
+    PROVIDER_FIELD_NUMBER: _ClassVar[int]
+    INSTANCE_ID_FIELD_NUMBER: _ClassVar[int]
+    SUBJECT_FIELD_NUMBER: _ClassVar[int]
+    SCOPES_FIELD_NUMBER: _ClassVar[int]
+    REPOSITORIES_FIELD_NUMBER: _ClassVar[int]
+    CAPABILITIES_FIELD_NUMBER: _ClassVar[int]
+    COMPLETE_FIELD_NUMBER: _ClassVar[int]
+    REQUESTS_FIELD_NUMBER: _ClassVar[int]
+    ERRORS_FIELD_NUMBER: _ClassVar[int]
+    MAP_HASH_FIELD_NUMBER: _ClassVar[int]
+    OBSERVED_AT_FIELD_NUMBER: _ClassVar[int]
+    schema: str
+    provider: str
+    instance_id: str
+    subject: ForgeSubject
+    scopes: _containers.RepeatedCompositeFieldContainer[ForgeScope]
+    repositories: _containers.RepeatedCompositeFieldContainer[ForgeRepository]
+    capabilities: _containers.ScalarMap[str, bool]
+    complete: bool
+    requests: int
+    errors: _containers.RepeatedScalarFieldContainer[str]
+    map_hash: str
+    observed_at: str
+    def __init__(self, schema: _Optional[str] = ..., provider: _Optional[str] = ..., instance_id: _Optional[str] = ..., subject: _Optional[_Union[ForgeSubject, _Mapping]] = ..., scopes: _Optional[_Iterable[_Union[ForgeScope, _Mapping]]] = ..., repositories: _Optional[_Iterable[_Union[ForgeRepository, _Mapping]]] = ..., capabilities: _Optional[_Mapping[str, bool]] = ..., complete: _Optional[bool] = ..., requests: _Optional[int] = ..., errors: _Optional[_Iterable[str]] = ..., map_hash: _Optional[str] = ..., observed_at: _Optional[str] = ...) -> None: ...
+
+class ForgeAccountTwinObserved(_message.Message):
+    __slots__ = ("snapshot",)
+    SNAPSHOT_FIELD_NUMBER: _ClassVar[int]
+    snapshot: ForgeAccountTwin
+    def __init__(self, snapshot: _Optional[_Union[ForgeAccountTwin, _Mapping]] = ...) -> None: ...
+
 class AuditEvent(_message.Message):
-    __slots__ = ("event_id", "stream_id", "sequence", "occurred_at", "schema_version", "run_started", "repository_audited", "run_completed", "organization_run_started", "remote_repository_audited", "organization_run_completed", "control_plan_generated", "control_plan_applied", "onedev_control_audited")
+    __slots__ = ("event_id", "stream_id", "sequence", "occurred_at", "schema_version", "run_started", "repository_audited", "run_completed", "organization_run_started", "remote_repository_audited", "organization_run_completed", "control_plan_generated", "control_plan_applied", "onedev_control_audited", "forge_account_twin_observed")
     EVENT_ID_FIELD_NUMBER: _ClassVar[int]
     STREAM_ID_FIELD_NUMBER: _ClassVar[int]
     SEQUENCE_FIELD_NUMBER: _ClassVar[int]
@@ -417,6 +516,7 @@ class AuditEvent(_message.Message):
     CONTROL_PLAN_GENERATED_FIELD_NUMBER: _ClassVar[int]
     CONTROL_PLAN_APPLIED_FIELD_NUMBER: _ClassVar[int]
     ONEDEV_CONTROL_AUDITED_FIELD_NUMBER: _ClassVar[int]
+    FORGE_ACCOUNT_TWIN_OBSERVED_FIELD_NUMBER: _ClassVar[int]
     event_id: str
     stream_id: str
     sequence: int
@@ -431,4 +531,5 @@ class AuditEvent(_message.Message):
     control_plan_generated: ControlPlanGenerated
     control_plan_applied: ControlPlanApplied
     onedev_control_audited: OneDevControlAudited
-    def __init__(self, event_id: _Optional[str] = ..., stream_id: _Optional[str] = ..., sequence: _Optional[int] = ..., occurred_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., schema_version: _Optional[int] = ..., run_started: _Optional[_Union[AuditRunStarted, _Mapping]] = ..., repository_audited: _Optional[_Union[RepositoryAudited, _Mapping]] = ..., run_completed: _Optional[_Union[AuditRunCompleted, _Mapping]] = ..., organization_run_started: _Optional[_Union[OrganizationAuditStarted, _Mapping]] = ..., remote_repository_audited: _Optional[_Union[RemoteRepositoryAudited, _Mapping]] = ..., organization_run_completed: _Optional[_Union[OrganizationAuditCompleted, _Mapping]] = ..., control_plan_generated: _Optional[_Union[ControlPlanGenerated, _Mapping]] = ..., control_plan_applied: _Optional[_Union[ControlPlanApplied, _Mapping]] = ..., onedev_control_audited: _Optional[_Union[OneDevControlAudited, _Mapping]] = ...) -> None: ...
+    forge_account_twin_observed: ForgeAccountTwinObserved
+    def __init__(self, event_id: _Optional[str] = ..., stream_id: _Optional[str] = ..., sequence: _Optional[int] = ..., occurred_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., schema_version: _Optional[int] = ..., run_started: _Optional[_Union[AuditRunStarted, _Mapping]] = ..., repository_audited: _Optional[_Union[RepositoryAudited, _Mapping]] = ..., run_completed: _Optional[_Union[AuditRunCompleted, _Mapping]] = ..., organization_run_started: _Optional[_Union[OrganizationAuditStarted, _Mapping]] = ..., remote_repository_audited: _Optional[_Union[RemoteRepositoryAudited, _Mapping]] = ..., organization_run_completed: _Optional[_Union[OrganizationAuditCompleted, _Mapping]] = ..., control_plan_generated: _Optional[_Union[ControlPlanGenerated, _Mapping]] = ..., control_plan_applied: _Optional[_Union[ControlPlanApplied, _Mapping]] = ..., onedev_control_audited: _Optional[_Union[OneDevControlAudited, _Mapping]] = ..., forge_account_twin_observed: _Optional[_Union[ForgeAccountTwinObserved, _Mapping]] = ...) -> None: ...

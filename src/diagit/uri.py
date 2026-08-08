@@ -7,11 +7,13 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 from diagit.messages import (
     AuditFleet,
+    AuditForgeAccounts,
     AuditOrganization,
     Findings,
     FleetSummary,
     OrganizationSummary,
     RebuildProjection,
+    RecommendForgeProvider,
     RepositoryReport,
 )
 
@@ -23,6 +25,8 @@ Process = (
     | OrganizationSummary
     | RepositoryReport
     | Findings
+    | AuditForgeAccounts
+    | RecommendForgeProvider
 )
 
 
@@ -57,6 +61,17 @@ def parse_process_uri(uri: str) -> Process:
         return RepositoryReport(repository_id=f"{parts[0]}/{parts[1]}")
     if parsed.netloc == "projection" and parts == ("rebuild",) and not query:
         return RebuildProjection()
+    if parsed.netloc == "forge" and parts == ("audit",):
+        if set(query) - {"providers", "max_items"}:
+            raise InvalidProcessUri("unsupported forge audit query parameter")
+        providers = tuple(filter(None, query.get("providers", ["github,gitlab,gitea,bitbucket"])[0].split(",")))
+        return AuditForgeAccounts(providers=providers, max_items=int(query.get("max_items", ["1000"])[0]))
+    if parsed.netloc == "forge" and parts == ("query", "recommend"):
+        if set(query) - {"requires", "visibility", "prefer_self_managed"}:
+            raise InvalidProcessUri("unsupported forge recommendation query parameter")
+        required = tuple(filter(None, query.get("requires", [""])[0].split(",")))
+        preferred = query.get("prefer_self_managed", ["false"])[0].lower() in {"1", "true", "yes"}
+        return RecommendForgeProvider(required, query.get("visibility", [""])[0], preferred)
     if parsed.netloc == "github" and len(parts) == 2 and parts[1] == "audit" and not query:
         return AuditOrganization(parts[0])
     if parsed.netloc == "github" and parts[1:] == ("query", "summary") and len(parts) == 3 and not query:

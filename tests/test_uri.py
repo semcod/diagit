@@ -6,11 +6,13 @@ import pytest
 
 from diagit.messages import (
     AuditFleet,
+    AuditForgeAccounts,
     AuditOrganization,
     Findings,
     FleetSummary,
     OrganizationSummary,
     RebuildProjection,
+    RecommendForgeProvider,
     RepositoryReport,
 )
 from diagit.uri import InvalidProcessUri, parse_process_uri
@@ -30,6 +32,12 @@ def test_uri_catalog_maps_to_messages() -> None:
     assert parse_process_uri("diagit://fleet/audit?root=%2Ftmp%2Fgithub&workers=3") == AuditFleet(
         Path("/tmp/github"), 3
     )
+    assert parse_process_uri("diagit://forge/audit?providers=github%2Cgitlab&max_items=200") == AuditForgeAccounts(
+        ("github", "gitlab"), 200
+    )
+    assert parse_process_uri(
+        "diagit://forge/query/recommend?requires=actions%2Cprojects&visibility=private&prefer_self_managed=true"
+    ) == RecommendForgeProvider(("actions", "projects"), "private", True)
 
 
 @pytest.mark.parametrize(

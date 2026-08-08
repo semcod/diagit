@@ -9,17 +9,20 @@ from pathlib import Path
 from typing import Any
 
 from diagit.application.control_service import ControlService
+from diagit.application.forge_service import ForgeTwinService
 from diagit.application.service import AuditService
 from diagit.diagnostics import diagnostic, diagnostics_catalog
 from diagit.infrastructure.github import GitHubCliProvider
 from diagit.infrastructure.onedev_control import OneDevControlClient
 from diagit.messages import (
     AuditFleet,
+    AuditForgeAccounts,
     AuditOrganization,
     Findings,
     FleetSummary,
     OrganizationSummary,
     RebuildProjection,
+    RecommendForgeProvider,
     RepositoryReport,
 )
 from diagit.operator import OperatorService, detect_scope
@@ -103,6 +106,15 @@ def _parser() -> argparse.ArgumentParser:
         type=Path,
         default=Path(os.environ.get("ONEDEV_AGENT_PASSWORD_FILE", "secrets/onedev-admin-password")),
     )
+    forge = subparsers.add_parser("forge")
+    forge_commands = forge.add_subparsers(dest="forge_command", required=True)
+    forge_audit = forge_commands.add_parser("audit")
+    forge_audit.add_argument("--provider", action="append", dest="providers")
+    forge_audit.add_argument("--max-items", type=int, default=1000)
+    forge_recommend = forge_commands.add_parser("recommend")
+    forge_recommend.add_argument("--require", action="append", dest="required_features")
+    forge_recommend.add_argument("--visibility", choices=["public", "private", "internal"], default="")
+    forge_recommend.add_argument("--prefer-self-managed", action="store_true")
     return parser
 
 
@@ -195,6 +207,26 @@ def main(argv: list[str] | None = None) -> int:
         )
         print(json.dumps(result, indent=2, sort_keys=True))
         return 0
+    forge_uri = args.command == "uri" and args.process_uri.startswith("diagit://forge/")
+    if args.command == "forge" or forge_uri:
+        forge_service = ForgeTwinService(args.state_dir)
+        try:
+            if forge_uri:
+                process = parse_process_uri(args.process_uri)
+            elif args.forge_command == "audit":
+                process = AuditForgeAccounts(tuple(args.providers or ("github", "gitlab", "gitea", "bitbucket")), args.max_items)
+            else:
+                process = RecommendForgeProvider(tuple(args.required_features or ()), args.visibility, args.prefer_self_managed)
+            if isinstance(process, AuditForgeAccounts):
+                result = forge_service.execute(process)
+            elif isinstance(process, RecommendForgeProvider):
+                result = forge_service.query(process)
+            else:
+                raise TypeError("URI does not identify a forge twin process")
+        finally:
+            forge_service.close()
+        print(json.dumps(result, indent=2, sort_keys=True))
+        return 1 if isinstance(result, dict) and result.get("status") == "failed" else 0
     remote_uri = args.command == "uri" and args.process_uri.startswith("diagit://github/")
     if args.command in {"remote", "plan", "apply", "onedev"} or remote_uri:
         onedev = None
@@ -206,11 +238,11 @@ def main(argv: list[str] | None = None) -> int:
         finally:
             control.close()
     else:
-        service = AuditService(args.state_dir)
+        audit_service = AuditService(args.state_dir)
         try:
-            result = _dispatch(service, args)
+            result = _dispatch(audit_service, args)
         finally:
-            service.close()
+            audit_service.close()
     if result is None:
         print(json.dumps({"status": "not_found"}, sort_keys=True))
         return 4

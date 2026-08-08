@@ -63,3 +63,16 @@ class GenerateRepairPlan:
 class ApplyControlPlan:
     plan_path: Path
     authority_path: Path
+
+
+@dataclass(frozen=True)
+class AuditForgeAccounts:
+    providers: tuple[str, ...] = ("github", "gitlab", "gitea", "bitbucket")
+    max_items: int = 1000
+
+
+@dataclass(frozen=True)
+class RecommendForgeProvider:
+    required_features: tuple[str, ...] = ()
+    visibility: str = ""
+    prefer_self_managed: bool = False

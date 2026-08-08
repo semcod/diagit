@@ -47,6 +47,12 @@ CREATE TABLE IF NOT EXISTS control_plans (
   digest TEXT NOT NULL, status TEXT NOT NULL, plan_json TEXT NOT NULL,
   grant_id TEXT, receipts_json TEXT
 );
+CREATE TABLE IF NOT EXISTS forge_account_twins (
+  provider TEXT NOT NULL, instance_id TEXT NOT NULL, observed_at TEXT NOT NULL,
+  map_hash TEXT NOT NULL, complete INTEGER NOT NULL, repository_count INTEGER NOT NULL,
+  scope_count INTEGER NOT NULL, snapshot_json TEXT NOT NULL,
+  PRIMARY KEY (provider, instance_id)
+);
 """
 
 
@@ -86,6 +92,7 @@ class Projection:
                 """DELETE FROM findings; DELETE FROM repositories; DELETE FROM runs;
                 DELETE FROM remote_repositories; DELETE FROM organization_runs;
                 DELETE FROM control_plans; DELETE FROM metadata;"""
+                "DELETE FROM forge_account_twins;"
             )
         return self.apply(events)
 
@@ -229,12 +236,32 @@ class Projection:
                         WHERE plan_id=?""",
                         (status, value.grant_id, receipts_json, value.plan_id),
                     )
+                elif kind == "forge_account_twin_observed":
+                    snapshot = event.forge_account_twin_observed.snapshot
+                    snapshot_json = json.dumps(
+                        MessageToDict(snapshot, preserving_proto_field_name=True), sort_keys=True
+                    )
+                    self.connection.execute(
+                        """INSERT OR REPLACE INTO forge_account_twins
+                        (provider, instance_id, observed_at, map_hash, complete,
+                         repository_count, scope_count, snapshot_json)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                        (snapshot.provider, snapshot.instance_id, snapshot.observed_at,
+                         snapshot.map_hash, int(snapshot.complete), len(snapshot.repositories),
+                         len(snapshot.scopes), snapshot_json),
+                    )
                 self.connection.execute(
                     "INSERT OR REPLACE INTO metadata(key, value) VALUES ('last_sequence', ?)",
                     (str(event.sequence),),
                 )
                 count += 1
         return count
+
+    def forge_twins(self) -> list[dict[str, Any]]:
+        rows = self.connection.execute(
+            "SELECT snapshot_json FROM forge_account_twins ORDER BY provider, instance_id"
+        ).fetchall()
+        return [json.loads(row[0]) for row in rows]
 
     def summary(self) -> dict[str, Any]:
         run = self.connection.execute(
