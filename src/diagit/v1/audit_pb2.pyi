@@ -17,11 +17,22 @@ class Severity(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     SEVERITY_WARNING: _ClassVar[Severity]
     SEVERITY_ERROR: _ClassVar[Severity]
     SEVERITY_CRITICAL: _ClassVar[Severity]
+
+class ControlActionKind(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+    __slots__ = ()
+    CONTROL_ACTION_UNSPECIFIED: _ClassVar[ControlActionKind]
+    CONTROL_ACTION_CLOSE_PULL_REQUEST: _ClassVar[ControlActionKind]
+    CONTROL_ACTION_DELETE_BRANCH: _ClassVar[ControlActionKind]
+    CONTROL_ACTION_SUBMIT_REPAIR: _ClassVar[ControlActionKind]
 SEVERITY_UNSPECIFIED: Severity
 SEVERITY_INFO: Severity
 SEVERITY_WARNING: Severity
 SEVERITY_ERROR: Severity
 SEVERITY_CRITICAL: Severity
+CONTROL_ACTION_UNSPECIFIED: ControlActionKind
+CONTROL_ACTION_CLOSE_PULL_REQUEST: ControlActionKind
+CONTROL_ACTION_DELETE_BRANCH: ControlActionKind
+CONTROL_ACTION_SUBMIT_REPAIR: ControlActionKind
 
 class Finding(_message.Message):
     __slots__ = ("code", "severity", "message", "fingerprint", "evidence")
@@ -112,8 +123,179 @@ class AuditRunCompleted(_message.Message):
     duration_ms: int
     def __init__(self, run_id: _Optional[str] = ..., repository_count: _Optional[int] = ..., finding_count: _Optional[int] = ..., duration_ms: _Optional[int] = ...) -> None: ...
 
+class BranchSnapshot(_message.Message):
+    __slots__ = ("name", "head_sha", "ahead_of_main", "behind_main", "merged_into_main")
+    NAME_FIELD_NUMBER: _ClassVar[int]
+    HEAD_SHA_FIELD_NUMBER: _ClassVar[int]
+    AHEAD_OF_MAIN_FIELD_NUMBER: _ClassVar[int]
+    BEHIND_MAIN_FIELD_NUMBER: _ClassVar[int]
+    MERGED_INTO_MAIN_FIELD_NUMBER: _ClassVar[int]
+    name: str
+    head_sha: str
+    ahead_of_main: int
+    behind_main: int
+    merged_into_main: bool
+    def __init__(self, name: _Optional[str] = ..., head_sha: _Optional[str] = ..., ahead_of_main: _Optional[int] = ..., behind_main: _Optional[int] = ..., merged_into_main: _Optional[bool] = ...) -> None: ...
+
+class PullRequestSnapshot(_message.Message):
+    __slots__ = ("number", "title", "head_branch", "head_sha", "base_branch", "draft", "url")
+    NUMBER_FIELD_NUMBER: _ClassVar[int]
+    TITLE_FIELD_NUMBER: _ClassVar[int]
+    HEAD_BRANCH_FIELD_NUMBER: _ClassVar[int]
+    HEAD_SHA_FIELD_NUMBER: _ClassVar[int]
+    BASE_BRANCH_FIELD_NUMBER: _ClassVar[int]
+    DRAFT_FIELD_NUMBER: _ClassVar[int]
+    URL_FIELD_NUMBER: _ClassVar[int]
+    number: int
+    title: str
+    head_branch: str
+    head_sha: str
+    base_branch: str
+    draft: bool
+    url: str
+    def __init__(self, number: _Optional[int] = ..., title: _Optional[str] = ..., head_branch: _Optional[str] = ..., head_sha: _Optional[str] = ..., base_branch: _Optional[str] = ..., draft: _Optional[bool] = ..., url: _Optional[str] = ...) -> None: ...
+
+class RemoteRepositorySnapshot(_message.Message):
+    __slots__ = ("repository_id", "default_branch", "archived", "branches", "open_pull_requests", "findings")
+    REPOSITORY_ID_FIELD_NUMBER: _ClassVar[int]
+    DEFAULT_BRANCH_FIELD_NUMBER: _ClassVar[int]
+    ARCHIVED_FIELD_NUMBER: _ClassVar[int]
+    BRANCHES_FIELD_NUMBER: _ClassVar[int]
+    OPEN_PULL_REQUESTS_FIELD_NUMBER: _ClassVar[int]
+    FINDINGS_FIELD_NUMBER: _ClassVar[int]
+    repository_id: str
+    default_branch: str
+    archived: bool
+    branches: _containers.RepeatedCompositeFieldContainer[BranchSnapshot]
+    open_pull_requests: _containers.RepeatedCompositeFieldContainer[PullRequestSnapshot]
+    findings: _containers.RepeatedCompositeFieldContainer[Finding]
+    def __init__(self, repository_id: _Optional[str] = ..., default_branch: _Optional[str] = ..., archived: _Optional[bool] = ..., branches: _Optional[_Iterable[_Union[BranchSnapshot, _Mapping]]] = ..., open_pull_requests: _Optional[_Iterable[_Union[PullRequestSnapshot, _Mapping]]] = ..., findings: _Optional[_Iterable[_Union[Finding, _Mapping]]] = ...) -> None: ...
+
+class OrganizationAuditStarted(_message.Message):
+    __slots__ = ("run_id", "organization")
+    RUN_ID_FIELD_NUMBER: _ClassVar[int]
+    ORGANIZATION_FIELD_NUMBER: _ClassVar[int]
+    run_id: str
+    organization: str
+    def __init__(self, run_id: _Optional[str] = ..., organization: _Optional[str] = ...) -> None: ...
+
+class RemoteRepositoryAudited(_message.Message):
+    __slots__ = ("run_id", "snapshot")
+    RUN_ID_FIELD_NUMBER: _ClassVar[int]
+    SNAPSHOT_FIELD_NUMBER: _ClassVar[int]
+    run_id: str
+    snapshot: RemoteRepositorySnapshot
+    def __init__(self, run_id: _Optional[str] = ..., snapshot: _Optional[_Union[RemoteRepositorySnapshot, _Mapping]] = ...) -> None: ...
+
+class OrganizationAuditCompleted(_message.Message):
+    __slots__ = ("run_id", "repository_count", "finding_count", "duration_ms")
+    RUN_ID_FIELD_NUMBER: _ClassVar[int]
+    REPOSITORY_COUNT_FIELD_NUMBER: _ClassVar[int]
+    FINDING_COUNT_FIELD_NUMBER: _ClassVar[int]
+    DURATION_MS_FIELD_NUMBER: _ClassVar[int]
+    run_id: str
+    repository_count: int
+    finding_count: int
+    duration_ms: int
+    def __init__(self, run_id: _Optional[str] = ..., repository_count: _Optional[int] = ..., finding_count: _Optional[int] = ..., duration_ms: _Optional[int] = ...) -> None: ...
+
+class ControlAction(_message.Message):
+    __slots__ = ("action_id", "kind", "repository_id", "process_uri", "parameters")
+    class ParametersEntry(_message.Message):
+        __slots__ = ("key", "value")
+        KEY_FIELD_NUMBER: _ClassVar[int]
+        VALUE_FIELD_NUMBER: _ClassVar[int]
+        key: str
+        value: str
+        def __init__(self, key: _Optional[str] = ..., value: _Optional[str] = ...) -> None: ...
+    ACTION_ID_FIELD_NUMBER: _ClassVar[int]
+    KIND_FIELD_NUMBER: _ClassVar[int]
+    REPOSITORY_ID_FIELD_NUMBER: _ClassVar[int]
+    PROCESS_URI_FIELD_NUMBER: _ClassVar[int]
+    PARAMETERS_FIELD_NUMBER: _ClassVar[int]
+    action_id: str
+    kind: ControlActionKind
+    repository_id: str
+    process_uri: str
+    parameters: _containers.ScalarMap[str, str]
+    def __init__(self, action_id: _Optional[str] = ..., kind: _Optional[_Union[ControlActionKind, str]] = ..., repository_id: _Optional[str] = ..., process_uri: _Optional[str] = ..., parameters: _Optional[_Mapping[str, str]] = ...) -> None: ...
+
+class ControlPlan(_message.Message):
+    __slots__ = ("schema", "plan_id", "source_run_id", "organization", "actions", "digest", "authority_required", "independent_validation_required", "blockers")
+    SCHEMA_FIELD_NUMBER: _ClassVar[int]
+    PLAN_ID_FIELD_NUMBER: _ClassVar[int]
+    SOURCE_RUN_ID_FIELD_NUMBER: _ClassVar[int]
+    ORGANIZATION_FIELD_NUMBER: _ClassVar[int]
+    ACTIONS_FIELD_NUMBER: _ClassVar[int]
+    DIGEST_FIELD_NUMBER: _ClassVar[int]
+    AUTHORITY_REQUIRED_FIELD_NUMBER: _ClassVar[int]
+    INDEPENDENT_VALIDATION_REQUIRED_FIELD_NUMBER: _ClassVar[int]
+    BLOCKERS_FIELD_NUMBER: _ClassVar[int]
+    schema: str
+    plan_id: str
+    source_run_id: str
+    organization: str
+    actions: _containers.RepeatedCompositeFieldContainer[ControlAction]
+    digest: str
+    authority_required: bool
+    independent_validation_required: bool
+    blockers: _containers.RepeatedCompositeFieldContainer[Finding]
+    def __init__(self, schema: _Optional[str] = ..., plan_id: _Optional[str] = ..., source_run_id: _Optional[str] = ..., organization: _Optional[str] = ..., actions: _Optional[_Iterable[_Union[ControlAction, _Mapping]]] = ..., digest: _Optional[str] = ..., authority_required: _Optional[bool] = ..., independent_validation_required: _Optional[bool] = ..., blockers: _Optional[_Iterable[_Union[Finding, _Mapping]]] = ...) -> None: ...
+
+class ControlPlanGenerated(_message.Message):
+    __slots__ = ("plan",)
+    PLAN_FIELD_NUMBER: _ClassVar[int]
+    plan: ControlPlan
+    def __init__(self, plan: _Optional[_Union[ControlPlan, _Mapping]] = ...) -> None: ...
+
+class ActionReceipt(_message.Message):
+    __slots__ = ("action_id", "status", "detail", "evidence_uri")
+    ACTION_ID_FIELD_NUMBER: _ClassVar[int]
+    STATUS_FIELD_NUMBER: _ClassVar[int]
+    DETAIL_FIELD_NUMBER: _ClassVar[int]
+    EVIDENCE_URI_FIELD_NUMBER: _ClassVar[int]
+    action_id: str
+    status: str
+    detail: str
+    evidence_uri: str
+    def __init__(self, action_id: _Optional[str] = ..., status: _Optional[str] = ..., detail: _Optional[str] = ..., evidence_uri: _Optional[str] = ...) -> None: ...
+
+class ControlPlanApplied(_message.Message):
+    __slots__ = ("plan_id", "grant_id", "receipts")
+    PLAN_ID_FIELD_NUMBER: _ClassVar[int]
+    GRANT_ID_FIELD_NUMBER: _ClassVar[int]
+    RECEIPTS_FIELD_NUMBER: _ClassVar[int]
+    plan_id: str
+    grant_id: str
+    receipts: _containers.RepeatedCompositeFieldContainer[ActionReceipt]
+    def __init__(self, plan_id: _Optional[str] = ..., grant_id: _Optional[str] = ..., receipts: _Optional[_Iterable[_Union[ActionReceipt, _Mapping]]] = ...) -> None: ...
+
+class OneDevControlSnapshot(_message.Message):
+    __slots__ = ("endpoint", "repository_count", "execution_eligible_count", "task_control_available", "task_control_error", "execution_eligible_repositories", "findings")
+    ENDPOINT_FIELD_NUMBER: _ClassVar[int]
+    REPOSITORY_COUNT_FIELD_NUMBER: _ClassVar[int]
+    EXECUTION_ELIGIBLE_COUNT_FIELD_NUMBER: _ClassVar[int]
+    TASK_CONTROL_AVAILABLE_FIELD_NUMBER: _ClassVar[int]
+    TASK_CONTROL_ERROR_FIELD_NUMBER: _ClassVar[int]
+    EXECUTION_ELIGIBLE_REPOSITORIES_FIELD_NUMBER: _ClassVar[int]
+    FINDINGS_FIELD_NUMBER: _ClassVar[int]
+    endpoint: str
+    repository_count: int
+    execution_eligible_count: int
+    task_control_available: bool
+    task_control_error: str
+    execution_eligible_repositories: _containers.RepeatedScalarFieldContainer[str]
+    findings: _containers.RepeatedCompositeFieldContainer[Finding]
+    def __init__(self, endpoint: _Optional[str] = ..., repository_count: _Optional[int] = ..., execution_eligible_count: _Optional[int] = ..., task_control_available: _Optional[bool] = ..., task_control_error: _Optional[str] = ..., execution_eligible_repositories: _Optional[_Iterable[str]] = ..., findings: _Optional[_Iterable[_Union[Finding, _Mapping]]] = ...) -> None: ...
+
+class OneDevControlAudited(_message.Message):
+    __slots__ = ("snapshot",)
+    SNAPSHOT_FIELD_NUMBER: _ClassVar[int]
+    snapshot: OneDevControlSnapshot
+    def __init__(self, snapshot: _Optional[_Union[OneDevControlSnapshot, _Mapping]] = ...) -> None: ...
+
 class AuditEvent(_message.Message):
-    __slots__ = ("event_id", "stream_id", "sequence", "occurred_at", "schema_version", "run_started", "repository_audited", "run_completed")
+    __slots__ = ("event_id", "stream_id", "sequence", "occurred_at", "schema_version", "run_started", "repository_audited", "run_completed", "organization_run_started", "remote_repository_audited", "organization_run_completed", "control_plan_generated", "control_plan_applied", "onedev_control_audited")
     EVENT_ID_FIELD_NUMBER: _ClassVar[int]
     STREAM_ID_FIELD_NUMBER: _ClassVar[int]
     SEQUENCE_FIELD_NUMBER: _ClassVar[int]
@@ -122,6 +304,12 @@ class AuditEvent(_message.Message):
     RUN_STARTED_FIELD_NUMBER: _ClassVar[int]
     REPOSITORY_AUDITED_FIELD_NUMBER: _ClassVar[int]
     RUN_COMPLETED_FIELD_NUMBER: _ClassVar[int]
+    ORGANIZATION_RUN_STARTED_FIELD_NUMBER: _ClassVar[int]
+    REMOTE_REPOSITORY_AUDITED_FIELD_NUMBER: _ClassVar[int]
+    ORGANIZATION_RUN_COMPLETED_FIELD_NUMBER: _ClassVar[int]
+    CONTROL_PLAN_GENERATED_FIELD_NUMBER: _ClassVar[int]
+    CONTROL_PLAN_APPLIED_FIELD_NUMBER: _ClassVar[int]
+    ONEDEV_CONTROL_AUDITED_FIELD_NUMBER: _ClassVar[int]
     event_id: str
     stream_id: str
     sequence: int
@@ -130,4 +318,10 @@ class AuditEvent(_message.Message):
     run_started: AuditRunStarted
     repository_audited: RepositoryAudited
     run_completed: AuditRunCompleted
-    def __init__(self, event_id: _Optional[str] = ..., stream_id: _Optional[str] = ..., sequence: _Optional[int] = ..., occurred_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., schema_version: _Optional[int] = ..., run_started: _Optional[_Union[AuditRunStarted, _Mapping]] = ..., repository_audited: _Optional[_Union[RepositoryAudited, _Mapping]] = ..., run_completed: _Optional[_Union[AuditRunCompleted, _Mapping]] = ...) -> None: ...
+    organization_run_started: OrganizationAuditStarted
+    remote_repository_audited: RemoteRepositoryAudited
+    organization_run_completed: OrganizationAuditCompleted
+    control_plan_generated: ControlPlanGenerated
+    control_plan_applied: ControlPlanApplied
+    onedev_control_audited: OneDevControlAudited
+    def __init__(self, event_id: _Optional[str] = ..., stream_id: _Optional[str] = ..., sequence: _Optional[int] = ..., occurred_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., schema_version: _Optional[int] = ..., run_started: _Optional[_Union[AuditRunStarted, _Mapping]] = ..., repository_audited: _Optional[_Union[RepositoryAudited, _Mapping]] = ..., run_completed: _Optional[_Union[AuditRunCompleted, _Mapping]] = ..., organization_run_started: _Optional[_Union[OrganizationAuditStarted, _Mapping]] = ..., remote_repository_audited: _Optional[_Union[RemoteRepositoryAudited, _Mapping]] = ..., organization_run_completed: _Optional[_Union[OrganizationAuditCompleted, _Mapping]] = ..., control_plan_generated: _Optional[_Union[ControlPlanGenerated, _Mapping]] = ..., control_plan_applied: _Optional[_Union[ControlPlanApplied, _Mapping]] = ..., onedev_control_audited: _Optional[_Union[OneDevControlAudited, _Mapping]] = ...) -> None: ...

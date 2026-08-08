@@ -32,3 +32,33 @@ class Findings:
     code: str | None = None
     severity: str | None = None
     limit: int = 100
+
+
+@dataclass(frozen=True)
+class AuditOrganization:
+    organization: str
+
+
+@dataclass(frozen=True)
+class OrganizationSummary:
+    organization: str
+
+
+@dataclass(frozen=True)
+class GenerateGovernancePlan:
+    organization: str
+    output: Path
+
+
+@dataclass(frozen=True)
+class GenerateRepairPlan:
+    repository_id: str
+    task_id: str
+    instruction: str
+    output: Path
+
+
+@dataclass(frozen=True)
+class ApplyControlPlan:
+    plan_path: Path
+    authority_path: Path

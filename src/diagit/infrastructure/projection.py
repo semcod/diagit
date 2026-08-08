@@ -30,6 +30,20 @@ CREATE TABLE IF NOT EXISTS findings (
   evidence_json TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS findings_run_idx ON findings(run_id, severity, code);
+CREATE TABLE IF NOT EXISTS organization_runs (
+  run_id TEXT PRIMARY KEY, organization TEXT NOT NULL, started_at TEXT NOT NULL,
+  completed_at TEXT, repository_count INTEGER, finding_count INTEGER, duration_ms INTEGER
+);
+CREATE TABLE IF NOT EXISTS remote_repositories (
+  run_id TEXT NOT NULL, repository_id TEXT NOT NULL, default_branch TEXT NOT NULL,
+  branch_count INTEGER NOT NULL, open_pr_count INTEGER NOT NULL, finding_count INTEGER NOT NULL,
+  snapshot_json TEXT NOT NULL, PRIMARY KEY (run_id, repository_id)
+);
+CREATE TABLE IF NOT EXISTS control_plans (
+  plan_id TEXT PRIMARY KEY, organization TEXT NOT NULL, generated_at TEXT NOT NULL,
+  digest TEXT NOT NULL, status TEXT NOT NULL, plan_json TEXT NOT NULL,
+  grant_id TEXT, receipts_json TEXT
+);
 """
 
 
@@ -52,7 +66,9 @@ class Projection:
     def rebuild(self, events: Iterable[audit_pb2.AuditEvent]) -> int:
         with self.connection:
             self.connection.executescript(
-                "DELETE FROM findings; DELETE FROM repositories; DELETE FROM runs; DELETE FROM metadata;"
+                """DELETE FROM findings; DELETE FROM repositories; DELETE FROM runs;
+                DELETE FROM remote_repositories; DELETE FROM organization_runs;
+                DELETE FROM control_plans; DELETE FROM metadata;"""
             )
         return self.apply(events)
 
@@ -122,6 +138,72 @@ class Projection:
                             value.duration_ms,
                             value.run_id,
                         ),
+                    )
+                elif kind == "organization_run_started":
+                    value = event.organization_run_started
+                    self.connection.execute(
+                        "INSERT OR REPLACE INTO organization_runs(run_id, organization, started_at) VALUES (?, ?, ?)",
+                        (value.run_id, value.organization, occurred),
+                    )
+                elif kind == "remote_repository_audited":
+                    value = event.remote_repository_audited
+                    snapshot = value.snapshot
+                    snapshot_json = json.dumps(
+                        MessageToDict(snapshot, preserving_proto_field_name=True), sort_keys=True
+                    )
+                    self.connection.execute(
+                        """INSERT OR REPLACE INTO remote_repositories
+                        (run_id, repository_id, default_branch, branch_count, open_pr_count,
+                         finding_count, snapshot_json) VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                        (
+                            value.run_id,
+                            snapshot.repository_id,
+                            snapshot.default_branch,
+                            len(snapshot.branches),
+                            len(snapshot.open_pull_requests),
+                            len(snapshot.findings),
+                            snapshot_json,
+                        ),
+                    )
+                elif kind == "organization_run_completed":
+                    value = event.organization_run_completed
+                    self.connection.execute(
+                        """UPDATE organization_runs SET completed_at=?, repository_count=?,
+                        finding_count=?, duration_ms=? WHERE run_id=?""",
+                        (
+                            occurred,
+                            value.repository_count,
+                            value.finding_count,
+                            value.duration_ms,
+                            value.run_id,
+                        ),
+                    )
+                elif kind == "control_plan_generated":
+                    plan = event.control_plan_generated.plan
+                    plan_json = json.dumps(
+                        MessageToDict(plan, preserving_proto_field_name=True), sort_keys=True
+                    )
+                    self.connection.execute(
+                        """INSERT OR REPLACE INTO control_plans
+                        (plan_id, organization, generated_at, digest, status, plan_json)
+                        VALUES (?, ?, ?, ?, 'generated', ?)""",
+                        (plan.plan_id, plan.organization, occurred, plan.digest, plan_json),
+                    )
+                elif kind == "control_plan_applied":
+                    value = event.control_plan_applied
+                    receipts_json = json.dumps(
+                        MessageToDict(value, preserving_proto_field_name=True), sort_keys=True
+                    )
+                    statuses = {receipt.status for receipt in value.receipts}
+                    status = (
+                        "failed"
+                        if "failed" in statuses
+                        else ("submitted" if "submitted" in statuses else "validated")
+                    )
+                    self.connection.execute(
+                        """UPDATE control_plans SET status=?, grant_id=?, receipts_json=?
+                        WHERE plan_id=?""",
+                        (status, value.grant_id, receipts_json, value.plan_id),
                     )
                 self.connection.execute(
                     "INSERT OR REPLACE INTO metadata(key, value) VALUES ('last_sequence', ?)",
@@ -205,3 +287,62 @@ class Projection:
             }
             for row in rows
         ]
+
+    def latest_organization(
+        self, organization: str
+    ) -> tuple[str, list[audit_pb2.RemoteRepositorySnapshot]] | None:
+        run = self.connection.execute(
+            """SELECT run_id FROM organization_runs WHERE organization=? AND completed_at IS NOT NULL
+            ORDER BY completed_at DESC LIMIT 1""",
+            (organization,),
+        ).fetchone()
+        if run is None:
+            return None
+        snapshots: list[audit_pb2.RemoteRepositorySnapshot] = []
+        for row in self.connection.execute(
+            "SELECT snapshot_json FROM remote_repositories WHERE run_id=? ORDER BY repository_id",
+            (run["run_id"],),
+        ):
+            from google.protobuf.json_format import ParseDict
+
+            snapshots.append(ParseDict(json.loads(row[0]), audit_pb2.RemoteRepositorySnapshot()))
+        return str(run["run_id"]), snapshots
+
+    def organization_summary(self, organization: str) -> dict[str, Any]:
+        latest = self.latest_organization(organization)
+        if latest is None:
+            return {"status": "empty", "organization": organization}
+        run_id, snapshots = latest
+        return {
+            "status": "complete",
+            "organization": organization,
+            "run_id": run_id,
+            "repository_count": len(snapshots),
+            "single_main_count": sum(
+                snapshot.default_branch == "main"
+                and len(snapshot.branches) == 1
+                and snapshot.branches[0].name == "main"
+                for snapshot in snapshots
+            ),
+            "extra_branch_count": sum(
+                branch.name != "main" for snapshot in snapshots for branch in snapshot.branches
+            ),
+            "open_pull_request_count": sum(len(snapshot.open_pull_requests) for snapshot in snapshots),
+            "nonconforming": [
+                {
+                    "repository_id": snapshot.repository_id,
+                    "default_branch": snapshot.default_branch,
+                    "branches": [branch.name for branch in snapshot.branches],
+                    "open_pull_requests": [pull.number for pull in snapshot.open_pull_requests],
+                    "findings": [item.code for item in snapshot.findings],
+                }
+                for snapshot in snapshots
+                if snapshot.findings
+            ],
+        }
+
+    def control_plan_state(self, plan_id: str) -> tuple[str, str] | None:
+        row = self.connection.execute(
+            "SELECT digest, status FROM control_plans WHERE plan_id=?", (plan_id,)
+        ).fetchone()
+        return (str(row["digest"]), str(row["status"])) if row else None

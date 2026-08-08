@@ -5,9 +5,25 @@ from __future__ import annotations
 from pathlib import Path, PurePosixPath
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from diagit.messages import AuditFleet, Findings, FleetSummary, RebuildProjection, RepositoryReport
+from diagit.messages import (
+    AuditFleet,
+    AuditOrganization,
+    Findings,
+    FleetSummary,
+    OrganizationSummary,
+    RebuildProjection,
+    RepositoryReport,
+)
 
-Process = AuditFleet | RebuildProjection | FleetSummary | RepositoryReport | Findings
+Process = (
+    AuditFleet
+    | AuditOrganization
+    | RebuildProjection
+    | FleetSummary
+    | OrganizationSummary
+    | RepositoryReport
+    | Findings
+)
 
 
 class InvalidProcessUri(ValueError):
@@ -41,4 +57,8 @@ def parse_process_uri(uri: str) -> Process:
         return RepositoryReport(repository_id=f"{parts[0]}/{parts[1]}")
     if parsed.netloc == "projection" and parts == ("rebuild",) and not query:
         return RebuildProjection()
+    if parsed.netloc == "github" and len(parts) == 2 and parts[1] == "audit" and not query:
+        return AuditOrganization(parts[0])
+    if parsed.netloc == "github" and parts[1:] == ("query", "summary") and len(parts) == 3 and not query:
+        return OrganizationSummary(parts[0])
     raise InvalidProcessUri("URI is not in the diagit process catalog")

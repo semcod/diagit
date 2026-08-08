@@ -1,0 +1,230 @@
+"""GitHub observation and narrowly allowlisted control operations via gh."""
+
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+import time
+from collections.abc import Sequence
+from typing import Protocol
+from urllib.parse import quote
+
+from diagit.domain import finding
+from diagit.v1 import audit_pb2
+
+_OWNER = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})")
+_REPOSITORY = re.compile(r"[A-Za-z0-9_.-]{1,100}")
+
+_ORGANIZATION_QUERY = """
+query($organization: String!) {
+  organization(login: $organization) {
+    repositories(first: 100, orderBy: {field: NAME, direction: ASC}) {
+      totalCount
+      pageInfo { hasNextPage }
+      nodes {
+        name isArchived
+        defaultBranchRef { name }
+        refs(refPrefix: "refs/heads/", first: 100) {
+          totalCount pageInfo { hasNextPage }
+          nodes { name target { oid } }
+        }
+        pullRequests(states: OPEN, first: 100, orderBy: {field: CREATED_AT, direction: ASC}) {
+          totalCount pageInfo { hasNextPage }
+          nodes { number title isDraft url headRefName baseRefName headRefOid }
+        }
+      }
+    }
+  }
+}
+"""
+
+
+class GitHubError(RuntimeError):
+    pass
+
+
+class GitHubProvider(Protocol):
+    def audit_organization(self, organization: str) -> list[audit_pb2.RemoteRepositorySnapshot]: ...
+
+    def close_pull_request(self, repository_id: str, number: int, expected_head: str) -> str: ...
+
+    def delete_branch(self, repository_id: str, branch: str, expected_head: str) -> str: ...
+
+
+def _identity(full_name: str) -> tuple[str, str]:
+    try:
+        owner, repository = full_name.split("/", 1)
+    except ValueError as exc:
+        raise GitHubError(f"invalid repository identity: {full_name}") from exc
+    if not _OWNER.fullmatch(owner) or not _REPOSITORY.fullmatch(repository):
+        raise GitHubError(f"invalid repository identity: {full_name}")
+    return owner, repository
+
+
+class GitHubCliProvider:
+    """Use authenticated gh without exposing its token in arguments or logs."""
+
+    def __init__(self, executable: str = "gh") -> None:
+        self.executable = executable
+
+    def _run(self, args: Sequence[str], *, allow_failure: bool = False) -> str:
+        result = subprocess.run(
+            (self.executable, *args),
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        if result.returncode and not allow_failure:
+            raise GitHubError((result.stderr.strip() or f"gh exited {result.returncode}")[:1000])
+        return result.stdout if result.returncode == 0 else ""
+
+    def audit_organization(self, organization: str) -> list[audit_pb2.RemoteRepositorySnapshot]:
+        if not _OWNER.fullmatch(organization):
+            raise GitHubError(f"invalid organization: {organization}")
+        payload = json.loads(
+            self._run(
+                ("api", "graphql", "-f", f"query={_ORGANIZATION_QUERY}", "-F", f"organization={organization}")
+            )
+        )
+        repositories = payload.get("data", {}).get("organization", {}).get("repositories")
+        if not isinstance(repositories, dict):
+            raise GitHubError(f"organization is unavailable: {organization}")
+        if repositories.get("pageInfo", {}).get("hasNextPage"):
+            raise GitHubError("organization exceeds the bounded 100-repository audit window")
+        snapshots: list[audit_pb2.RemoteRepositorySnapshot] = []
+        for row in repositories.get("nodes", []):
+            refs = row.get("refs") or {}
+            pulls = row.get("pullRequests") or {}
+            if refs.get("pageInfo", {}).get("hasNextPage") or pulls.get("pageInfo", {}).get("hasNextPage"):
+                raise GitHubError(f"{organization}/{row.get('name')} exceeds the bounded 100-item window")
+            snapshot = audit_pb2.RemoteRepositorySnapshot(
+                repository_id=f"{organization}/{row['name']}",
+                default_branch=(row.get("defaultBranchRef") or {}).get("name", ""),
+                archived=bool(row.get("isArchived")),
+                branches=[
+                    audit_pb2.BranchSnapshot(
+                        name=branch["name"], head_sha=(branch.get("target") or {}).get("oid", "")
+                    )
+                    for branch in refs.get("nodes", [])
+                ],
+                open_pull_requests=[
+                    audit_pb2.PullRequestSnapshot(
+                        number=pull["number"],
+                        title=pull.get("title", ""),
+                        head_branch=pull.get("headRefName", ""),
+                        head_sha=pull.get("headRefOid", ""),
+                        base_branch=pull.get("baseRefName", ""),
+                        draft=bool(pull.get("isDraft")),
+                        url=pull.get("url", ""),
+                    )
+                    for pull in pulls.get("nodes", [])
+                ],
+            )
+            for branch in snapshot.branches:
+                if branch.name == "main" or snapshot.default_branch != "main":
+                    branch.merged_into_main = branch.name == "main"
+                    continue
+                owner, repository = _identity(snapshot.repository_id)
+                comparison = json.loads(
+                    self._run(
+                        (
+                            "api",
+                            f"repos/{owner}/{repository}/compare/main...{quote(branch.name, safe='')}",
+                        )
+                    )
+                )
+                branch.ahead_of_main = int(comparison.get("ahead_by", 0))
+                branch.behind_main = int(comparison.get("behind_by", 0))
+                branch.merged_into_main = branch.ahead_of_main == 0
+            snapshot.findings.extend(remote_findings(snapshot))
+            snapshots.append(snapshot)
+        return snapshots
+
+    def close_pull_request(self, repository_id: str, number: int, expected_head: str) -> str:
+        owner, repository = _identity(repository_id)
+        current = json.loads(self._run(("api", f"repos/{owner}/{repository}/pulls/{number}")))
+        if current.get("state") == "closed":
+            return "already_closed"
+        if current.get("head", {}).get("sha") != expected_head:
+            raise GitHubError(f"pull request head changed: {repository_id}#{number}")
+        self._run(("api", f"repos/{owner}/{repository}/pulls/{number}", "-X", "PATCH", "-f", "state=closed"))
+        for attempt in range(4):
+            verified = json.loads(self._run(("api", f"repos/{owner}/{repository}/pulls/{number}")))
+            if verified.get("state") == "closed":
+                break
+            if attempt < 3:
+                time.sleep(0.25)
+        else:
+            raise GitHubError(f"pull request read-back failed: {repository_id}#{number}")
+        return "closed"
+
+    def delete_branch(self, repository_id: str, branch: str, expected_head: str) -> str:
+        owner, repository = _identity(repository_id)
+        if branch == "main" or not branch or branch.startswith("-"):
+            raise GitHubError(f"protected branch cannot be deleted: {branch}")
+        encoded = quote(branch, safe="")
+        endpoint = f"repos/{owner}/{repository}/git/ref/heads/{encoded}"
+        current_raw = self._run(("api", endpoint), allow_failure=True)
+        if not current_raw:
+            return "already_absent"
+        current = json.loads(current_raw)
+        if current.get("object", {}).get("sha") != expected_head:
+            raise GitHubError(f"branch head changed: {repository_id}:{branch}")
+        self._run(("api", f"repos/{owner}/{repository}/git/refs/heads/{encoded}", "-X", "DELETE"))
+        for attempt in range(4):
+            if not self._run(("api", endpoint), allow_failure=True):
+                break
+            if attempt < 3:
+                time.sleep(0.25)
+        else:
+            raise GitHubError(f"branch read-back failed: {repository_id}:{branch}")
+        return "deleted"
+
+
+def remote_findings(snapshot: audit_pb2.RemoteRepositorySnapshot) -> list[audit_pb2.Finding]:
+    findings: list[audit_pb2.Finding] = []
+    if snapshot.default_branch != "main":
+        findings.append(
+            finding(
+                "DEFAULT_BRANCH_NOT_MAIN",
+                audit_pb2.SEVERITY_ERROR,
+                "Remote repository default branch is not main.",
+                {"default_branch": snapshot.default_branch},
+            )
+        )
+    extra = sorted(branch.name for branch in snapshot.branches if branch.name != "main")
+    if extra:
+        findings.append(
+            finding(
+                "EXTRA_REMOTE_BRANCHES",
+                audit_pb2.SEVERITY_WARNING,
+                "Remote repository contains branches other than main.",
+                {"count": str(len(extra)), "branches": json.dumps(extra, separators=(",", ":"))},
+            )
+        )
+    for branch in snapshot.branches:
+        if branch.name != "main" and not branch.merged_into_main:
+            findings.append(
+                finding(
+                    "UNMERGED_REMOTE_BRANCH",
+                    audit_pb2.SEVERITY_ERROR,
+                    "Remote branch contains commits absent from main and requires Repair/Validator review.",
+                    {
+                        "branch": branch.name,
+                        "head_sha": branch.head_sha,
+                        "ahead_of_main": str(branch.ahead_of_main),
+                    },
+                )
+            )
+    for pull in snapshot.open_pull_requests:
+        findings.append(
+            finding(
+                "OPEN_PULL_REQUEST",
+                audit_pb2.SEVERITY_WARNING,
+                "Remote repository contains an open pull request.",
+                {"number": str(pull.number), "head_sha": pull.head_sha, "draft": str(pull.draft).lower()},
+            )
+        )
+    return findings

@@ -4,13 +4,23 @@ from pathlib import Path
 
 import pytest
 
-from diagit.messages import AuditFleet, Findings, FleetSummary, RebuildProjection, RepositoryReport
+from diagit.messages import (
+    AuditFleet,
+    AuditOrganization,
+    Findings,
+    FleetSummary,
+    OrganizationSummary,
+    RebuildProjection,
+    RepositoryReport,
+)
 from diagit.uri import InvalidProcessUri, parse_process_uri
 
 
 def test_uri_catalog_maps_to_messages() -> None:
     assert parse_process_uri("diagit://fleet/query/summary") == FleetSummary()
     assert parse_process_uri("diagit://projection/rebuild") == RebuildProjection()
+    assert parse_process_uri("diagit://github/subactor/audit") == AuditOrganization("subactor")
+    assert parse_process_uri("diagit://github/subactor/query/summary") == OrganizationSummary("subactor")
     assert parse_process_uri("diagit://fleet/query/findings?code=NO_LICENSE&limit=5") == Findings(
         code="NO_LICENSE", limit=5
     )

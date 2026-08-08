@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.0 - 2026-08-08
+
+- Added bounded GitHub organization audits for default branches, remote branches,
+  and open pull requests.
+- Added digest-bound `diagit.control-plan/v1` DSL and private, expiring authority
+  grants.
+- Added read-back-validated GitHub actions and OneDev Agent handoff to the existing
+  Doctor → Repair → Validator lifecycle.
+- Blocked automatic deletion and PR closure whenever a branch contains commits
+  absent from `main`.
+
 All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
@@ -26,4 +37,3 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Update src/diagit/py.typed
 - Update src/diagit/v1/audit_pb2.pyi
 - Update uv.lock
-

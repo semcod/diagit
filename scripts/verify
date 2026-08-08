@@ -8,3 +8,14 @@ python -m ruff check src tests
 python -m mypy src
 python -m pytest -q
 python -m pip wheel --no-deps --wheel-dir dist .
+
+for wheel_path in dist/diagit-*.whl; do
+  if unzip -Z1 "$wheel_path" | rg -q '^git_audit/'; then
+    echo "legacy git_audit package leaked into $wheel_path" >&2
+    exit 1
+  fi
+  if ! unzip -Z1 "$wheel_path" | rg -q '^diagit/schemas/control-plan.v1.schema.json$'; then
+    echo "control-plan schema is missing from $wheel_path" >&2
+    exit 1
+  fi
+done

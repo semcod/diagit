@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "diagit://schema/control-plan/v1",
+  "title": "Diagit Control Plan v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "plan_id",
+    "source_run_id",
+    "organization",
+    "digest",
+    "authority_required",
+    "independent_validation_required"
+  ],
+  "properties": {
+    "schema": {"const": "diagit.control-plan/v1"},
+    "plan_id": {"type": "string", "minLength": 1},
+    "source_run_id": {"type": "string", "minLength": 1},
+    "organization": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,38}$"},
+    "digest": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "authority_required": {"const": true},
+    "independent_validation_required": {"const": true},
+    "actions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["action_id", "kind", "repository_id", "process_uri"],
+        "properties": {
+          "action_id": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+          "kind": {
+            "enum": [
+              "CONTROL_ACTION_CLOSE_PULL_REQUEST",
+              "CONTROL_ACTION_DELETE_BRANCH",
+              "CONTROL_ACTION_SUBMIT_REPAIR"
+            ]
+          },
+          "repository_id": {"type": "string", "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"},
+          "process_uri": {"type": "string", "pattern": "^diagit://"},
+          "parameters": {"type": "object", "additionalProperties": {"type": "string"}}
+        }
+      }
+    },
+    "blockers": {"type": "array"}
+  }
+}

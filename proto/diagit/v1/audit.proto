@@ -58,6 +58,108 @@ message AuditRunCompleted {
   uint64 duration_ms = 4;
 }
 
+message BranchSnapshot {
+  string name = 1;
+  string head_sha = 2;
+  uint32 ahead_of_main = 3;
+  uint32 behind_main = 4;
+  bool merged_into_main = 5;
+}
+
+message PullRequestSnapshot {
+  uint64 number = 1;
+  string title = 2;
+  string head_branch = 3;
+  string head_sha = 4;
+  string base_branch = 5;
+  bool draft = 6;
+  string url = 7;
+}
+
+message RemoteRepositorySnapshot {
+  string repository_id = 1;
+  string default_branch = 2;
+  bool archived = 3;
+  repeated BranchSnapshot branches = 4;
+  repeated PullRequestSnapshot open_pull_requests = 5;
+  repeated Finding findings = 6;
+}
+
+message OrganizationAuditStarted {
+  string run_id = 1;
+  string organization = 2;
+}
+
+message RemoteRepositoryAudited {
+  string run_id = 1;
+  RemoteRepositorySnapshot snapshot = 2;
+}
+
+message OrganizationAuditCompleted {
+  string run_id = 1;
+  uint32 repository_count = 2;
+  uint32 finding_count = 3;
+  uint64 duration_ms = 4;
+}
+
+enum ControlActionKind {
+  CONTROL_ACTION_UNSPECIFIED = 0;
+  CONTROL_ACTION_CLOSE_PULL_REQUEST = 1;
+  CONTROL_ACTION_DELETE_BRANCH = 2;
+  CONTROL_ACTION_SUBMIT_REPAIR = 3;
+}
+
+message ControlAction {
+  string action_id = 1;
+  ControlActionKind kind = 2;
+  string repository_id = 3;
+  string process_uri = 4;
+  map<string, string> parameters = 5;
+}
+
+message ControlPlan {
+  string schema = 1;
+  string plan_id = 2;
+  string source_run_id = 3;
+  string organization = 4;
+  repeated ControlAction actions = 5;
+  string digest = 6;
+  bool authority_required = 7;
+  bool independent_validation_required = 8;
+  repeated Finding blockers = 9;
+}
+
+message ControlPlanGenerated {
+  ControlPlan plan = 1;
+}
+
+message ActionReceipt {
+  string action_id = 1;
+  string status = 2;
+  string detail = 3;
+  string evidence_uri = 4;
+}
+
+message ControlPlanApplied {
+  string plan_id = 1;
+  string grant_id = 2;
+  repeated ActionReceipt receipts = 3;
+}
+
+message OneDevControlSnapshot {
+  string endpoint = 1;
+  uint32 repository_count = 2;
+  uint32 execution_eligible_count = 3;
+  bool task_control_available = 4;
+  string task_control_error = 5;
+  repeated string execution_eligible_repositories = 6;
+  repeated Finding findings = 7;
+}
+
+message OneDevControlAudited {
+  OneDevControlSnapshot snapshot = 1;
+}
+
 message AuditEvent {
   string event_id = 1;
   string stream_id = 2;
@@ -69,6 +171,11 @@ message AuditEvent {
     AuditRunStarted run_started = 10;
     RepositoryAudited repository_audited = 11;
     AuditRunCompleted run_completed = 12;
+    OrganizationAuditStarted organization_run_started = 13;
+    RemoteRepositoryAudited remote_repository_audited = 14;
+    OrganizationAuditCompleted organization_run_completed = 15;
+    ControlPlanGenerated control_plan_generated = 16;
+    ControlPlanApplied control_plan_applied = 17;
+    OneDevControlAudited onedev_control_audited = 18;
   }
 }
-

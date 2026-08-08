@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "diagit://schema/authority-grant/v1",
+  "title": "Diagit Authority Grant v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "grant_id",
+    "approved_by",
+    "organization",
+    "plan_digest",
+    "expires_at",
+    "actions"
+  ],
+  "properties": {
+    "schema": {"const": "diagit.authority-grant/v1"},
+    "grant_id": {"type": "string", "minLength": 1},
+    "approved_by": {"type": "string", "minLength": 1},
+    "organization": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,38}$"},
+    "plan_digest": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "expires_at": {"type": "string", "format": "date-time"},
+    "actions": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "CONTROL_ACTION_CLOSE_PULL_REQUEST",
+          "CONTROL_ACTION_DELETE_BRANCH",
+          "CONTROL_ACTION_SUBMIT_REPAIR"
+        ]
+      }
+    }
+  }
+}

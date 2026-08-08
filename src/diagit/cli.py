@@ -8,8 +8,19 @@ import os
 from pathlib import Path
 from typing import Any
 
+from diagit.application.control_service import ControlService
 from diagit.application.service import AuditService
-from diagit.messages import AuditFleet, Findings, FleetSummary, RebuildProjection, RepositoryReport
+from diagit.infrastructure.github import GitHubCliProvider
+from diagit.infrastructure.onedev_control import OneDevControlClient
+from diagit.messages import (
+    AuditFleet,
+    AuditOrganization,
+    Findings,
+    FleetSummary,
+    OrganizationSummary,
+    RebuildProjection,
+    RepositoryReport,
+)
 from diagit.uri import parse_process_uri
 
 
@@ -37,6 +48,42 @@ def _parser() -> argparse.ArgumentParser:
     uri = subparsers.add_parser("uri")
     uri.add_argument("process_uri")
     subparsers.add_parser("rebuild")
+    remote = subparsers.add_parser("remote")
+    remote_commands = remote.add_subparsers(dest="remote_command", required=True)
+    remote_audit = remote_commands.add_parser("audit")
+    remote_audit.add_argument("--organization", required=True)
+    remote_summary = remote_commands.add_parser("summary")
+    remote_summary.add_argument("--organization", required=True)
+    plan = subparsers.add_parser("plan")
+    plan_commands = plan.add_subparsers(dest="plan_command", required=True)
+    governance = plan_commands.add_parser("governance")
+    governance.add_argument("--organization", required=True)
+    governance.add_argument("--output", type=Path, required=True)
+    repair = plan_commands.add_parser("repair")
+    repair.add_argument("--repository", required=True)
+    repair.add_argument("--task-id", required=True)
+    repair.add_argument("--instruction-file", type=Path, required=True)
+    repair.add_argument("--output", type=Path, required=True)
+    apply = subparsers.add_parser("apply")
+    apply.add_argument("plan", type=Path)
+    apply.add_argument("--authority-file", type=Path, required=True)
+    apply.add_argument("--confirm-apply", action="store_true", required=True)
+    apply.add_argument("--onedev-url", default=os.environ.get("ONEDEV_AGENT_URL", "http://127.0.0.1:6612"))
+    apply.add_argument("--onedev-user", default=os.environ.get("ONEDEV_AGENT_USER", "onedev-admin"))
+    apply.add_argument(
+        "--onedev-password-file",
+        type=Path,
+        default=Path(os.environ.get("ONEDEV_AGENT_PASSWORD_FILE", "secrets/onedev-admin-password")),
+    )
+    onedev = subparsers.add_parser("onedev")
+    onedev.add_argument("action", choices=["status"])
+    onedev.add_argument("--onedev-url", default=os.environ.get("ONEDEV_AGENT_URL", "http://127.0.0.1:6612"))
+    onedev.add_argument("--onedev-user", default=os.environ.get("ONEDEV_AGENT_USER", "onedev-admin"))
+    onedev.add_argument(
+        "--onedev-password-file",
+        type=Path,
+        default=Path(os.environ.get("ONEDEV_AGENT_PASSWORD_FILE", "secrets/onedev-admin-password")),
+    )
     return parser
 
 
@@ -59,18 +106,54 @@ def _dispatch(
     process = parse_process_uri(args.process_uri)
     if isinstance(process, (AuditFleet, RebuildProjection)):
         return service.execute(process)
-    return service.query(process)
+    if isinstance(process, (FleetSummary, RepositoryReport, Findings)):
+        return service.query(process)
+    raise ValueError("URI does not identify a local audit process")
+
+
+def _control_dispatch(service: ControlService, args: argparse.Namespace) -> dict[str, Any]:
+    if args.command == "remote":
+        if args.remote_command == "audit":
+            return service.audit_organization(args.organization)
+        return service.organization_summary(args.organization)
+    if args.command == "plan":
+        if args.plan_command == "governance":
+            return service.generate_governance_plan(args.organization, args.output)
+        instruction = args.instruction_file.read_text(encoding="utf-8")
+        return service.generate_repair_plan(args.repository, args.task_id, instruction, args.output)
+    if args.command == "apply":
+        return service.apply_plan(args.plan, args.authority_file)
+    if args.command == "onedev":
+        return service.audit_onedev()
+    process = parse_process_uri(args.process_uri)
+    if isinstance(process, AuditOrganization):
+        return service.audit_organization(process.organization)
+    if isinstance(process, OrganizationSummary):
+        return service.organization_summary(process.organization)
+    raise ValueError("URI does not identify a remote control process")
 
 
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
-    service = AuditService(args.state_dir)
-    try:
-        result = _dispatch(service, args)
-    finally:
-        service.close()
+    result: dict[str, Any] | list[dict[str, Any]] | None
+    remote_uri = args.command == "uri" and args.process_uri.startswith("diagit://github/")
+    if args.command in {"remote", "plan", "apply", "onedev"} or remote_uri:
+        onedev = None
+        if args.command in {"apply", "onedev"}:
+            onedev = OneDevControlClient(args.onedev_url, args.onedev_user, args.onedev_password_file)
+        control = ControlService(args.state_dir, GitHubCliProvider(), onedev)
+        try:
+            result = _control_dispatch(control, args)
+        finally:
+            control.close()
+    else:
+        service = AuditService(args.state_dir)
+        try:
+            result = _dispatch(service, args)
+        finally:
+            service.close()
     if result is None:
         print(json.dumps({"status": "not_found"}, sort_keys=True))
         return 4
     print(json.dumps(result, indent=2, sort_keys=True))
-    return 0
+    return 1 if isinstance(result, dict) and result.get("status") == "failed" else 0

@@ -3,7 +3,7 @@
 
 ## AI Cost Tracking
 
-![PyPI](https://img.shields.io/badge/pypi-costs-blue) ![Version](https://img.shields.io/badge/version-0.1.1-blue) ![Python](https://img.shields.io/badge/python-3.9+-blue) ![License](https://img.shields.io/badge/license-Apache--2.0-green)
+![PyPI](https://img.shields.io/badge/pypi-costs-blue) ![Version](https://img.shields.io/badge/version-0.2.0-blue) ![Python](https://img.shields.io/badge/python-3.11+-blue) ![License](https://img.shields.io/badge/license-Apache--2.0-green)
 ![AI Cost](https://img.shields.io/badge/AI%20Cost-$0.45-orange) ![Human Time](https://img.shields.io/badge/Human%20Time-1.0h-blue) ![Model](https://img.shields.io/badge/Model-openrouter%2Fqwen%2Fqwen3--coder--next-lightgrey)
 
 - 🤖 **LLM usage:** $0.4500 (3 commits)
@@ -15,12 +15,14 @@ Generated on 2026-08-08 using [openrouter/qwen/qwen3-coder-next](https://openrou
 
 
 
-`diagit` is a read-only auditor for a fleet of Git repositories laid out as
+`diagit` is a read-only-by-default auditor for a fleet of Git repositories laid out as
 `ROOT/owner/repository`, for example `/home/tom/github/*/*`.
 
 It records immutable protobuf events, builds a disposable SQLite CQRS read
 model, and exposes a small allowlisted `diagit://` process URI catalog. It
-never fetches, checks out, commits, pushes, or repairs a repository.
+never fetches, checks out, commits, pushes, or repairs a repository during an
+audit. Separate control plans require a digest-bound authority grant and
+independent read-back validation.
 
 ## Install and run
 
@@ -31,6 +33,11 @@ diagit query summary
 diagit query findings --severity SEVERITY_CRITICAL
 diagit query repo subactor/core
 diagit uri 'diagit://fleet/query/summary'
+diagit remote audit --organization subactor
+diagit remote summary --organization subactor
+diagit plan governance --organization subactor --output governance.json
+diagit onedev status \
+  --onedev-password-file /path/to/onedev-admin-password
 ```
 
 The default state directory is `$XDG_STATE_HOME/diagit`, or
@@ -56,7 +63,43 @@ diagit://fleet/query/summary
 diagit://fleet/query/findings?severity=SEVERITY_WARNING&limit=100
 diagit://repository/<owner>/<repo>/query/report
 diagit://projection/rebuild
+diagit://github/<organization>/audit
+diagit://github/<organization>/query/summary
 ```
+
+## Governed control plans
+
+Remote audit observations can be compiled into the versioned
+`diagit.control-plan/v1` JSON DSL. A governance plan closes an open pull request
+or deletes an extra branch only when the branch head is already contained in
+`main`. Unmerged branches are emitted as blockers for Repair/Validator review.
+
+Applying a plan requires a separate mode-0600 `diagit.authority-grant/v1` file.
+The grant must name the organization and allowed action kinds, bind the exact
+plan SHA-256 digest, identify its approver, and have a future expiry. Execution
+is explicit:
+
+```sh
+diagit apply governance.json \
+  --authority-file authority.json \
+  --confirm-apply
+```
+
+For code repair, generate a single OneDev handoff action. The instruction is
+data, never a command:
+
+```sh
+diagit plan repair \
+  --repository subactor/core \
+  --task-id repair-code \
+  --instruction-file repair-instruction.txt \
+  --output repair.json
+```
+
+After an authorized apply, Diagit submits the request to the existing OneDev
+Agent `/tasks/execute` boundary. OneDev owns Doctor → Repair → Validator, test
+gates, exact-SHA checks, and publication. A submission receipt is not treated
+as successful validation.
 
 The audit uses only local Git metadata. Ahead/behind values therefore describe
 the locally known upstream refs and do not imply a network refresh.
