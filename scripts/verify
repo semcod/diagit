@@ -4,9 +4,37 @@ set -eu
 project_dir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$project_dir"
 
+# A bare `python` resolves to whatever the shell exposes — on a developer machine
+# that is often a conda base or a monorepo virtualenv where diagit is absent, or
+# where protobuf is older than the checked-in gencode. The suite then fails to
+# import in eight places and says nothing about why.
+#
+# The pre-push hook used to carry this workaround, so `git push` worked while
+# running this script directly — the documented gate — did not. Environment
+# selection belongs to the gate itself, so it holds for every caller: hook, CI,
+# and a developer typing `sh scripts/verify`.
+if [ -x "${project_dir}/.venv/bin/python" ]; then
+  PATH="${project_dir}/.venv/bin:${PATH}"
+  export PATH
+fi
+
+if ! python -c "import diagit, google.protobuf" >/dev/null 2>&1; then
+  echo "verify: $(command -v python) cannot import diagit and protobuf." >&2
+  echo "        Install the package into this environment first:" >&2
+  echo "          python -m pip install -e '.[test]'" >&2
+  exit 1
+fi
+
 python -m ruff check src tests
 python -m mypy src
 python -m pytest -q
+
+# A wheel left behind by an earlier version fails the newest assertions below, so
+# the gate goes red for a reason unrelated to the change being verified. CI never
+# sees this — dist/ is gitignored and a fresh checkout builds exactly one wheel —
+# but a developer sees it constantly, and a gate that cries wolf gets bypassed.
+rm -f dist/diagit-*.whl
+
 python -m pip wheel --no-deps --wheel-dir dist .
 
 # grep, not rg: this gate has to hold on a bare runner, and ripgrep is not part
