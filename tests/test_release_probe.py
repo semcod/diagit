@@ -1,0 +1,134 @@
+from __future__ import annotations
+
+import json
+import subprocess
+from pathlib import Path
+from unittest.mock import patch
+
+from diagit.infrastructure.release_probe import (
+    PackageCandidate,
+    derive_registry_findings,
+    derive_release_findings,
+    package_candidates,
+)
+
+
+def git(repo: Path, *args: str) -> str:
+    result = subprocess.run(
+        ("git", "-C", str(repo), *args), check=True, capture_output=True, text=True
+    )
+    return result.stdout.strip()
+
+
+def write_goal(
+    repo: Path,
+    *,
+    publishing: bool,
+    node_publish: bool,
+    registry: str = "npm",
+    tag: bool = False,
+) -> None:
+    (repo / "goal.yaml").write_text(
+        f"""git:
+  tag:
+    enabled: {str(tag).lower()}
+    prefix: v
+publishing:
+  enabled: {str(publishing).lower()}
+  registries:
+  - {registry}
+strategies:
+  nodejs:
+    publish_enabled: {str(node_publish).lower()}
+""",
+        encoding="utf-8",
+    )
+
+
+def write_package(repo: Path, *, private: bool, files: list[str] | None = None) -> None:
+    package: dict[str, object] = {
+        "name": "@example/demo",
+        "version": "1.2.3",
+        "private": private,
+    }
+    if files is not None:
+        package["files"] = files
+    (repo / "package.json").write_text(json.dumps(package), encoding="utf-8")
+
+
+def codes(repo: Path) -> list[str]:
+    return [item.code for item in derive_release_findings(repo, git(repo, "rev-parse", "HEAD"))]
+
+
+def test_private_node_publish_contradiction_and_wrong_registry_are_distinct(fleet: Path) -> None:
+    repo = fleet / "example" / "demo"
+    write_package(repo, private=True)
+    write_goal(repo, publishing=True, node_publish=True, registry="pypi")
+    assert codes(repo) == [
+        "PRIVATE_NODE_PACKAGE_PUBLISH_ENABLED",
+        "NODE_PUBLISH_REGISTRY_MISMATCH",
+    ]
+
+
+def test_private_package_with_publish_disabled_is_healthy(fleet: Path) -> None:
+    repo = fleet / "example" / "demo"
+    write_package(repo, private=True)
+    write_goal(repo, publishing=False, node_publish=False, registry="pypi")
+    assert codes(repo) == []
+
+
+def test_public_package_requires_an_explicit_file_boundary(fleet: Path) -> None:
+    repo = fleet / "example" / "demo"
+    write_package(repo, private=False)
+    write_goal(repo, publishing=True, node_publish=True)
+    assert codes(repo) == ["NPM_PACKAGE_UNBOUNDED_FILES"]
+    (repo / ".npmignore").write_text(".idea/\n", encoding="utf-8")
+    assert codes(repo) == []
+
+
+def test_release_tag_must_exist_and_identify_head(fleet: Path) -> None:
+    repo = fleet / "example" / "demo"
+    write_package(repo, private=True)
+    write_goal(repo, publishing=False, node_publish=False, tag=True)
+    assert codes(repo) == ["PACKAGE_VERSION_UNTAGGED"]
+    git(repo, "tag", "v1.2.3")
+    assert codes(repo) == []
+    (repo / "after.txt").write_text("after\n", encoding="utf-8")
+    git(repo, "add", "after.txt")
+    git(repo, "commit", "-m", "after tag")
+    assert codes(repo) == ["PACKAGE_VERSION_TAG_NOT_AT_HEAD"]
+
+
+def test_candidates_include_public_node_and_python_but_not_private_node(tmp_path: Path) -> None:
+    (tmp_path / "package.json").write_text(
+        '{"name":"public-node","version":"1.2.3"}', encoding="utf-8"
+    )
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname="public-python"\nversion="2.0.0"\n', encoding="utf-8"
+    )
+    assert package_candidates(tmp_path) == [
+        PackageCandidate("npm", "public-node", "1.2.3"),
+        PackageCandidate("pypi", "public-python", "2.0.0"),
+    ]
+    (tmp_path / "package.json").write_text(
+        '{"name":"private-node","version":"1.2.3","private":true}', encoding="utf-8"
+    )
+    assert package_candidates(tmp_path) == [PackageCandidate("pypi", "public-python", "2.0.0")]
+
+
+def test_registry_findings_name_missing_and_version_drift(tmp_path: Path) -> None:
+    (tmp_path / "package.json").write_text(
+        '{"name":"public-node","version":"2.0.0"}', encoding="utf-8"
+    )
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname="public-python"\nversion="1.0.0"\n', encoding="utf-8"
+    )
+    with patch(
+        "diagit.infrastructure.release_probe._registry_version",
+        side_effect=[("missing", ""), ("published", "2.0.0")],
+    ):
+        findings = derive_registry_findings(tmp_path)
+    assert [item.code for item in findings] == [
+        "PACKAGE_NOT_PUBLISHED",
+        "PACKAGE_LOCAL_VERSION_BEHIND_REGISTRY",
+    ]

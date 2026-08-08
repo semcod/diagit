@@ -18,9 +18,11 @@ from diagit.messages import AuditFleet, Findings, FleetSummary, RebuildProjectio
 from diagit.v1 import audit_pb2
 
 
-def _inspect_or_failure(path: Path, root: Path) -> audit_pb2.RepositorySnapshot:
+def _inspect_or_failure(
+    path: Path, root: Path, check_registries: bool = False
+) -> audit_pb2.RepositorySnapshot:
     try:
-        return inspect_repository(path, root)
+        return inspect_repository(path, root, check_registries=check_registries)
     except (GitProbeError, subprocess.SubprocessError, OSError, ValueError) as exc:
         relative = path.absolute().relative_to(root)
         snapshot = audit_pb2.RepositorySnapshot(
@@ -72,7 +74,8 @@ class AuditService:
         snapshots: list[audit_pb2.RepositorySnapshot] = []
         with ThreadPoolExecutor(max_workers=max(1, command.workers)) as pool:
             futures = {
-                pool.submit(_inspect_or_failure, path, root): path for path in repositories
+                pool.submit(_inspect_or_failure, path, root, command.check_registries): path
+                for path in repositories
             }
             for completed, future in enumerate(as_completed(futures), start=1):
                 snapshot = future.result()

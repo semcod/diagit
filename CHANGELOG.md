@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.0 - 2026-08-08
+
+- Added opt-in npm and PyPI publication-state auditing with standardized release diagnostics.
+- Added local checks for package publication policy, file boundaries, and release tag integrity.
+
 ## 0.7.0 - 2026-08-08
 
 - Added a cwd-aware operator service for bare `diagit` invocations from a

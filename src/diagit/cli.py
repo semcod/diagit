@@ -72,6 +72,11 @@ def _parser() -> argparse.ArgumentParser:
     audit.add_argument("--organization", action="append", dest="organizations")
     audit.add_argument("--repository", action="append", dest="repositories")
     audit.add_argument("--exclude-repository", action="append", dest="excluded_repositories")
+    audit.add_argument(
+        "--check-registries",
+        action="store_true",
+        help="compare public package manifests with npm and PyPI",
+    )
     query = subparsers.add_parser("query")
     queries = query.add_subparsers(dest="query", required=True)
     queries.add_parser("summary")
@@ -168,6 +173,7 @@ def _dispatch(
                 organizations=tuple(args.organizations or ()),
                 repositories=tuple(args.repositories or ()),
                 excluded_repositories=tuple(args.excluded_repositories or ()),
+                check_registries=args.check_registries,
             )
         )
     if args.command == "rebuild":

@@ -13,6 +13,7 @@ class AuditFleet:
     organizations: tuple[str, ...] = ()
     repositories: tuple[str, ...] = ()
     excluded_repositories: tuple[str, ...] = ()
+    check_registries: bool = False
 
 
 @dataclass(frozen=True)

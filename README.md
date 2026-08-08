@@ -219,6 +219,17 @@ evidence never contains environment values or API keys.
 The audit uses only local Git metadata. Ahead/behind values therefore describe
 the locally known upstream refs and do not imply a network refresh.
 
+## Release readiness
+
+`diagit audit --root ~/github --organization subactor --check-registries` adds bounded
+release checks to the normal event-sourced fleet audit. Local checks validate `goal.yaml`,
+package file boundaries, and version tags. Registry checks compare public `package.json`
+and `pyproject.toml` manifests with npm and PyPI; Node packages with `private: true` are
+never treated as publication candidates.
+
+The command is read-only: it reports unpublished packages and version drift but never
+publishes, tags, or pushes. Registry access is opt-in because it requires network I/O.
+
 ## Development
 
 ```sh

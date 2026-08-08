@@ -9,6 +9,7 @@ import subprocess
 from pathlib import Path
 
 from diagit.domain import derive_findings, finding
+from diagit.infrastructure.release_probe import derive_registry_findings, derive_release_findings
 from diagit.v1 import audit_pb2
 
 _CREDENTIALS = re.compile(r"(?P<scheme>://)[^/@]+@")
@@ -208,7 +209,9 @@ def _openrouter_findings(repo: Path) -> list[audit_pb2.Finding]:
     ]
 
 
-def inspect_repository(repo: Path, root: Path) -> audit_pb2.RepositorySnapshot:
+def inspect_repository(
+    repo: Path, root: Path, *, check_registries: bool = False
+) -> audit_pb2.RepositorySnapshot:
     """Create a local snapshot without mutating the repository or contacting remotes."""
     root = root.expanduser().resolve()
     repo = repo.absolute()
@@ -256,5 +259,8 @@ def inspect_repository(repo: Path, root: Path) -> audit_pb2.RepositorySnapshot:
         has_license=any((repo / name).is_file() for name in _LICENSE_NAMES),
     )
     snapshot.findings.extend(derive_findings(snapshot))
+    snapshot.findings.extend(derive_release_findings(repo, head))
+    if check_registries:
+        snapshot.findings.extend(derive_registry_findings(repo))
     snapshot.findings.extend(_openrouter_findings(repo))
     return snapshot

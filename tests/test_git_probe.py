@@ -60,6 +60,27 @@ def test_dirty_repository_produces_stable_finding(fleet: Path) -> None:
     )
 
 
+def test_snapshot_includes_release_policy_findings(fleet: Path) -> None:
+    repo = fleet / "example" / "demo"
+    (repo / "package.json").write_text(
+        '{"name":"@example/demo","version":"1.0.0","private":true}\n', encoding="utf-8"
+    )
+    (repo / "goal.yaml").write_text(
+        """publishing:
+  enabled: true
+  registries:
+  - pypi
+strategies:
+  nodejs:
+    publish_enabled: true
+""",
+        encoding="utf-8",
+    )
+    codes = {item.code for item in inspect_repository(repo, fleet).findings}
+    assert "PRIVATE_NODE_PACKAGE_PUBLISH_ENABLED" in codes
+    assert "NODE_PUBLISH_REGISTRY_MISMATCH" in codes
+
+
 def test_openrouter_consumer_requires_env_identity_and_runtime_fallback(fleet: Path) -> None:
     repo = fleet / "example" / "demo"
     source = repo / "client.ts"
