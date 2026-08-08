@@ -1,0 +1,34 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+from git_audit.application.service import AuditService
+from git_audit.messages import AuditFleet, Findings, FleetSummary, RebuildProjection, RepositoryReport
+
+
+def test_audit_projects_and_rebuilds(fleet: Path, tmp_path: Path) -> None:
+    service = AuditService(tmp_path / "state")
+    result = service.execute(AuditFleet(fleet, workers=2))
+    assert result["repository_count"] == 1
+    assert result["finding_count"] == 1
+    summary = service.query(FleetSummary())
+    assert summary is not None
+    assert summary["status"] == "complete"
+    assert summary["repository_count"] == 1
+    assert summary["codes"] == {"NO_UPSTREAM": 1}
+    findings = service.query(Findings(severity="SEVERITY_INFO"))
+    assert isinstance(findings, list)
+    assert findings[0]["repository_id"] == "example/demo"
+    report = service.query(RepositoryReport("example/demo"))
+    assert report is not None
+    assert report["repository_id"] == "example/demo"
+    rebuilt = service.execute(RebuildProjection())
+    assert rebuilt == {"status": "rebuilt", "event_count": 3}
+    assert service.query(RepositoryReport("example/demo")) == report
+    service.close()
+
+
+def test_missing_repository_returns_none(tmp_path: Path) -> None:
+    service = AuditService(tmp_path / "state")
+    assert service.query(RepositoryReport("missing/repo")) is None
+    service.close()

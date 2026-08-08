@@ -1,0 +1,54 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "git-audit"
+version = "0.1.0"
+description = "Read-only Git repository fleet auditing with CQRS, event sourcing, protobuf, and URI processes."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+authors = [{name = "Tom Sapletta"}]
+keywords = ["git", "audit", "cqrs", "event-sourcing", "protobuf"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Console",
+  "Operating System :: POSIX",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Software Development :: Version Control :: Git",
+]
+dependencies = ["protobuf>=6.33.5,<7"]
+
+[project.optional-dependencies]
+test = ["pytest>=8", "ruff>=0.12", "mypy>=1.11", "grpcio-tools>=1.66"]
+
+[project.scripts]
+git-audit = "git_audit.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+git_audit = ["py.typed"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+exclude = ["src/git_audit/v1/audit_pb2.py", "src/git_audit/v1/audit_pb2.pyi"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+
+[[tool.mypy.overrides]]
+module = ["google.protobuf.*", "git_audit.v1.audit_pb2"]
+ignore_missing_imports = true
+ignore_errors = true

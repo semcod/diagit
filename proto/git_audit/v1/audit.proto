@@ -1,0 +1,74 @@
+syntax = "proto3";
+
+package git_audit.v1;
+
+import "google/protobuf/timestamp.proto";
+
+enum Severity {
+  SEVERITY_UNSPECIFIED = 0;
+  SEVERITY_INFO = 1;
+  SEVERITY_WARNING = 2;
+  SEVERITY_ERROR = 3;
+  SEVERITY_CRITICAL = 4;
+}
+
+message Finding {
+  string code = 1;
+  Severity severity = 2;
+  string message = 3;
+  string fingerprint = 4;
+  map<string, string> evidence = 5;
+}
+
+message RepositorySnapshot {
+  string repository_id = 1;
+  string path = 2;
+  string branch = 3;
+  string head_sha = 4;
+  string upstream = 5;
+  string remote_url = 6;
+  bool dirty = 7;
+  uint32 changed_files = 8;
+  uint32 untracked_files = 9;
+  sint32 ahead = 10;
+  sint32 behind = 11;
+  int64 last_commit_unix = 12;
+  repeated string traits = 13;
+  uint32 workflow_count = 14;
+  bool has_local_verify = 15;
+  bool has_readme = 16;
+  bool has_license = 17;
+  repeated Finding findings = 18;
+}
+
+message AuditRunStarted {
+  string run_id = 1;
+  string root = 2;
+}
+
+message RepositoryAudited {
+  string run_id = 1;
+  RepositorySnapshot snapshot = 2;
+}
+
+message AuditRunCompleted {
+  string run_id = 1;
+  uint32 repository_count = 2;
+  uint32 finding_count = 3;
+  uint64 duration_ms = 4;
+}
+
+message AuditEvent {
+  string event_id = 1;
+  string stream_id = 2;
+  uint64 sequence = 3;
+  google.protobuf.Timestamp occurred_at = 4;
+  uint32 schema_version = 5;
+
+  oneof payload {
+    AuditRunStarted run_started = 10;
+    RepositoryAudited repository_audited = 11;
+    AuditRunCompleted run_completed = 12;
+  }
+}
+

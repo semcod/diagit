@@ -1,0 +1,101 @@
+"""Command and query handlers for the auditor."""
+
+from __future__ import annotations
+
+import subprocess
+import time
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import Any
+
+from git_audit.domain import finding
+from git_audit.infrastructure.event_store import EventStore
+from git_audit.infrastructure.git_probe import GitProbeError, discover_repositories, inspect_repository
+from git_audit.infrastructure.projection import Projection
+from git_audit.messages import AuditFleet, Findings, FleetSummary, RebuildProjection, RepositoryReport
+from git_audit.v1 import audit_pb2
+
+
+def _inspect_or_failure(path: Path, root: Path) -> audit_pb2.RepositorySnapshot:
+    try:
+        return inspect_repository(path, root)
+    except (GitProbeError, subprocess.SubprocessError, OSError, ValueError) as exc:
+        relative = path.absolute().relative_to(root)
+        snapshot = audit_pb2.RepositorySnapshot(
+            repository_id="/".join(relative.parts), path=str(path.absolute())
+        )
+        snapshot.findings.append(
+            finding(
+                "PROBE_FAILED",
+                audit_pb2.SEVERITY_CRITICAL,
+                "Repository inspection failed.",
+                {"error_type": type(exc).__name__, "detail": str(exc)[:500]},
+            )
+        )
+        return snapshot
+
+
+class AuditService:
+    def __init__(self, state_dir: Path) -> None:
+        state_dir = state_dir.expanduser().resolve()
+        self.store = EventStore(state_dir / "events.pb")
+        self.projection = Projection(state_dir / "projection.sqlite3")
+        self.projection.apply(self.store.events(after_sequence=self.projection.last_sequence))
+
+    def close(self) -> None:
+        self.projection.close()
+
+    def execute(self, command: AuditFleet | RebuildProjection) -> dict[str, Any]:
+        if isinstance(command, RebuildProjection):
+            count = self.projection.rebuild(self.store.events())
+            return {"status": "rebuilt", "event_count": count}
+        started = time.monotonic()
+        run_id = str(uuid.uuid4())
+        root = command.root.expanduser().resolve()
+        start_event = audit_pb2.AuditEvent(
+            stream_id=run_id,
+            run_started=audit_pb2.AuditRunStarted(run_id=run_id, root=str(root)),
+        )
+        self.projection.apply(self.store.append([start_event]))
+        repositories = discover_repositories(root)
+        with ThreadPoolExecutor(max_workers=max(1, command.workers)) as pool:
+            snapshots = list(pool.map(lambda path: _inspect_or_failure(path, root), repositories))
+        events = [
+            audit_pb2.AuditEvent(
+                stream_id=run_id,
+                repository_audited=audit_pb2.RepositoryAudited(run_id=run_id, snapshot=snapshot),
+            )
+            for snapshot in snapshots
+        ]
+        finding_count = sum(len(snapshot.findings) for snapshot in snapshots)
+        duration_ms = int((time.monotonic() - started) * 1000)
+        events.append(
+            audit_pb2.AuditEvent(
+                stream_id=run_id,
+                run_completed=audit_pb2.AuditRunCompleted(
+                    run_id=run_id,
+                    repository_count=len(snapshots),
+                    finding_count=finding_count,
+                    duration_ms=duration_ms,
+                ),
+            )
+        )
+        self.projection.apply(self.store.append(events))
+        return {
+            "status": "complete",
+            "run_id": run_id,
+            "root": str(root),
+            "repository_count": len(snapshots),
+            "finding_count": finding_count,
+            "duration_ms": duration_ms,
+        }
+
+    def query(
+        self, query: FleetSummary | RepositoryReport | Findings
+    ) -> dict[str, Any] | list[dict[str, Any]] | None:
+        if isinstance(query, FleetSummary):
+            return self.projection.summary()
+        if isinstance(query, Findings):
+            return self.projection.findings(query.code, query.severity, query.limit)
+        return self.projection.repository(query.repository_id)
