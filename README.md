@@ -3,7 +3,7 @@
 
 ## AI Cost Tracking
 
-![PyPI](https://img.shields.io/badge/pypi-costs-blue) ![Version](https://img.shields.io/badge/version-0.4.0-blue) ![Python](https://img.shields.io/badge/python-3.11+-blue) ![License](https://img.shields.io/badge/license-Apache--2.0-green)
+![PyPI](https://img.shields.io/badge/pypi-costs-blue) ![Version](https://img.shields.io/badge/version-0.5.0-blue) ![Python](https://img.shields.io/badge/python-3.11+-blue) ![License](https://img.shields.io/badge/license-Apache--2.0-green)
 ![AI Cost](https://img.shields.io/badge/AI%20Cost-$0.45-orange) ![Human Time](https://img.shields.io/badge/Human%20Time-1.0h-blue) ![Model](https://img.shields.io/badge/Model-openrouter%2Fqwen%2Fqwen3--coder--next-lightgrey)
 
 - 🤖 **LLM usage:** $0.4500 (3 commits)
@@ -52,7 +52,7 @@ The default state directory is `$XDG_STATE_HOME/diagit`, or
 
 Every finding keeps its concise compatibility code, such as
 `DIRTY_WORKTREE`, and is enriched from the packaged
-`diagit.diagnostic-registry/v1` catalog with a stable identifier such as
+`diagit.diagnostic-registry/v2` catalog with a stable identifier such as
 `DIAGIT-GIT-003`, category, severity, error class, retryability, and an optional
 repair URI. The registry is the source of truth: emitting an unknown code or a
 severity/message that differs from its definition fails closed.
@@ -61,6 +61,13 @@ The four severities have consistent operational meaning: `INFO` records useful
 state, `WARNING` requires planned attention, `ERROR` blocks the requested
 invariant, and `CRITICAL` means the audit or control boundary itself is not
 trustworthy or available.
+
+Remote pull requests are classified independently of the generic
+`OPEN_PULL_REQUEST` finding. The registry distinguishes green mergeable PRs,
+failed, pending or missing checks, merge conflicts, unknown mergeability, and
+drafts stale for at least 30 days. A green unmerged PR is always emitted as
+`PR_GREEN_REQUIRES_MERGE` and cannot be archived by the governance cleanup
+policy.
 
 ## Architecture
 

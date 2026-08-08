@@ -53,11 +53,11 @@ for wheel_path in dist/diagit-${package_version}-*.whl; do
     echo "AQL repair delegation model is missing from $wheel_path" >&2
     exit 1
   fi
-  if ! unzip -Z1 "$wheel_path" | grep -q '^diagit/diagnostics\.v1\.json$'; then
+  if ! unzip -Z1 "$wheel_path" | grep -q '^diagit/diagnostics\.v2\.json$'; then
     echo "diagnostic registry is missing from $wheel_path" >&2
     exit 1
   fi
-  if ! unzip -Z1 "$wheel_path" | grep -q '^diagit/schemas/diagnostic-registry\.v1\.schema\.json$'; then
+  if ! unzip -Z1 "$wheel_path" | grep -q '^diagit/schemas/diagnostic-registry\.v2\.schema\.json$'; then
     echo "diagnostic registry schema is missing from $wheel_path" >&2
     exit 1
   fi

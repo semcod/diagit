@@ -152,7 +152,7 @@ class BranchSnapshot(_message.Message):
     def __init__(self, name: _Optional[str] = ..., head_sha: _Optional[str] = ..., ahead_of_main: _Optional[int] = ..., behind_main: _Optional[int] = ..., merged_into_main: _Optional[bool] = ...) -> None: ...
 
 class PullRequestSnapshot(_message.Message):
-    __slots__ = ("number", "title", "head_branch", "head_sha", "base_branch", "draft", "url")
+    __slots__ = ("number", "title", "head_branch", "head_sha", "base_branch", "draft", "url", "mergeable", "merge_state_status", "check_state", "created_at", "updated_at")
     NUMBER_FIELD_NUMBER: _ClassVar[int]
     TITLE_FIELD_NUMBER: _ClassVar[int]
     HEAD_BRANCH_FIELD_NUMBER: _ClassVar[int]
@@ -160,6 +160,11 @@ class PullRequestSnapshot(_message.Message):
     BASE_BRANCH_FIELD_NUMBER: _ClassVar[int]
     DRAFT_FIELD_NUMBER: _ClassVar[int]
     URL_FIELD_NUMBER: _ClassVar[int]
+    MERGEABLE_FIELD_NUMBER: _ClassVar[int]
+    MERGE_STATE_STATUS_FIELD_NUMBER: _ClassVar[int]
+    CHECK_STATE_FIELD_NUMBER: _ClassVar[int]
+    CREATED_AT_FIELD_NUMBER: _ClassVar[int]
+    UPDATED_AT_FIELD_NUMBER: _ClassVar[int]
     number: int
     title: str
     head_branch: str
@@ -167,7 +172,12 @@ class PullRequestSnapshot(_message.Message):
     base_branch: str
     draft: bool
     url: str
-    def __init__(self, number: _Optional[int] = ..., title: _Optional[str] = ..., head_branch: _Optional[str] = ..., head_sha: _Optional[str] = ..., base_branch: _Optional[str] = ..., draft: _Optional[bool] = ..., url: _Optional[str] = ...) -> None: ...
+    mergeable: str
+    merge_state_status: str
+    check_state: str
+    created_at: str
+    updated_at: str
+    def __init__(self, number: _Optional[int] = ..., title: _Optional[str] = ..., head_branch: _Optional[str] = ..., head_sha: _Optional[str] = ..., base_branch: _Optional[str] = ..., draft: _Optional[bool] = ..., url: _Optional[str] = ..., mergeable: _Optional[str] = ..., merge_state_status: _Optional[str] = ..., check_state: _Optional[str] = ..., created_at: _Optional[str] = ..., updated_at: _Optional[str] = ...) -> None: ...
 
 class RemoteRepositorySnapshot(_message.Message):
     __slots__ = ("repository_id", "default_branch", "archived", "branches", "open_pull_requests", "findings")

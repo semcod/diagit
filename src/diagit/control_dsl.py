@@ -246,11 +246,22 @@ def governance_plan(
                 )
             continue
         merged_branches = {branch.name: branch for branch in snapshot.branches if branch.merged_into_main}
+        green_pull_keys = {
+            (pull.head_branch, pull.head_sha)
+            for pull in snapshot.open_pull_requests
+            if not pull.draft
+            and pull.check_state == "SUCCESS"
+            and pull.mergeable == "MERGEABLE"
+            and pull.merge_state_status == "CLEAN"
+            and pull.head_branch not in merged_branches
+        }
         archive_actions: dict[tuple[str, str], str] = {}
         for branch in sorted(snapshot.branches, key=lambda item: item.name):
             if branch.name == "main":
                 continue
             if not branch.merged_into_main:
+                if (branch.name, branch.head_sha) in green_pull_keys:
+                    continue
                 if not archive_unmerged:
                     blockers.extend(
                         item
@@ -291,6 +302,18 @@ def governance_plan(
             )
         for pull in sorted(snapshot.open_pull_requests, key=lambda item: item.number):
             dependency = archive_actions.get((pull.head_branch, pull.head_sha), "")
+            if (pull.head_branch, pull.head_sha) in green_pull_keys:
+                blockers.append(
+                    finding(
+                        "PR_GREEN_REQUIRES_MERGE",
+                        evidence={
+                            "repository": snapshot.repository_id,
+                            "number": str(pull.number),
+                            "head_sha": pull.head_sha,
+                        },
+                    )
+                )
+                continue
             if pull.head_branch not in merged_branches and not dependency:
                 blockers.append(
                     finding(

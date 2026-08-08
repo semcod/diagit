@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.0 - 2026-08-08
+
+- Added structured pull-request mergeability, check-rollup, and timestamp
+  observations to protobuf snapshots.
+- Added eight standardized PR diagnostics in the append-only v2 registry.
+- Added finding-code, diagnostic-ID, and severity aggregates to organization
+  summaries.
+- Prevented green, mergeable PR heads from entering archive-and-delete plans;
+  they now require an explicit merge workflow.
+
 ## 0.4.0 - 2026-08-08
 
 - Added the versioned `diagit.diagnostic-registry/v1` catalog with stable

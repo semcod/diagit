@@ -78,6 +78,11 @@ message PullRequestSnapshot {
   string base_branch = 5;
   bool draft = 6;
   string url = 7;
+  string mergeable = 8;
+  string merge_state_status = 9;
+  string check_state = 10;
+  string created_at = 11;
+  string updated_at = 12;
 }
 
 message RemoteRepositorySnapshot {

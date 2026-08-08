@@ -10,7 +10,7 @@ from typing import Any
 
 from diagit.v1 import audit_pb2
 
-REGISTRY_SCHEMA = "diagit.diagnostic-registry/v1"
+REGISTRY_SCHEMA = "diagit.diagnostic-registry/v2"
 
 _SEVERITIES = {
     "INFO": audit_pb2.SEVERITY_INFO,
@@ -51,9 +51,9 @@ class DiagnosticDefinition:
 
 @lru_cache(maxsize=1)
 def registry() -> dict[str, DiagnosticDefinition]:
-    resource = files("diagit").joinpath("diagnostics.v1.json")
+    resource = files("diagit").joinpath("diagnostics.v2.json")
     payload = json.loads(resource.read_text(encoding="utf-8"))
-    if payload.get("schema") != REGISTRY_SCHEMA or payload.get("version") != 1:
+    if payload.get("schema") != REGISTRY_SCHEMA or payload.get("version") != 2:
         raise DiagnosticRegistryError("diagnostic registry has an unsupported schema")
     definitions: dict[str, DiagnosticDefinition] = {}
     identifiers: set[str] = set()

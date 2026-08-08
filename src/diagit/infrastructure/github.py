@@ -7,6 +7,7 @@ import re
 import subprocess
 import time
 from collections.abc import Sequence
+from datetime import UTC, datetime, timedelta
 from typing import Protocol
 from urllib.parse import quote
 
@@ -31,7 +32,10 @@ query($organization: String!) {
         }
         pullRequests(states: OPEN, first: 100, orderBy: {field: CREATED_AT, direction: ASC}) {
           totalCount pageInfo { hasNextPage endCursor }
-          nodes { number title isDraft url headRefName baseRefName headRefOid }
+          nodes {
+            number title isDraft url headRefName baseRefName headRefOid
+            mergeable mergeStateStatus createdAt updatedAt
+          }
         }
       }
     }
@@ -56,7 +60,24 @@ query($owner: String!, $repository: String!, $after: String!) {
     pullRequests(states: OPEN, first: 100, after: $after, orderBy: {field: CREATED_AT, direction: ASC})
     {
       pageInfo { hasNextPage endCursor }
-      nodes { number title isDraft url headRefName baseRefName headRefOid }
+      nodes {
+        number title isDraft url headRefName baseRefName headRefOid
+        mergeable mergeStateStatus createdAt updatedAt
+      }
+    }
+  }
+}
+"""
+
+_REPOSITORY_PULL_DETAILS_QUERY = """
+query($owner: String!, $repository: String!, $after: String) {
+  repository(owner: $owner, name: $repository) {
+    pullRequests(states: OPEN, first: 20, after: $after, orderBy: {field: CREATED_AT, direction: ASC}) {
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        number
+        commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+      }
     }
   }
 }
@@ -107,6 +128,15 @@ def _validate_ref_name(value: str, *, kind: str) -> None:
         or any(ord(character) < 32 or ord(character) == 127 for character in value)
     ):
         raise GitHubError(f"invalid {kind} ref: {value!r}")
+
+
+def _pull_check_state(row: dict[str, object]) -> str:
+    commits = row.get("commits")
+    commit_nodes = commits.get("nodes", []) if isinstance(commits, dict) else []
+    latest = commit_nodes[-1] if isinstance(commit_nodes, list) and commit_nodes else None
+    commit = latest.get("commit") if isinstance(latest, dict) else None
+    rollup = commit.get("statusCheckRollup") if isinstance(commit, dict) else None
+    return str(rollup.get("state", "")) if isinstance(rollup, dict) else ""
 
 
 class GitHubCliProvider:
@@ -169,6 +199,38 @@ class GitHubCliProvider:
             page_info = page.get("pageInfo") or {}
         return nodes
 
+    def _pull_check_states(self, *, owner: str, repository: str) -> dict[int, str]:
+        states: dict[int, str] = {}
+        cursor: str | None = None
+        while True:
+            args: list[str] = [
+                "api",
+                "graphql",
+                "-f",
+                f"query={_REPOSITORY_PULL_DETAILS_QUERY}",
+                "-F",
+                f"owner={owner}",
+                "-F",
+                f"repository={repository}",
+            ]
+            if cursor is not None:
+                args.extend(("-F", f"after={cursor}"))
+            payload = json.loads(self._run(tuple(args)))
+            repository_data = payload.get("data", {}).get("repository")
+            page = repository_data.get("pullRequests") if isinstance(repository_data, dict) else None
+            if not isinstance(page, dict):
+                raise GitHubError(f"pull request detail pagination failed for {owner}/{repository}")
+            for row in page.get("nodes", []):
+                if isinstance(row, dict):
+                    states[int(row["number"])] = _pull_check_state(row)
+            page_info = page.get("pageInfo") or {}
+            if not page_info.get("hasNextPage"):
+                return states
+            next_cursor = page_info.get("endCursor")
+            if not isinstance(next_cursor, str) or not next_cursor:
+                raise GitHubError(f"missing pull request detail cursor for {owner}/{repository}")
+            cursor = next_cursor
+
     def audit_organization(self, organization: str) -> list[audit_pb2.RemoteRepositorySnapshot]:
         if not _OWNER.fullmatch(organization):
             raise GitHubError(f"invalid organization: {organization}")
@@ -205,6 +267,9 @@ class GitHubCliProvider:
                     page_info=pulls.get("pageInfo") or {},
                 )
             )
+            pull_check_states = (
+                self._pull_check_states(owner=owner, repository=repository) if pull_rows else {}
+            )
             snapshot = audit_pb2.RemoteRepositorySnapshot(
                 repository_id=f"{organization}/{row['name']}",
                 default_branch=(row.get("defaultBranchRef") or {}).get("name", ""),
@@ -224,6 +289,11 @@ class GitHubCliProvider:
                         base_branch=pull.get("baseRefName", ""),
                         draft=bool(pull.get("isDraft")),
                         url=pull.get("url", ""),
+                        mergeable=pull.get("mergeable", ""),
+                        merge_state_status=pull.get("mergeStateStatus", ""),
+                        check_state=pull_check_states.get(int(pull["number"]), ""),
+                        created_at=pull.get("createdAt", ""),
+                        updated_at=pull.get("updatedAt", ""),
                     )
                     for pull in pull_rows
                 ],
@@ -437,7 +507,9 @@ class GitHubCliProvider:
         raise GitHubError(f"restore read-back failed: {repository_id}:{branch}")
 
 
-def remote_findings(snapshot: audit_pb2.RemoteRepositorySnapshot) -> list[audit_pb2.Finding]:
+def remote_findings(
+    snapshot: audit_pb2.RemoteRepositorySnapshot, *, now: datetime | None = None
+) -> list[audit_pb2.Finding]:
     findings: list[audit_pb2.Finding] = []
     if snapshot.default_branch != "main":
         findings.append(
@@ -473,12 +545,43 @@ def remote_findings(snapshot: audit_pb2.RemoteRepositorySnapshot) -> list[audit_
                 )
             )
     for pull in snapshot.open_pull_requests:
+        evidence = {
+            "number": str(pull.number),
+            "head_sha": pull.head_sha,
+            "draft": str(pull.draft).lower(),
+            "mergeable": pull.mergeable,
+            "merge_state_status": pull.merge_state_status,
+            "check_state": pull.check_state or "MISSING",
+        }
         findings.append(
             finding(
                 "OPEN_PULL_REQUEST",
-                audit_pb2.SEVERITY_WARNING,
-                "Remote repository contains an open pull request.",
-                {"number": str(pull.number), "head_sha": pull.head_sha, "draft": str(pull.draft).lower()},
+                evidence=evidence,
             )
         )
+        if pull.check_state in {"ERROR", "FAILURE"}:
+            findings.append(finding("PR_CHECKS_FAILED", evidence=evidence))
+        elif pull.check_state in {"EXPECTED", "PENDING"}:
+            findings.append(finding("PR_CHECKS_PENDING", evidence=evidence))
+        elif not pull.check_state:
+            findings.append(finding("PR_CHECKS_MISSING", evidence=evidence))
+        if pull.mergeable == "CONFLICTING" or pull.merge_state_status == "DIRTY":
+            findings.append(finding("PR_MERGE_CONFLICT", evidence=evidence))
+        elif pull.mergeable in {"", "UNKNOWN"}:
+            findings.append(finding("PR_MERGEABILITY_UNKNOWN", evidence=evidence))
+        if (
+            not pull.draft
+            and pull.check_state == "SUCCESS"
+            and pull.mergeable == "MERGEABLE"
+            and pull.merge_state_status == "CLEAN"
+        ):
+            findings.append(finding("PR_GREEN_MERGEABLE", evidence=evidence))
+        if pull.draft and pull.updated_at:
+            observed_at = now or datetime.now(UTC)
+            try:
+                updated_at = datetime.fromisoformat(pull.updated_at)
+            except ValueError:
+                updated_at = observed_at
+            if observed_at - updated_at >= timedelta(days=30):
+                findings.append(finding("PR_DRAFT_STALE", evidence=evidence | {"updated_at": pull.updated_at}))
     return findings

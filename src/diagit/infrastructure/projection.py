@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from collections import Counter
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
@@ -341,11 +342,13 @@ class Projection:
         if latest is None:
             return {"status": "empty", "organization": organization}
         run_id, snapshots = latest
+        findings = [item for snapshot in snapshots for item in snapshot.findings]
         return {
             "status": "complete",
             "organization": organization,
             "run_id": run_id,
             "repository_count": len(snapshots),
+            "finding_count": len(findings),
             "single_main_count": sum(
                 snapshot.default_branch == "main"
                 and len(snapshot.branches) == 1
@@ -356,6 +359,13 @@ class Projection:
                 branch.name != "main" for snapshot in snapshots for branch in snapshot.branches
             ),
             "open_pull_request_count": sum(len(snapshot.open_pull_requests) for snapshot in snapshots),
+            "finding_codes": dict(sorted(Counter(item.code for item in findings).items())),
+            "diagnostic_ids": dict(
+                sorted(Counter(item.diagnostic_id for item in findings if item.diagnostic_id).items())
+            ),
+            "severity": dict(
+                sorted(Counter(audit_pb2.Severity.Name(item.severity) for item in findings).items())
+            ),
             "nonconforming": [
                 {
                     "repository_id": snapshot.repository_id,

@@ -127,6 +127,14 @@ def test_remote_audit_plan_apply_and_rebuild(tmp_path: Path) -> None:
     summary = service.organization_summary("subactor")
     assert summary["extra_branch_count"] == 1
     assert summary["open_pull_request_count"] == 1
+    assert summary["finding_count"] == 4
+    assert summary["finding_codes"] == {
+        "EXTRA_REMOTE_BRANCHES": 1,
+        "OPEN_PULL_REQUEST": 1,
+        "PR_CHECKS_MISSING": 1,
+        "PR_MERGEABILITY_UNKNOWN": 1,
+    }
+    assert summary["diagnostic_ids"]["DIAGIT-PR-006"] == 1
     plan_path = tmp_path / "governance.json"
     generated = service.generate_governance_plan("subactor", plan_path)
     assert generated["action_count"] == 2
@@ -380,3 +388,107 @@ def test_default_branch_rename_applies_through_control_service(tmp_path: Path) -
     assert service.apply_plan(plan_path, grant_path)["status"] == "validated"
     assert github.renamed == [("subactor/legacy", "master", "e" * 40)]
     service.close()
+
+
+@pytest.mark.parametrize(
+    ("mergeable", "merge_state", "check_state", "draft", "expected"),
+    [
+        ("MERGEABLE", "CLEAN", "SUCCESS", False, "PR_GREEN_MERGEABLE"),
+        ("MERGEABLE", "UNSTABLE", "FAILURE", False, "PR_CHECKS_FAILED"),
+        ("MERGEABLE", "BLOCKED", "PENDING", False, "PR_CHECKS_PENDING"),
+        ("MERGEABLE", "BLOCKED", "", False, "PR_CHECKS_MISSING"),
+        ("CONFLICTING", "DIRTY", "SUCCESS", False, "PR_MERGE_CONFLICT"),
+        ("UNKNOWN", "UNKNOWN", "", False, "PR_MERGEABILITY_UNKNOWN"),
+    ],
+)
+def test_pull_request_diagnostics_are_standardized(
+    mergeable: str, merge_state: str, check_state: str, draft: bool, expected: str
+) -> None:
+    snapshot = audit_pb2.RemoteRepositorySnapshot(
+        repository_id="subactor/core",
+        default_branch="main",
+        branches=[audit_pb2.BranchSnapshot(name="main", head_sha="a" * 40)],
+        open_pull_requests=[
+            audit_pb2.PullRequestSnapshot(
+                number=1,
+                head_branch="fix/test",
+                head_sha="b" * 40,
+                mergeable=mergeable,
+                merge_state_status=merge_state,
+                check_state=check_state,
+                draft=draft,
+            )
+        ],
+    )
+    findings = remote_findings(snapshot, now=datetime(2026, 8, 8, tzinfo=UTC))
+    item = next(item for item in findings if item.code == expected)
+    assert item.diagnostic_id.startswith("DIAGIT-PR-")
+
+
+def test_stale_draft_uses_bounded_age_rule() -> None:
+    snapshot = audit_pb2.RemoteRepositorySnapshot(
+        repository_id="subactor/core",
+        default_branch="main",
+        branches=[audit_pb2.BranchSnapshot(name="main", head_sha="a" * 40)],
+        open_pull_requests=[
+            audit_pb2.PullRequestSnapshot(
+                number=1,
+                head_branch="fix/test",
+                head_sha="b" * 40,
+                draft=True,
+                updated_at="2026-06-01T00:00:00Z",
+            )
+        ],
+    )
+    codes = {
+        item.code
+        for item in remote_findings(snapshot, now=datetime(2026, 8, 8, tzinfo=UTC))
+    }
+    assert "PR_DRAFT_STALE" in codes
+
+
+def test_pull_check_details_are_fetched_in_bounded_pages() -> None:
+    class PullDetailsGitHub(GitHubCliProvider):
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def _run(self, args: tuple[str, ...], *, allow_failure: bool = False) -> str:
+            self.calls += 1
+            second = any(item == "after=cursor-1" for item in args)
+            number = 2 if second else 1
+            state = "FAILURE" if second else "SUCCESS"
+            return json.dumps(
+                {
+                    "data": {
+                        "repository": {
+                            "pullRequests": {
+                                "pageInfo": {
+                                    "hasNextPage": not second,
+                                    "endCursor": None if second else "cursor-1",
+                                },
+                                "nodes": [
+                                    {
+                                        "number": number,
+                                        "commits": {
+                                            "nodes": [
+                                                {
+                                                    "commit": {
+                                                        "statusCheckRollup": {"state": state}
+                                                    }
+                                                }
+                                            ]
+                                        },
+                                    }
+                                ],
+                            }
+                        }
+                    }
+                }
+            )
+
+    github = PullDetailsGitHub()
+    assert github._pull_check_states(owner="subactor", repository="core") == {
+        1: "SUCCESS",
+        2: "FAILURE",
+    }
+    assert github.calls == 2

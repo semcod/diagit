@@ -108,6 +108,18 @@ def test_governance_can_rename_only_default_branch_to_main() -> None:
     assert plan.actions[0].parameters["expected_head"] == "c" * 40
 
 
+def test_green_unmerged_pull_request_is_never_archived() -> None:
+    snapshot = remote_snapshot()
+    snapshot.branches[1].merged_into_main = False
+    pull = snapshot.open_pull_requests[0]
+    pull.mergeable = "MERGEABLE"
+    pull.merge_state_status = "CLEAN"
+    pull.check_state = "SUCCESS"
+    plan = governance_plan("subactor", "run-1", [snapshot], archive_unmerged=True)
+    assert not plan.actions
+    assert [item.code for item in plan.blockers] == ["PR_GREEN_REQUIRES_MERGE"]
+
+
 def test_plan_digest_detects_tampering(tmp_path: Path) -> None:
     path = tmp_path / "plan.json"
     write_plan(repair_plan(repository_id="subactor/core", task_id="repair-code", instruction="Fix it"), path)
