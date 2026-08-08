@@ -19,15 +19,19 @@ class GitProbeError(RuntimeError):
     """A repository could not be observed safely."""
 
 
-def discover_repositories(root: Path) -> list[Path]:
+def discover_repositories(root: Path, organizations: tuple[str, ...] = ()) -> list[Path]:
     """Discover exactly ROOT/owner/repository Git worktrees."""
     root = root.expanduser().resolve()
     if not root.is_dir():
         raise ValueError(f"audit root is not a directory: {root}")
+    allowed = set(organizations)
     return sorted(
         candidate
         for owner in root.iterdir()
-        if owner.is_dir() and not owner.is_symlink() and not owner.name.startswith(".")
+        if owner.is_dir()
+        and not owner.is_symlink()
+        and not owner.name.startswith(".")
+        and (not allowed or owner.name in allowed)
         for candidate in owner.iterdir()
         if candidate.is_dir() and not candidate.is_symlink() and (candidate / ".git").exists()
     )

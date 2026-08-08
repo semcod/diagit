@@ -5,7 +5,8 @@ from __future__ import annotations
 import subprocess
 import time
 import uuid
-from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
 
@@ -46,7 +47,11 @@ class AuditService:
     def close(self) -> None:
         self.projection.close()
 
-    def execute(self, command: AuditFleet | RebuildProjection) -> dict[str, Any]:
+    def execute(
+        self,
+        command: AuditFleet | RebuildProjection,
+        progress: Callable[[int, int, str], None] | None = None,
+    ) -> dict[str, Any]:
         if isinstance(command, RebuildProjection):
             count = self.projection.rebuild(self.store.events())
             return {"status": "rebuilt", "event_count": count}
@@ -58,9 +63,18 @@ class AuditService:
             run_started=audit_pb2.AuditRunStarted(run_id=run_id, root=str(root)),
         )
         self.projection.apply(self.store.append([start_event]))
-        repositories = discover_repositories(root)
+        repositories = discover_repositories(root, command.organizations)
+        snapshots: list[audit_pb2.RepositorySnapshot] = []
         with ThreadPoolExecutor(max_workers=max(1, command.workers)) as pool:
-            snapshots = list(pool.map(lambda path: _inspect_or_failure(path, root), repositories))
+            futures = {
+                pool.submit(_inspect_or_failure, path, root): path for path in repositories
+            }
+            for completed, future in enumerate(as_completed(futures), start=1):
+                snapshot = future.result()
+                snapshots.append(snapshot)
+                if progress is not None:
+                    progress(completed, len(repositories), snapshot.repository_id)
+        snapshots.sort(key=lambda item: item.repository_id)
         events = [
             audit_pb2.AuditEvent(
                 stream_id=run_id,

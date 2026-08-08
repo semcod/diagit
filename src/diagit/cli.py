@@ -22,6 +22,7 @@ from diagit.messages import (
     RebuildProjection,
     RepositoryReport,
 )
+from diagit.operator import OperatorService, detect_scope
 from diagit.uri import parse_process_uri
 
 
@@ -33,7 +34,7 @@ def default_state_dir() -> Path:
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="diagit", description="Read-only audit of a local Git fleet")
     parser.add_argument("--state-dir", type=Path, default=default_state_dir())
-    subparsers = parser.add_subparsers(dest="command", required=True)
+    subparsers = parser.add_subparsers(dest="command")
     audit = subparsers.add_parser("audit")
     audit.add_argument("--root", type=Path, default=Path.home() / "github")
     audit.add_argument("--workers", type=int, default=min(32, (os.cpu_count() or 4) * 2))
@@ -166,6 +167,25 @@ def _control_dispatch(service: ControlService, args: argparse.Namespace) -> dict
 
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
+    if args.command is None:
+        audit = AuditService(args.state_dir)
+        operator_onedev = OneDevControlClient(
+            os.environ.get("ONEDEV_AGENT_URL", "http://127.0.0.1:6612"),
+            os.environ.get("ONEDEV_AGENT_USER", "onedev-admin"),
+            Path(os.environ.get("ONEDEV_AGENT_PASSWORD_FILE", "secrets/onedev-admin-password")),
+        )
+        control = ControlService(args.state_dir, GitHubCliProvider(), operator_onedev)
+        try:
+            return OperatorService(
+                detect_scope(Path.cwd()),
+                args.state_dir,
+                audit,
+                control,
+                workers=min(32, (os.cpu_count() or 4) * 2),
+            ).run()
+        finally:
+            control.close()
+            audit.close()
     result: dict[str, Any] | list[dict[str, Any]] | None
     if args.command == "diagnostics":
         result = (

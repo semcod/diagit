@@ -13,6 +13,13 @@ def test_discovers_only_owner_repository_depth(fleet: Path) -> None:
     assert discover_repositories(fleet) == [fleet / "example" / "demo"]
 
 
+def test_discovery_can_be_limited_to_organizations(fleet: Path) -> None:
+    second = fleet / "second" / "repo"
+    second.mkdir(parents=True)
+    (second / ".git").mkdir()
+    assert discover_repositories(fleet, ("second",)) == [second]
+
+
 def test_snapshot_is_read_only_and_sanitizes_remote(fleet: Path) -> None:
     repo = fleet / "example" / "demo"
     before = (repo / ".git" / "HEAD").read_bytes()

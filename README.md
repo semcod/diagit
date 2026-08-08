@@ -3,7 +3,7 @@
 
 ## AI Cost Tracking
 
-![PyPI](https://img.shields.io/badge/pypi-costs-blue) ![Version](https://img.shields.io/badge/version-0.6.0-blue) ![Python](https://img.shields.io/badge/python-3.11+-blue) ![License](https://img.shields.io/badge/license-Apache--2.0-green)
+![PyPI](https://img.shields.io/badge/pypi-costs-blue) ![Version](https://img.shields.io/badge/version-0.7.0-blue) ![Python](https://img.shields.io/badge/python-3.11+-blue) ![License](https://img.shields.io/badge/license-Apache--2.0-green)
 ![AI Cost](https://img.shields.io/badge/AI%20Cost-$0.45-orange) ![Human Time](https://img.shields.io/badge/Human%20Time-1.0h-blue) ![Model](https://img.shields.io/badge/Model-openrouter%2Fqwen%2Fqwen3--coder--next-lightgrey)
 
 - 🤖 **LLM usage:** $0.4500 (3 commits)
@@ -48,6 +48,31 @@ diagit onedev status \
 The default state directory is `$XDG_STATE_HOME/diagit`, or
 `~/.local/state/diagit`. Override it with `--state-dir` or
 `DIAGIT_STATE_DIR`.
+
+## Operator service
+
+Running `diagit` without a subcommand starts the operator service. From
+`~/github` it discovers every organization that contains Git worktrees. From
+`~/github/<organization>` or any repository below it, it limits the initial
+scope to that organization. The initial local audit starts immediately and
+reports progress for every completed repository.
+
+In a terminal, the service remains active and accepts single-key shortcuts
+without Enter:
+
+```text
+a  repeat the local audit
+r  audit selected GitHub organizations and compile repair planfiles
+d  explicitly approve and delegate the prepared plans to OneDev
+s  select one organization or the complete detected scope
+q  exit cleanly
+```
+
+Delegation requires an additional `y` confirmation. Diagit then creates a
+mode-0600, ten-minute authority grant for each exact plan digest and submits
+only `CONTROL_ACTION_SUBMIT_REPAIR`; Doctor/Repair/Validator evidence remains
+mandatory. When stdin is not a TTY, the same bare invocation performs one
+bounded local audit, prints progress, and exits instead of waiting for input.
 
 ## Diagnostic registry
 

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.0 - 2026-08-08
+
+- Added a cwd-aware operator service for bare `diagit` invocations from a
+  GitHub fleet root, organization, or repository directory.
+- Added repository-level progress and immediate audit, repair preparation,
+  delegation, scope-selection, and exit shortcuts.
+- Added explicitly confirmed, short-lived per-plan authority grants for OneDev
+  delegation without weakening digest or Validator gates.
+
 ## 0.6.0 - 2026-08-08
 
 - Added deterministic repair-plan sets compiled from registered findings in

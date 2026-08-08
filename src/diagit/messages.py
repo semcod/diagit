@@ -10,6 +10,7 @@ from pathlib import Path
 class AuditFleet:
     root: Path
     workers: int = 8
+    organizations: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
