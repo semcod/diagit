@@ -211,7 +211,12 @@ def _registry_version(candidate: PackageCandidate) -> tuple[str, str]:
         else f"https://pypi.org/pypi/{encoded}/json"
     )
     request = urllib.request.Request(
-        url, headers={"Accept": "application/json", "User-Agent": "diagit"}
+        url,
+        headers={
+            "Accept": "application/json",
+            "Cache-Control": "no-cache",
+            "User-Agent": "diagit",
+        },
     )
     try:
         with urllib.request.urlopen(request, timeout=_REQUEST_TIMEOUT_SECONDS) as response:

@@ -1,12 +1,14 @@
 from __future__ import annotations
 
+import io
 import json
 import subprocess
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from diagit.infrastructure.release_probe import (
     PackageCandidate,
+    _registry_version,
     derive_registry_findings,
     derive_release_findings,
     package_candidates,
@@ -132,3 +134,15 @@ def test_registry_findings_name_missing_and_version_drift(tmp_path: Path) -> Non
         "PACKAGE_NOT_PUBLISHED",
         "PACKAGE_LOCAL_VERSION_BEHIND_REGISTRY",
     ]
+
+
+def test_registry_probe_bypasses_stale_shared_cache() -> None:
+    response = MagicMock()
+    response.__enter__.return_value = io.BytesIO(b'{"info":{"version":"0.4.1"}}')
+    with patch("urllib.request.urlopen", return_value=response) as urlopen:
+        assert _registry_version(PackageCandidate("pypi", "ifuri-doctor", "0.4.1")) == (
+            "published",
+            "0.4.1",
+        )
+    request = urlopen.call_args.args[0]
+    assert request.get_header("Cache-control") == "no-cache"

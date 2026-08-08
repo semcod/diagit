@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.1 - 2026-08-08
+
+- Prevented stale shared-registry cache responses from producing false package-version drift.
+
 ## 0.9.0 - 2026-08-08
 
 - Added opt-in npm and PyPI publication-state auditing with standardized release diagnostics.
