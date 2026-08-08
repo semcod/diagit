@@ -4,6 +4,12 @@ set -eu
 project_dir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$project_dir"
 
+# Git exports repository-local environment variables to hooks. Tests create
+# disposable repositories with `git -C`; inherited GIT_DIR/GIT_WORK_TREE would
+# redirect those commands back into Diagit's own object database and index.
+unset GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR GIT_DIR GIT_INDEX_FILE
+unset GIT_OBJECT_DIRECTORY GIT_PREFIX GIT_WORK_TREE
+
 # A bare `python` resolves to whatever the shell exposes — on a developer machine
 # that is often a conda base or a monorepo virtualenv where diagit is absent, or
 # where protobuf is older than the checked-in gencode. The suite then fails to
