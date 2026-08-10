@@ -12,6 +12,8 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
+from packaging.version import InvalidVersion, Version
+
 from diagit.domain import finding
 from diagit.v1 import audit_pb2
 
@@ -240,6 +242,18 @@ def _version_key(value: str) -> tuple[tuple[int, object], ...]:
     return tuple((0, int(part)) if part.isdigit() else (1, part.lower()) for part in parts)
 
 
+def _compare_versions(left: str, right: str) -> int:
+    """Compare published versions with PEP 440 semantics and a stable fallback."""
+    try:
+        left_version = Version(left)
+        right_version = Version(right)
+    except InvalidVersion:
+        left_fallback = _version_key(left)
+        right_fallback = _version_key(right)
+        return (left_fallback > right_fallback) - (left_fallback < right_fallback)
+    return (left_version > right_version) - (left_version < right_version)
+
+
 def derive_registry_findings(repo: Path) -> list[audit_pb2.Finding]:
     """Compare public package manifests with npm and PyPI without mutating either side."""
     results: list[audit_pb2.Finding] = []
@@ -262,7 +276,7 @@ def derive_registry_findings(repo: Path) -> list[audit_pb2.Finding]:
         elif registry_version != candidate.version:
             code = (
                 "PACKAGE_REGISTRY_VERSION_BEHIND"
-                if _version_key(candidate.version) > _version_key(registry_version)
+                if _compare_versions(candidate.version, registry_version) > 0
                 else "PACKAGE_LOCAL_VERSION_BEHIND_REGISTRY"
             )
             results.append(

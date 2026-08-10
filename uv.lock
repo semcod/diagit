@@ -81,9 +81,10 @@ wheels = [
 
 [[package]]
 name = "diagit"
-version = "0.10.0"
+version = "0.10.1"
 source = { editable = "." }
 dependencies = [
+    { name = "packaging" },
     { name = "protobuf" },
     { name = "subactor-credential-vault" },
 ]
@@ -100,6 +101,7 @@ test = [
 requires-dist = [
     { name = "grpcio-tools", marker = "extra == 'test'", specifier = ">=1.66" },
     { name = "mypy", marker = "extra == 'test'", specifier = ">=1.11" },
+    { name = "packaging", specifier = ">=24,<27" },
     { name = "protobuf", specifier = ">=6.33.5,<7" },
     { name = "pytest", marker = "extra == 'test'", specifier = ">=8" },
     { name = "ruff", marker = "extra == 'test'", specifier = ">=0.12" },

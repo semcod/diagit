@@ -86,6 +86,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-08-10
+
+### Test
+- Update tests/test_release_probe.py
+
+### Other
+- Update project/governance-check.sh
+- Update uv.lock
+
 ## [0.10.0] - 2026-08-10
 
 ### Docs

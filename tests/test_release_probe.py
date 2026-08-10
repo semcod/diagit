@@ -6,6 +6,8 @@ import subprocess
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from diagit.infrastructure.release_probe import (
     PackageCandidate,
     _registry_version,
@@ -134,6 +136,32 @@ def test_registry_findings_name_missing_and_version_drift(tmp_path: Path) -> Non
         "PACKAGE_NOT_PUBLISHED",
         "PACKAGE_LOCAL_VERSION_BEHIND_REGISTRY",
     ]
+
+
+@pytest.mark.parametrize(
+    ("local_version", "registry_version", "expected_code"),
+    [
+        ("0.2.0rc4", "0.2.1", "PACKAGE_LOCAL_VERSION_BEHIND_REGISTRY"),
+        ("1.0.0-beta.1", "1.0.0", "PACKAGE_LOCAL_VERSION_BEHIND_REGISTRY"),
+        ("2.0.0", "1.9.9", "PACKAGE_REGISTRY_VERSION_BEHIND"),
+    ],
+)
+def test_registry_version_drift_respects_prerelease_ordering(
+    tmp_path: Path,
+    local_version: str,
+    registry_version: str,
+    expected_code: str,
+) -> None:
+    (tmp_path / "pyproject.toml").write_text(
+        f'[project]\nname="public-python"\nversion="{local_version}"\n',
+        encoding="utf-8",
+    )
+    with patch(
+        "diagit.infrastructure.release_probe._registry_version",
+        return_value=("published", registry_version),
+    ):
+        findings = derive_registry_findings(tmp_path)
+    assert [item.code for item in findings] == [expected_code]
 
 
 def test_registry_probe_bypasses_stale_shared_cache() -> None:
