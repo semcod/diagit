@@ -36,6 +36,7 @@ class Findings:
     code: str | None = None
     severity: str | None = None
     limit: int = 100
+    offset: int = 0
 
 
 @dataclass(frozen=True)

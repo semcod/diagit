@@ -501,12 +501,14 @@ class ForgeAccountTwinObserved(_message.Message):
     def __init__(self, snapshot: _Optional[_Union[ForgeAccountTwin, _Mapping]] = ...) -> None: ...
 
 class AuditEvent(_message.Message):
-    __slots__ = ("event_id", "stream_id", "sequence", "occurred_at", "schema_version", "run_started", "repository_audited", "run_completed", "organization_run_started", "remote_repository_audited", "organization_run_completed", "control_plan_generated", "control_plan_applied", "onedev_control_audited", "forge_account_twin_observed")
+    __slots__ = ("event_id", "stream_id", "sequence", "occurred_at", "schema_version", "previous_hash", "event_hash", "run_started", "repository_audited", "run_completed", "organization_run_started", "remote_repository_audited", "organization_run_completed", "control_plan_generated", "control_plan_applied", "onedev_control_audited", "forge_account_twin_observed")
     EVENT_ID_FIELD_NUMBER: _ClassVar[int]
     STREAM_ID_FIELD_NUMBER: _ClassVar[int]
     SEQUENCE_FIELD_NUMBER: _ClassVar[int]
     OCCURRED_AT_FIELD_NUMBER: _ClassVar[int]
     SCHEMA_VERSION_FIELD_NUMBER: _ClassVar[int]
+    PREVIOUS_HASH_FIELD_NUMBER: _ClassVar[int]
+    EVENT_HASH_FIELD_NUMBER: _ClassVar[int]
     RUN_STARTED_FIELD_NUMBER: _ClassVar[int]
     REPOSITORY_AUDITED_FIELD_NUMBER: _ClassVar[int]
     RUN_COMPLETED_FIELD_NUMBER: _ClassVar[int]
@@ -522,6 +524,8 @@ class AuditEvent(_message.Message):
     sequence: int
     occurred_at: _timestamp_pb2.Timestamp
     schema_version: int
+    previous_hash: str
+    event_hash: str
     run_started: AuditRunStarted
     repository_audited: RepositoryAudited
     run_completed: AuditRunCompleted
@@ -532,4 +536,4 @@ class AuditEvent(_message.Message):
     control_plan_applied: ControlPlanApplied
     onedev_control_audited: OneDevControlAudited
     forge_account_twin_observed: ForgeAccountTwinObserved
-    def __init__(self, event_id: _Optional[str] = ..., stream_id: _Optional[str] = ..., sequence: _Optional[int] = ..., occurred_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., schema_version: _Optional[int] = ..., run_started: _Optional[_Union[AuditRunStarted, _Mapping]] = ..., repository_audited: _Optional[_Union[RepositoryAudited, _Mapping]] = ..., run_completed: _Optional[_Union[AuditRunCompleted, _Mapping]] = ..., organization_run_started: _Optional[_Union[OrganizationAuditStarted, _Mapping]] = ..., remote_repository_audited: _Optional[_Union[RemoteRepositoryAudited, _Mapping]] = ..., organization_run_completed: _Optional[_Union[OrganizationAuditCompleted, _Mapping]] = ..., control_plan_generated: _Optional[_Union[ControlPlanGenerated, _Mapping]] = ..., control_plan_applied: _Optional[_Union[ControlPlanApplied, _Mapping]] = ..., onedev_control_audited: _Optional[_Union[OneDevControlAudited, _Mapping]] = ..., forge_account_twin_observed: _Optional[_Union[ForgeAccountTwinObserved, _Mapping]] = ...) -> None: ...
+    def __init__(self, event_id: _Optional[str] = ..., stream_id: _Optional[str] = ..., sequence: _Optional[int] = ..., occurred_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., schema_version: _Optional[int] = ..., previous_hash: _Optional[str] = ..., event_hash: _Optional[str] = ..., run_started: _Optional[_Union[AuditRunStarted, _Mapping]] = ..., repository_audited: _Optional[_Union[RepositoryAudited, _Mapping]] = ..., run_completed: _Optional[_Union[AuditRunCompleted, _Mapping]] = ..., organization_run_started: _Optional[_Union[OrganizationAuditStarted, _Mapping]] = ..., remote_repository_audited: _Optional[_Union[RemoteRepositoryAudited, _Mapping]] = ..., organization_run_completed: _Optional[_Union[OrganizationAuditCompleted, _Mapping]] = ..., control_plan_generated: _Optional[_Union[ControlPlanGenerated, _Mapping]] = ..., control_plan_applied: _Optional[_Union[ControlPlanApplied, _Mapping]] = ..., onedev_control_audited: _Optional[_Union[OneDevControlAudited, _Mapping]] = ..., forge_account_twin_observed: _Optional[_Union[ForgeAccountTwinObserved, _Mapping]] = ...) -> None: ...

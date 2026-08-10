@@ -1,0 +1,19 @@
+# GGML GBNF for constrained Diagit command/query generation.
+# The deterministic parser and CQRS dispatcher remain authoritative; grammar
+# acceptance never grants control authority or GitHub publication rights.
+
+root ::= "```diagitdsl" nl request "```"
+request ::= audit | rebuild | summary | findings | repository
+
+audit ::= "COMMAND AUDIT ROOT " string " WORKERS " positive-integer " REGISTRIES " boolean nl
+rebuild ::= "COMMAND REBUILD" nl
+summary ::= "QUERY SUMMARY" nl
+findings ::= "QUERY FINDINGS CODE " string " SEVERITY " string " LIMIT " positive-integer " OFFSET " integer nl
+repository ::= "QUERY REPOSITORY ID " string nl
+
+string ::= "\"" string-char* "\""
+string-char ::= [^"\\\n] | "\\" ["\\nrt]
+positive-integer ::= [1-9] [0-9]*
+integer ::= "0" | [1-9] [0-9]*
+boolean ::= "true" | "false"
+nl ::= "\n"

@@ -8,10 +8,13 @@ import os
 from pathlib import Path
 from typing import Any
 
+from diagit import __version__
+from diagit.api import serve_api
 from diagit.application.control_service import ControlService
 from diagit.application.forge_service import ForgeTwinService
 from diagit.application.service import AuditService
 from diagit.diagnostics import diagnostic, diagnostics_catalog
+from diagit.dsl import dispatch_dsl, grammar_text, parse_dsl
 from diagit.infrastructure.github import GitHubCliProvider
 from diagit.infrastructure.onedev_control import OneDevControlClient
 from diagit.messages import (
@@ -26,6 +29,7 @@ from diagit.messages import (
     RepositoryReport,
 )
 from diagit.operator import OperatorService, detect_scope
+from diagit.shell import run_shell
 from diagit.uri import parse_process_uri
 
 
@@ -65,6 +69,7 @@ def _github_provider() -> GitHubCliProvider:
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="diagit", description="Read-only audit of a local Git fleet")
     parser.add_argument("--state-dir", type=Path, default=default_state_dir())
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     subparsers = parser.add_subparsers(dest="command")
     audit = subparsers.add_parser("audit")
     audit.add_argument("--root", type=Path, default=Path.home() / "github")
@@ -86,6 +91,7 @@ def _parser() -> argparse.ArgumentParser:
     findings.add_argument("--code")
     findings.add_argument("--severity")
     findings.add_argument("--limit", type=int, default=100)
+    findings.add_argument("--offset", type=int, default=0)
     uri = subparsers.add_parser("uri")
     uri.add_argument("process_uri")
     subparsers.add_parser("rebuild")
@@ -159,6 +165,16 @@ def _parser() -> argparse.ArgumentParser:
     forge_recommend.add_argument("--require", action="append", dest="required_features")
     forge_recommend.add_argument("--visibility", choices=["public", "private", "internal"], default="")
     forge_recommend.add_argument("--prefer-self-managed", action="store_true")
+    dsl = subparsers.add_parser("dsl", help="execute one fenced GBNF-constrained request")
+    dsl_source = dsl.add_mutually_exclusive_group(required=True)
+    dsl_source.add_argument("--file", type=Path)
+    dsl_source.add_argument("--expression")
+    subparsers.add_parser("grammar", help="print the canonical request grammar")
+    serve = subparsers.add_parser("serve", help="serve the loopback-only CQRS REST API")
+    serve.add_argument("--root", type=Path, default=Path.home() / "github")
+    serve.add_argument("--bind", default="127.0.0.1")
+    serve.add_argument("--port", type=int, default=8765)
+    subparsers.add_parser("shell", help="open an interactive Diagit DSL shell")
     return parser
 
 
@@ -185,7 +201,7 @@ def _dispatch(
         elif args.query == "repo":
             query = RepositoryReport(args.repository_id)
         else:
-            query = Findings(args.code, args.severity, args.limit)
+            query = Findings(args.code, args.severity, args.limit, args.offset)
         return service.query(query)
     process = parse_process_uri(args.process_uri)
     if isinstance(process, (AuditFleet, RebuildProjection)):
@@ -259,7 +275,31 @@ def main(argv: list[str] | None = None) -> int:
         finally:
             control.close()
             audit.close()
+    if args.command == "grammar":
+        print(grammar_text(), end="")
+        return 0
+    if args.command == "serve":
+        serve_api(args.state_dir, args.root, args.bind, args.port)
+        return 0
+    if args.command == "shell":
+        return run_shell(args.state_dir)
     result: dict[str, Any] | list[dict[str, Any]] | None
+    if args.command == "dsl":
+        source = (
+            args.file.read_text(encoding="utf-8")
+            if args.file is not None
+            else str(args.expression)
+        )
+        audit_service = AuditService(args.state_dir)
+        try:
+            result = dispatch_dsl(audit_service, parse_dsl(source))
+        finally:
+            audit_service.close()
+        if result is None:
+            print(json.dumps({"status": "not_found"}, sort_keys=True))
+            return 4
+        print(json.dumps(result, indent=2, sort_keys=True))
+        return 1 if isinstance(result, dict) and result.get("status") == "failed" else 0
     if args.command == "diagnostics":
         result = (
             diagnostics_catalog()

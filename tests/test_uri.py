@@ -23,8 +23,10 @@ def test_uri_catalog_maps_to_messages() -> None:
     assert parse_process_uri("diagit://projection/rebuild") == RebuildProjection()
     assert parse_process_uri("diagit://github/subactor/audit") == AuditOrganization("subactor")
     assert parse_process_uri("diagit://github/subactor/query/summary") == OrganizationSummary("subactor")
-    assert parse_process_uri("diagit://fleet/query/findings?code=NO_LICENSE&limit=5") == Findings(
-        code="NO_LICENSE", limit=5
+    assert parse_process_uri(
+        "diagit://fleet/query/findings?code=NO_LICENSE&limit=5&offset=10"
+    ) == Findings(
+        code="NO_LICENSE", limit=5, offset=10
     )
     assert parse_process_uri("diagit://repository/subactor/core/query/report") == RepositoryReport(
         "subactor/core"

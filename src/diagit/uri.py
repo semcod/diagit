@@ -50,12 +50,13 @@ def parse_process_uri(uri: str) -> Process:
     if parsed.netloc == "fleet" and parts == ("query", "summary") and not query:
         return FleetSummary()
     if parsed.netloc == "fleet" and parts == ("query", "findings"):
-        if set(query) - {"code", "severity", "limit"}:
+        if set(query) - {"code", "severity", "limit", "offset"}:
             raise InvalidProcessUri("unsupported findings query parameter")
         return Findings(
             code=query.get("code", [None])[0],
             severity=query.get("severity", [None])[0],
             limit=int(query.get("limit", ["100"])[0]),
+            offset=int(query.get("offset", ["0"])[0]),
         )
     if parsed.netloc == "repository" and len(parts) == 4 and parts[2:] == ("query", "report") and not query:
         return RepositoryReport(repository_id=f"{parts[0]}/{parts[1]}")

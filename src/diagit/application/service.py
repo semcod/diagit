@@ -119,5 +119,5 @@ class AuditService:
         if isinstance(query, FleetSummary):
             return self.projection.summary()
         if isinstance(query, Findings):
-            return self.projection.findings(query.code, query.severity, query.limit)
+            return self.projection.findings(query.code, query.severity, query.limit, query.offset)
         return self.projection.repository(query.repository_id)

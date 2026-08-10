@@ -1,0 +1,27 @@
+#!/bin/sh
+set -eu
+
+project_dir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+validator_root=${WELLMANIFEST_DSL_ROOT:-}
+if [ -z "$validator_root" ]; then
+  for candidate in "$project_dir/.wellmanifest-dsl" "$project_dir/../../wellmanifest/dsl"; do
+    if [ -f "$candidate/src/dsl_check.py" ]; then
+      validator_root=$candidate
+      break
+    fi
+  done
+fi
+if [ -z "$validator_root" ] || [ ! -f "$validator_root/src/dsl_check.py" ]; then
+  echo "verify-dsl: wellmanifest/dsl validator is unavailable." >&2
+  echo "Set WELLMANIFEST_DSL_ROOT or clone it at ../../wellmanifest/dsl." >&2
+  exit 1
+fi
+
+evidence_dir=${DIAGIT_DSL_EVIDENCE_DIR:-"$project_dir/build/dsl-evidence"}
+mkdir -p "$evidence_dir"
+report="$evidence_dir/diagit-security-findings.json"
+
+python "$validator_root/src/dsl_check.py" validate --root "$project_dir" "$project_dir/dsl-manifest.json"
+python "$validator_root/src/dsl_check.py" changes --root "$project_dir" --base HEAD --head HEAD --include-worktree
+python "$project_dir/scripts/dsl_findings.py" --root "$project_dir" --output "$report"
+python "$validator_root/src/dsl_check.py" gate --root "$project_dir" --findings "$report" "$project_dir/dsl-manifest.json"

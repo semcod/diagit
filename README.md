@@ -3,17 +3,15 @@
 
 ## AI Cost Tracking
 
-![PyPI](https://img.shields.io/badge/pypi-costs-blue) ![Version](https://img.shields.io/badge/version-0.8.1-blue) ![Python](https://img.shields.io/badge/python-3.11+-blue) ![License](https://img.shields.io/badge/license-Apache--2.0-green)
-![AI Cost](https://img.shields.io/badge/AI%20Cost-$0.45-orange) ![Human Time](https://img.shields.io/badge/Human%20Time-1.0h-blue) ![Model](https://img.shields.io/badge/Model-openrouter%2Fqwen%2Fqwen3--coder--next-lightgrey)
+![PyPI](https://img.shields.io/badge/pypi-costs-blue) ![Version](https://img.shields.io/badge/version-0.10.0-blue) ![Python](https://img.shields.io/badge/python-3.9+-blue) ![License](https://img.shields.io/badge/license-Apache--2.0-green)
+![AI Cost](https://img.shields.io/badge/AI%20Cost-$0.43-orange) ![Human Time](https://img.shields.io/badge/Human%20Time-7.3h-blue) ![Model](https://img.shields.io/badge/Model-openrouter%2Fqwen%2Fqwen3--coder--next-lightgrey)
 
-- 🤖 **LLM usage:** $0.4500 (3 commits)
-- 👤 **Human dev:** ~$100 (1.0h @ $100/h, 30min dedup)
+- 🤖 **LLM usage:** $0.4305 (15 commits)
+- 👤 **Human dev:** ~$727 (7.3h @ $100/h, 30min dedup)
 
-Generated on 2026-08-08 using [openrouter/qwen/qwen3-coder-next](https://openrouter.ai/qwen/qwen3-coder-next)
+Generated on 2026-08-10 using [openrouter/qwen/qwen3-coder-next](https://openrouter.ai/qwen/qwen3-coder-next)
 
 ---
-
-
 
 `diagit` is a read-only-by-default auditor for a fleet of Git repositories laid out as
 `ROOT/owner/repository`, for example `/home/tom/github/*/*`.
@@ -52,6 +50,12 @@ diagit onedev status \
 diagit forge audit --max-items 1000
 diagit forge recommend --require actions --require projects \
   --visibility private --prefer-self-managed
+diagit grammar
+diagit dsl --expression '```diagitdsl
+QUERY SUMMARY
+```'
+diagit shell
+diagit serve --root ~/github --bind 127.0.0.1 --port 8765
 ```
 
 The default state directory is `$XDG_STATE_HOME/diagit`, or
@@ -109,7 +113,9 @@ policy.
 - Commands change only the auditor's own state. `AuditFleet` observes Git
   repositories and appends `AuditRunStarted`, `RepositoryAudited`, and
   `AuditRunCompleted` protobuf events.
-- The length-delimited `events.pb` file is the canonical event store.
+- The length-delimited `events.pb` file is the canonical event store. New
+  Protobuf events form a deterministic SHA-256 chain and retain read
+  compatibility with legacy version 1 history.
 - Queries read a rebuildable SQLite projection (`projection.sqlite3`).
 - Forge account observations from GitHub, GitLab, Gitea/Forgejo, and Bitbucket
   are stored as `ForgeAccountTwinObserved` protobuf events. Their read model
@@ -121,6 +127,42 @@ policy.
 - `diagit rebuild` recreates the projection solely from stored events.
 - URI processes are explicit adapters to the same command/query handlers; an
   arbitrary URI can never become a shell command.
+
+The canonical GBNF request language maps to the same CQRS messages as CLI,
+shell, process URI, and loopback REST. Its Wellmanifest contract binds the
+grammar, parser, storage schema, examples, command documentation, errors, and
+critical security pages by SHA-256. See
+[`docs/DSL_ARCHITECTURE.md`](docs/DSL_ARCHITECTURE.md) and
+[`dsl-manifest.json`](dsl-manifest.json).
+
+## DSL and API
+
+Every DSL request is exactly one fenced statement:
+
+````text
+```diagitdsl
+QUERY FINDINGS CODE "*" SEVERITY "SEVERITY_ERROR" LIMIT 1000 OFFSET 0
+```
+````
+
+`LIMIT` is deliberately bounded to 1000. Fleet controllers must increment
+`OFFSET` until the returned page is shorter than the requested limit; values
+are never silently truncated.
+
+The REST adapter binds only to loopback and exposes `GET /health`,
+`GET /v1/grammar`, CQRS query routes, bounded command routes, and `POST
+/v1/dsl`. It does not expose GitHub control-plan application. The interactive
+shell accepts the inner statement without Markdown fencing but sends it through
+the same GBNF parser.
+
+Command help: [`AUDIT`](docs/AUDIT.md), [`REBUILD`](docs/REBUILD.md),
+[`SUMMARY`](docs/SUMMARY.md), [`FINDINGS`](docs/FINDINGS.md), and
+[`REPOSITORY`](docs/REPOSITORY.md).
+
+Error help: [`DIAGIT-REQUEST-INVALID`](docs/ERROR/DIAGIT-REQUEST-INVALID.md),
+[`DIAGIT-NOT-FOUND`](docs/ERROR/DIAGIT-NOT-FOUND.md),
+[`DIAGIT-ROOT-ESCAPE`](docs/CRITICAL/DIAGIT-ROOT-ESCAPE.md), and
+[`DIAGIT-EVENT-INTEGRITY`](docs/CRITICAL/DIAGIT-EVENT-INTEGRITY.md).
 
 Supported URI processes:
 
@@ -235,6 +277,7 @@ publishes, tags, or pushes. Registry access is opt-in because it requires networ
 ```sh
 python -m grpc_tools.protoc -Iproto --python_out=src --pyi_out=src proto/diagit/v1/audit.proto
 scripts/verify
+scripts/verify-dsl
 ```
 
 The package distribution name is `diagit`, its Python import is

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from diagit.application.service import AuditService
 from diagit.messages import AuditFleet, Findings, FleetSummary, RebuildProjection, RepositoryReport
 
@@ -21,6 +23,9 @@ def test_audit_projects_and_rebuilds(fleet: Path, tmp_path: Path) -> None:
     assert findings[0]["repository_id"] == "example/demo"
     assert findings[0]["diagnostic_id"] == "DIAGIT-GIT-005"
     assert findings[0]["error_class"] == "configuration"
+    assert service.query(Findings(limit=1, offset=1)) == []
+    with pytest.raises(ValueError, match="between 1 and 1000"):
+        service.query(Findings(limit=1001))
     report = service.query(RepositoryReport("example/demo"))
     assert report is not None
     assert report["repository_id"] == "example/demo"

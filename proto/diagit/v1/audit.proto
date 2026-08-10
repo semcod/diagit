@@ -272,6 +272,8 @@ message AuditEvent {
   uint64 sequence = 3;
   google.protobuf.Timestamp occurred_at = 4;
   uint32 schema_version = 5;
+  string previous_hash = 6;
+  string event_hash = 7;
 
   oneof payload {
     AuditRunStarted run_started = 10;

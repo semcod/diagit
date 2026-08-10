@@ -304,8 +304,16 @@ class Projection:
         return json.loads(row[0]) if row else None
 
     def findings(
-        self, code: str | None = None, severity: str | None = None, limit: int = 100
+        self,
+        code: str | None = None,
+        severity: str | None = None,
+        limit: int = 100,
+        offset: int = 0,
     ) -> list[dict[str, Any]]:
+        if not 1 <= limit <= 1000:
+            raise ValueError("findings limit must be between 1 and 1000")
+        if offset < 0:
+            raise ValueError("findings offset must not be negative")
         run = self.connection.execute(
             "SELECT run_id FROM runs WHERE completed_at IS NOT NULL ORDER BY completed_at DESC LIMIT 1"
         ).fetchone()
@@ -323,12 +331,12 @@ class Projection:
                 raise ValueError(f"unknown severity: {severity}") from exc
             clauses.append("severity=?")
             values.append(severity_value)
-        values.append(max(1, min(limit, 1000)))
+        values.extend((limit, offset))
         rows = self.connection.execute(
             f"""SELECT repository_id, code, severity, message, fingerprint, evidence_json,
             diagnostic_id, category, error_class, retryable
             FROM findings WHERE {" AND ".join(clauses)}
-            ORDER BY severity DESC, repository_id, code LIMIT ?""",
+            ORDER BY severity DESC, repository_id, code, fingerprint LIMIT ? OFFSET ?""",
             values,
         )
         return [

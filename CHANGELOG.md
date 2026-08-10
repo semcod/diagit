@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.10.0 - 2026-08-10
+
+- Added a Wellmanifest-governed GBNF request DSL shared by CLI, shell, process
+  URI, and loopback-only REST adapters.
+- Added uppercase command help, stable error and critical-security pages, a
+  digest-bound DSL manifest, and deterministic publication evidence.
+- Added SHA-256 chaining and strict sequence validation to version 2 Protobuf
+  audit events while retaining version 1 replay compatibility.
+- Added explicit findings pagination and removed silent result truncation.
+- Kept remote GitHub control and arbitrary shell execution outside the DSL
+  grammar and REST surface.
+
 ## 0.9.1 - 2026-08-08
 
 - Prevented stale shared-registry cache responses from producing false package-version drift.
@@ -73,6 +85,42 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [0.10.0] - 2026-08-10
+
+### Docs
+- Update CHANGELOG.md
+- Update README.md
+- Update docs/AUDIT.md
+- Update docs/CRITICAL/DIAGIT-EVENT-INTEGRITY.md
+- Update docs/CRITICAL/DIAGIT-ROOT-ESCAPE.md
+- Update docs/DSL_ARCHITECTURE.md
+- Update docs/ERROR/DIAGIT-NOT-FOUND.md
+- Update docs/ERROR/DIAGIT-REQUEST-INVALID.md
+- Update docs/FINDINGS.md
+- Update docs/REBUILD.md
+- ... and 2 more files
+
+### Test
+- Update tests/test_api.py
+- Update tests/test_dsl.py
+- Update tests/test_event_store.py
+- Update tests/test_service.py
+- Update tests/test_shell.py
+- Update tests/test_uri.py
+
+### Other
+- Update VERSION
+- Update dsl-manifest.json
+- Update examples/dsl/lowercase.invalid.dsl
+- Update examples/dsl/summary.valid.dsl
+- Update proto/diagit/v1/audit.proto
+- Update scripts/dsl_findings.py
+- Update scripts/verify
+- Update scripts/verify-dsl
+- Update src/diagit/grammars/diagit-request.v1.gbnf
+- Update src/diagit/v1/audit_pb2.pyi
+- ... and 1 more files
 
 ## [0.1.1] - 2026-08-08
 

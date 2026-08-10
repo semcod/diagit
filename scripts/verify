@@ -34,6 +34,7 @@ fi
 python -m ruff check src tests
 python -m mypy src
 python -m pytest -q
+scripts/verify-dsl
 
 # A wheel left behind by an earlier version fails the newest assertions below, so
 # the gate goes red for a reason unrelated to the change being verified. CI never
@@ -65,6 +66,10 @@ for wheel_path in dist/diagit-${package_version}-*.whl; do
   fi
   if ! unzip -Z1 "$wheel_path" | grep -q '^diagit/schemas/diagnostic-registry\.v2\.schema\.json$'; then
     echo "diagnostic registry schema is missing from $wheel_path" >&2
+    exit 1
+  fi
+  if ! unzip -Z1 "$wheel_path" | grep -q '^diagit/grammars/diagit-request\.v1\.gbnf$'; then
+    echo "GBNF request grammar is missing from $wheel_path" >&2
     exit 1
   fi
 done
