@@ -1,0 +1,2 @@
+{"base": "main", "branch": "main", "commit": "7f4ad33d1f4593879d7569c268d53765a7cc9516", "detail": "", "head": "", "mode": "pull-request", "remote": "origin", "result": "started", "timestamp": "2026-08-10T20:37:04.777398+00:00"}
+{"base": "main", "branch": "goal/42d229189581", "commit": "42d229189581d6bcd4dc414fd53cad0acc772c20", "detail": "https://github.com/subactor/diagit/pull/4", "head": "goal/42d229189581", "mode": "pull-request", "remote": "origin", "result": "pull-request", "timestamp": "2026-08-10T20:37:37.059954+00:00"}
