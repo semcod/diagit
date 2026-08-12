@@ -32,7 +32,7 @@ if ! python -c "import diagit, google.protobuf" >/dev/null 2>&1; then
 fi
 
 python -m ruff check src tests
-python -m mypy src
+python -m mypy src tests
 python -m pytest -q
 scripts/verify-dsl
 

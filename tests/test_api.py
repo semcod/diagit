@@ -19,8 +19,7 @@ def running_api(state_dir: Path, allowed_root: Path) -> Iterator[str]:
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        host, port = server.server_address
-        yield f"http://{host}:{port}"
+        yield f"http://{server.server_name}:{server.server_port}"
     finally:
         server.shutdown()
         server.server_close()
