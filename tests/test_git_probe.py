@@ -322,6 +322,34 @@ def test_openrouter_configured_base_url_fetch_is_a_direct_consumer(fleet: Path) 
     }
 
 
+def test_openrouter_key_management_call_is_not_an_inference_consumer(fleet: Path) -> None:
+    repo = fleet / "example" / "demo"
+    (repo / "provider.mjs").write_text(
+        'await fetchImpl("https://openrouter.ai/api/v1/keys", '
+        '{headers: {authorization: `Bearer ${managementKey}`}});\n',
+        encoding="utf-8",
+    )
+    subprocess.run(("git", "-C", str(repo), "add", "provider.mjs"), check=True)
+    subprocess.run(("git", "-C", str(repo), "commit", "-m", "key-management"), check=True)
+    assert "OPENROUTER_APP_IDENTITY_MISSING" not in {
+        item.code for item in inspect_repository(repo, fleet).findings
+    }
+
+
+def test_openrouter_vault_origin_does_not_bind_unrelated_fetch(fleet: Path) -> None:
+    repo = fleet / "example" / "demo"
+    (repo / "server.mjs").write_text(
+        'await vault.reveal(vaultId, "https://openrouter.ai");\n'
+        'await fetch(`${healthBase}/health`);\n',
+        encoding="utf-8",
+    )
+    subprocess.run(("git", "-C", str(repo), "add", "server.mjs"), check=True)
+    subprocess.run(("git", "-C", str(repo), "commit", "-m", "vault-origin"), check=True)
+    assert "OPENROUTER_APP_IDENTITY_MISSING" not in {
+        item.code for item in inspect_repository(repo, fleet).findings
+    }
+
+
 def test_subllm_provider_identity_is_centrally_compliant(fleet: Path) -> None:
     repo = fleet / "example" / "demo"
     (repo / "provider.py").write_text(

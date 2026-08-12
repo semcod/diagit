@@ -10,7 +10,8 @@ All notable changes to this project are documented here. The format follows
 
 - Stop classifying declarative deployment files and E2E health probes as direct
   OpenRouter transports merely because provider configuration appears elsewhere
-  in the same file.
+  in the same file, and distinguish inference calls from key-management or
+  credential-vault origins.
 - Accept the established `OPENROUTER_SITE_URL` compatibility alias when it is
   bound to `HTTP-Referer`, while retaining all application-name, header and
   repository-name fallback requirements.
