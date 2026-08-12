@@ -273,6 +273,55 @@ def test_openrouter_configuration_declaration_alone_is_not_a_consumer(fleet: Pat
     }
 
 
+def test_openrouter_compose_healthcheck_is_not_a_direct_consumer(fleet: Path) -> None:
+    repo = fleet / "example" / "demo"
+    (repo / "docker-compose.yml").write_text(
+        """services:
+  llm-gateway:
+    environment:
+      OPENROUTER_API_KEY: ""
+      OPENROUTER_BASE_URL: https://openrouter.ai/api/v1
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch(process.env.HEALTH_URL)"]
+""",
+        encoding="utf-8",
+    )
+    subprocess.run(("git", "-C", str(repo), "add", "docker-compose.yml"), check=True)
+    subprocess.run(("git", "-C", str(repo), "commit", "-m", "compose"), check=True)
+    assert "OPENROUTER_APP_IDENTITY_MISSING" not in {
+        item.code for item in inspect_repository(repo, fleet).findings
+    }
+
+
+def test_openrouter_e2e_health_probe_is_not_a_direct_consumer(fleet: Path) -> None:
+    repo = fleet / "example" / "demo"
+    (repo / "run-local-e2e.mjs").write_text(
+        'const childEnv = {OPENROUTER_API_KEY: ""};\n'
+        'await fetch(`${baseUrl}/health`);\n',
+        encoding="utf-8",
+    )
+    subprocess.run(("git", "-C", str(repo), "add", "run-local-e2e.mjs"), check=True)
+    subprocess.run(("git", "-C", str(repo), "commit", "-m", "e2e"), check=True)
+    assert "OPENROUTER_APP_IDENTITY_MISSING" not in {
+        item.code for item in inspect_repository(repo, fleet).findings
+    }
+
+
+def test_openrouter_configured_base_url_fetch_is_a_direct_consumer(fleet: Path) -> None:
+    repo = fleet / "example" / "demo"
+    (repo / "client.mjs").write_text(
+        'const key = process.env.OPENROUTER_API_KEY;\n'
+        'const baseUrl = process.env.OPENROUTER_BASE_URL;\n'
+        'await fetch(`${baseUrl}/chat/completions`, {headers: {Authorization: `Bearer ${key}`}});\n',
+        encoding="utf-8",
+    )
+    subprocess.run(("git", "-C", str(repo), "add", "client.mjs"), check=True)
+    subprocess.run(("git", "-C", str(repo), "commit", "-m", "client"), check=True)
+    assert "OPENROUTER_APP_IDENTITY_MISSING" in {
+        item.code for item in inspect_repository(repo, fleet).findings
+    }
+
+
 def test_subllm_provider_identity_is_centrally_compliant(fleet: Path) -> None:
     repo = fleet / "example" / "demo"
     (repo / "provider.py").write_text(

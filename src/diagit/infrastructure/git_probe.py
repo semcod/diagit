@@ -29,6 +29,11 @@ _OPENROUTER_TRANSPORT_MARKERS = (
     "requests.",
     "urlopen(",
 )
+_OPENROUTER_ROUTE_MARKERS = (
+    "OPENROUTER_BASE_URL",
+    "OPENROUTER_CHAT_PATH",
+    "VALLM_LLM_BASE_URL",
+)
 _DECLARATIVE_SUFFIXES = {".json", ".toml", ".yaml", ".yml"}
 _IGNORED_SCAN_PARTS = {
     ".git", ".intent", ".living-runtime", ".mypy_cache", ".pytest_cache", ".ruff_cache",
@@ -312,9 +317,12 @@ def _is_direct_openrouter_consumer(path: Path, text: str) -> bool:
     has_transport = any(
         marker in lowered for marker in _OPENROUTER_TRANSPORT_MARKERS
     )
+    if path.suffix.lower() in _DECLARATIVE_SUFFIXES:
+        return False
     if "openrouter.ai" in lowered:
-        return has_transport or path.suffix.lower() not in _DECLARATIVE_SUFFIXES
-    return "OPENROUTER_API_KEY" in text and has_transport
+        return has_transport
+    has_provider_route = any(marker in text for marker in _OPENROUTER_ROUTE_MARKERS)
+    return "OPENROUTER_API_KEY" in text and has_provider_route and has_transport
 
 
 def _is_subllm_provider_implementation(text: str) -> bool:
