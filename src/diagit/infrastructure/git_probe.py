@@ -18,6 +18,7 @@ _LICENSE_NAMES = ("LICENSE", "LICENSE.md", "LICENSE.txt", "COPYING", "COPYING.md
 _OPENROUTER_MARKERS = ("openrouter.ai", "OPENROUTER_API_KEY")
 _OPENROUTER_IDENTITY = "OPENROUTER_APP_NAME"
 _OPENROUTER_APP_URL = "OPENROUTER_APP_URL"
+_OPENROUTER_SITE_URL = "OPENROUTER_SITE_URL"
 _OPENROUTER_TRANSPORT_MARKERS = (
     "chat/completions",
     "curl ",
@@ -259,7 +260,10 @@ def _openrouter_findings(repo: Path) -> list[audit_pb2.Finding]:
         for path in env_candidates
     )
     url_declaration = any(
-        re.search(r"(?m)^\s*(?:export\s+)?OPENROUTER_APP_URL\s*=", _safe_text(path))
+        re.search(
+            r"(?m)^\s*(?:export\s+)?(?:OPENROUTER_APP_URL|OPENROUTER_SITE_URL)\s*=",
+            _safe_text(path),
+        )
         for path in env_candidates
     )
     runtime_text = "\n".join(text for _, text in runtime_texts)
@@ -275,7 +279,7 @@ def _openrouter_findings(repo: Path) -> list[audit_pb2.Finding]:
     )
     runtime_binding = (
         _OPENROUTER_IDENTITY in runtime_text
-        and _OPENROUTER_APP_URL in runtime_text
+        and (_OPENROUTER_APP_URL in runtime_text or _OPENROUTER_SITE_URL in runtime_text)
         and headers_bound
     )
     if name_declaration and url_declaration and runtime_binding:

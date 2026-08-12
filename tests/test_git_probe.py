@@ -210,6 +210,29 @@ def test_openrouter_consumer_requires_env_identity_and_runtime_fallback(fleet: P
     }
 
 
+def test_openrouter_site_url_alias_preserves_verifiable_attribution(fleet: Path) -> None:
+    repo = fleet / "example" / "demo"
+    (repo / ".env.example").write_text(
+        "OPENROUTER_APP_NAME=\nOPENROUTER_SITE_URL=https://example.invalid/demo\n",
+        encoding="utf-8",
+    )
+    (repo / "client.ts").write_text(
+        'const endpoint = "https://openrouter.ai/api/v1/chat/completions";\n'
+        'const appName = process.env.OPENROUTER_APP_NAME || "demo";\n'
+        'const headers = {"HTTP-Referer": process.env.OPENROUTER_SITE_URL, '
+        '"X-OpenRouter-Title": appName};\n'
+        'fetch(endpoint, {method: "POST", headers});\n',
+        encoding="utf-8",
+    )
+    subprocess.run(
+        ("git", "-C", str(repo), "add", ".env.example", "client.ts"), check=True
+    )
+    subprocess.run(("git", "-C", str(repo), "commit", "-m", "site-url"), check=True)
+    assert "OPENROUTER_APP_IDENTITY_MISSING" not in {
+        item.code for item in inspect_repository(repo, fleet).findings
+    }
+
+
 def test_openrouter_policy_implementation_is_not_a_consumer(fleet: Path) -> None:
     repo = fleet / "example" / "demo"
     source = repo / "policy.py"

@@ -264,8 +264,10 @@ selected repository rather than one unbounded fleet mutation.
 
 `DIAGIT-LLM-001 / OPENROUTER_APP_IDENTITY_MISSING` identifies tracked runtime
 consumers of OpenRouter that do not provide verifiable cost attribution. A
-compliant repair declares `OPENROUTER_APP_NAME` and `OPENROUTER_APP_URL` in the
+compliant repair declares `OPENROUTER_APP_NAME` and an application URL in the
 environment template and binds them to `X-OpenRouter-Title` and `HTTP-Referer`.
+The URL may use the canonical `OPENROUTER_APP_URL` name or the established
+`OPENROUTER_SITE_URL` compatibility alias.
 When the name is blank, runtime code must use the repository directory name.
 Environment templates and policy implementations are not consumers by
 themselves. Applications routed through `subllm` receive provider identity from
