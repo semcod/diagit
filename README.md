@@ -29,6 +29,7 @@ python -m pip install -e '.[test]'
 diagit audit --root ~/github
 diagit audit --root ~/github --organization subactor \
   --repository 'subactor/*-agent' --exclude-repository 'subactor/*-worktree'
+diagit audit --root ~/github/semcod --repository todo2code
 diagit query summary
 diagit query findings --severity SEVERITY_CRITICAL
 diagit query repo subactor/core
@@ -61,6 +62,11 @@ diagit serve --root ~/github --bind 127.0.0.1 --port 8765
 The default state directory is `$XDG_STATE_HOME/diagit`, or
 `~/.local/state/diagit`. Override it with `--state-dir` or
 `DIAGIT_STATE_DIR`.
+
+An audit root may be the fleet directory (`ROOT/owner/repository`) or one
+organization directory (`ROOT/repository`). Repository selectors containing `/`
+match the canonical `owner/repository` ID; selectors without `/` match the bare
+repository name. Both forms accept shell-style globs.
 
 ## Operator service
 

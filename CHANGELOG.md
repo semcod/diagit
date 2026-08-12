@@ -86,6 +86,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Accept organization directories as local audit roots while retaining canonical
+  `owner/repository` identifiers, support bare-name repository selectors, and
+  avoid probing inaccessible unselected repository markers.
+
 ## [0.10.1] - 2026-08-10
 
 ### Test

@@ -48,3 +48,17 @@ def test_audit_filters_repositories(fleet: Path, tmp_path: Path) -> None:
     )
     assert result["repository_count"] == 0
     service.close()
+
+
+def test_audit_accepts_organization_root_and_bare_repository_selector(
+    fleet: Path, tmp_path: Path
+) -> None:
+    service = AuditService(tmp_path / "state")
+    result = service.execute(
+        AuditFleet(fleet / "example", workers=1, repositories=("demo",))
+    )
+    assert result["repository_count"] == 1
+    report = service.query(RepositoryReport("example/demo"))
+    assert report is not None
+    assert report["path"] == str(fleet / "example" / "demo")
+    service.close()
