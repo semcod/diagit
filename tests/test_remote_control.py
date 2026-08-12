@@ -269,7 +269,9 @@ def test_local_repair_plan_set_filters_repository_and_diagnostic(
 ) -> None:
     repo = fleet / "example" / "demo"
     (repo / "client.py").write_text(
-        'endpoint = "https://openrouter.ai/api/v1"\n', encoding="utf-8"
+        'import requests\nendpoint = "https://openrouter.ai/api/v1"\n'
+        "requests.post(endpoint)\n",
+        encoding="utf-8",
     )
     subprocess.run(("git", "-C", str(repo), "add", "client.py"), check=True)
     subprocess.run(("git", "-C", str(repo), "commit", "-m", "openrouter"), check=True)

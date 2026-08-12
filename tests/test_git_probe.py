@@ -74,6 +74,16 @@ def test_bare_selector_disambiguates_mixed_fleet_root(fleet: Path) -> None:
     ]
 
 
+def test_explicit_layout_disambiguates_mixed_root(fleet: Path) -> None:
+    standalone = fleet / "standalone"
+    standalone.mkdir()
+    (standalone / ".git").mkdir()
+    assert discover_repositories(fleet, layout="fleet") == [fleet / "example" / "demo"]
+    assert discover_repositories(fleet, layout="organization") == [standalone]
+    with pytest.raises(ValueError, match="repository layout"):
+        discover_repositories(fleet, layout="unknown")
+
+
 def test_discovery_filters_before_probing_git_marker(
     fleet: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -90,6 +100,24 @@ def test_discovery_filters_before_probing_git_marker(
     assert discover_repositories(fleet, repositories=("demo",)) == [
         fleet / "example" / "demo"
     ]
+
+
+def test_selected_unreadable_git_marker_remains_visible(
+    fleet: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    selected = fleet / "example" / "locked"
+    selected.mkdir()
+    original_exists = Path.exists
+
+    def guarded_exists(path: Path) -> bool:
+        if path == selected / ".git":
+            raise PermissionError("marker is unreadable")
+        return original_exists(path)
+
+    monkeypatch.setattr(Path, "exists", guarded_exists)
+    assert discover_repositories(
+        fleet, repositories=("locked",), layout="fleet"
+    ) == [selected]
 
 
 def test_snapshot_is_read_only_and_sanitizes_remote(fleet: Path) -> None:
@@ -145,7 +173,8 @@ def test_openrouter_consumer_requires_env_identity_and_runtime_fallback(fleet: P
     source = repo / "client.ts"
     source.write_text(
         'const endpoint = "https://openrouter.ai/api/v1";\n'
-        'const token = process.env.OPENROUTER_API_KEY;\n',
+        'const token = process.env.OPENROUTER_API_KEY;\n'
+        'fetch(endpoint, {headers: {Authorization: `Bearer ${token}`}});\n',
         encoding="utf-8",
     )
     subprocess.run(("git", "-C", str(repo), "add", "client.ts"), check=True)
@@ -179,3 +208,107 @@ def test_openrouter_consumer_requires_env_identity_and_runtime_fallback(fleet: P
     assert "OPENROUTER_APP_IDENTITY_MISSING" not in {
         item.code for item in inspect_repository(repo, fleet).findings
     }
+
+
+def test_openrouter_policy_implementation_is_not_a_consumer(fleet: Path) -> None:
+    repo = fleet / "example" / "demo"
+    source = repo / "policy.py"
+    source.write_text(
+        '_OPENROUTER_MARKERS = ("openrouter.ai", "OPENROUTER_API_KEY")\n'
+        'DIAGNOSTIC = "OPENROUTER_APP_IDENTITY_MISSING"\n'
+        'HEADERS = ("HTTP-Referer", "X-OpenRouter-Title")\n',
+        encoding="utf-8",
+    )
+    subprocess.run(("git", "-C", str(repo), "add", "policy.py"), check=True)
+    subprocess.run(("git", "-C", str(repo), "commit", "-m", "policy"), check=True)
+    assert "OPENROUTER_APP_IDENTITY_MISSING" not in {
+        item.code for item in inspect_repository(repo, fleet).findings
+    }
+
+
+def test_openrouter_environment_template_alone_is_not_a_consumer(fleet: Path) -> None:
+    repo = fleet / "example" / "demo"
+    (repo / ".env.example").write_text("OPENROUTER_API_KEY=\n", encoding="utf-8")
+    subprocess.run(("git", "-C", str(repo), "add", ".env.example"), check=True)
+    subprocess.run(("git", "-C", str(repo), "commit", "-m", "env"), check=True)
+    assert "OPENROUTER_APP_IDENTITY_MISSING" not in {
+        item.code for item in inspect_repository(repo, fleet).findings
+    }
+
+
+def test_openrouter_configuration_declaration_alone_is_not_a_consumer(fleet: Path) -> None:
+    repo = fleet / "example" / "demo"
+    (repo / "workflow.yml").write_text(
+        "OPENROUTER_API_KEY: secret\n"
+        "VALLM_LLM_BASE_URL: https://openrouter.ai/api/v1\n",
+        encoding="utf-8",
+    )
+    subprocess.run(("git", "-C", str(repo), "add", "workflow.yml"), check=True)
+    subprocess.run(("git", "-C", str(repo), "commit", "-m", "configuration"), check=True)
+    assert "OPENROUTER_APP_IDENTITY_MISSING" not in {
+        item.code for item in inspect_repository(repo, fleet).findings
+    }
+
+
+def test_subllm_provider_identity_is_centrally_compliant(fleet: Path) -> None:
+    repo = fleet / "example" / "demo"
+    (repo / "provider.py").write_text(
+        'OPENROUTER = "https://openrouter.ai/api/v1"\n'
+        'def configured(app):\n'
+        '    return {"HTTP-Referer": app.application_url, '
+        '"X-OpenRouter-Title": app.name}\n',
+        encoding="utf-8",
+    )
+    (repo / "route.py").write_text(
+        'def provider_request_fields(application):\n'
+        '    return {"user": application}\n',
+        encoding="utf-8",
+    )
+    subprocess.run(("git", "-C", str(repo), "add", "provider.py", "route.py"), check=True)
+    subprocess.run(("git", "-C", str(repo), "commit", "-m", "subllm"), check=True)
+    assert "OPENROUTER_APP_IDENTITY_MISSING" not in {
+        item.code for item in inspect_repository(repo, fleet).findings
+    }
+
+
+def test_subllm_routed_consumer_is_centrally_compliant(fleet: Path) -> None:
+    repo = fleet / "example" / "demo"
+    (repo / "workflow.yml").write_text(
+        "OPENROUTER_API_KEY: secret\n"
+        "VALLM_LLM_BASE_URL: https://openrouter.ai/api/v1\n",
+        encoding="utf-8",
+    )
+    (repo / "review.py").write_text(
+        "from subllm import configured_route\n"
+        'route = configured_route("validator-agent", "direct-pr-review")\n'
+        "kwargs = route.litellm_attribution_kwargs()\n",
+        encoding="utf-8",
+    )
+    subprocess.run(("git", "-C", str(repo), "add", "workflow.yml", "review.py"), check=True)
+    subprocess.run(("git", "-C", str(repo), "commit", "-m", "subllm-client"), check=True)
+    assert "OPENROUTER_APP_IDENTITY_MISSING" not in {
+        item.code for item in inspect_repository(repo, fleet).findings
+    }
+
+
+def test_subllm_route_does_not_mask_unrelated_direct_consumer(fleet: Path) -> None:
+    repo = fleet / "example" / "demo"
+    (repo / "review.py").write_text(
+        "from subllm import configured_route\n"
+        'route = configured_route("validator-agent", "direct-pr-review")\n'
+        "kwargs = route.litellm_attribution_kwargs()\n",
+        encoding="utf-8",
+    )
+    (repo / "client.ts").write_text(
+        'const endpoint = "https://openrouter.ai/api/v1/chat/completions";\n'
+        "fetch(endpoint, {method: 'POST'});\n",
+        encoding="utf-8",
+    )
+    subprocess.run(("git", "-C", str(repo), "add", "review.py", "client.ts"), check=True)
+    subprocess.run(("git", "-C", str(repo), "commit", "-m", "mixed-clients"), check=True)
+    issue = next(
+        item
+        for item in inspect_repository(repo, fleet).findings
+        if item.code == "OPENROUTER_APP_IDENTITY_MISSING"
+    )
+    assert issue.evidence["usage_files"] == "client.ts"

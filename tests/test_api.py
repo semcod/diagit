@@ -68,6 +68,23 @@ def test_rest_rejects_filesystem_escape_and_non_loopback_bind(fleet: Path, tmp_p
         create_api_server(tmp_path / "state", fleet, "0.0.0.0", 8765)
 
 
+def test_rest_accepts_explicit_layout_and_rejects_unknown_layout(
+    fleet: Path, tmp_path: Path
+) -> None:
+    with running_api(tmp_path / "state", fleet) as base:
+        result = request_json(
+            f"{base}/v1/commands/audit",
+            payload={"root": str(fleet), "workers": 1, "layout": "fleet"},
+        )
+        assert isinstance(result, dict) and result["repository_count"] == 1
+        with pytest.raises(HTTPError) as failure:
+            request_json(
+                f"{base}/v1/commands/audit",
+                payload={"root": str(fleet), "layout": "ambiguous"},
+            )
+        assert failure.value.code == 400
+
+
 def test_rest_reports_event_integrity_failure(fleet: Path, tmp_path: Path) -> None:
     state_dir = tmp_path / "state"
     state_dir.mkdir()

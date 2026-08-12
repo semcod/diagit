@@ -18,6 +18,17 @@ _LICENSE_NAMES = ("LICENSE", "LICENSE.md", "LICENSE.txt", "COPYING", "COPYING.md
 _OPENROUTER_MARKERS = ("openrouter.ai", "OPENROUTER_API_KEY")
 _OPENROUTER_IDENTITY = "OPENROUTER_APP_NAME"
 _OPENROUTER_APP_URL = "OPENROUTER_APP_URL"
+_OPENROUTER_TRANSPORT_MARKERS = (
+    "chat/completions",
+    "curl ",
+    "fetch(",
+    "httpx.",
+    "openai(",
+    "openrouterclient",
+    "requests.",
+    "urlopen(",
+)
+_DECLARATIVE_SUFFIXES = {".json", ".toml", ".yaml", ".yml"}
 _IGNORED_SCAN_PARTS = {
     ".git", ".intent", ".living-runtime", ".mypy_cache", ".pytest_cache", ".ruff_cache",
     ".venv", "build", "coverage", "dist", "docs", "examples", "node_modules", "test",
@@ -38,8 +49,11 @@ def discover_repositories(
     organizations: tuple[str, ...] = (),
     repositories: tuple[str, ...] = (),
     excluded_repositories: tuple[str, ...] = (),
+    layout: str = "auto",
 ) -> list[Path]:
     """Discover Git worktrees below either a fleet root or an organization root."""
+    if layout not in {"auto", "fleet", "organization"}:
+        raise ValueError(f"repository layout must be auto, fleet, or organization: {layout}")
     root = root.expanduser().resolve()
     try:
         root_is_directory = root.is_dir()
@@ -50,31 +64,41 @@ def discover_repositories(
 
     allowed = set(organizations)
     children = _visible_directories(root)
-    direct_repositories = [candidate for candidate in children if _has_git_marker(candidate)]
-    direct_repository_set = set(direct_repositories)
+    direct_marker_status = {
+        candidate: _git_marker_status(candidate)
+        for candidate in children
+    }
+    direct_candidates = [
+        candidate for candidate, status in direct_marker_status.items() if status is not False
+    ]
+    direct_candidate_set = set(direct_candidates)
     nested_directories: list[Path] = []
     for owner in children:
-        if owner in direct_repository_set or (allowed and owner.name not in allowed):
+        if owner in direct_candidate_set or (allowed and owner.name not in allowed):
             continue
         nested_directories.extend(_visible_directories(owner))
 
     selected_direct = [
         candidate
-        for candidate in direct_repositories
+        for candidate in direct_candidates
         if _repository_selected(candidate, root, repositories, excluded_repositories)
     ]
     selected_nested = [
         candidate
         for candidate in nested_directories
         if _repository_selected(candidate, root, repositories, excluded_repositories)
-        and _has_git_marker(candidate)
+        and _git_marker_status(candidate) is not False
     ]
-    if allowed:
+    if layout == "organization":
+        organization_root = True
+    elif layout == "fleet":
+        organization_root = False
+    elif allowed:
         organization_root = root.name in allowed
     elif repositories and bool(selected_direct) != bool(selected_nested):
         organization_root = bool(selected_direct)
     else:
-        organization_root = len(direct_repositories) > len(nested_directories)
+        organization_root = len(direct_candidates) > len(nested_directories)
     return selected_direct if organization_root else selected_nested
 
 
@@ -94,11 +118,11 @@ def _visible_directories(parent: Path) -> list[Path]:
     return sorted(visible)
 
 
-def _has_git_marker(candidate: Path) -> bool:
+def _git_marker_status(candidate: Path) -> bool | None:
     try:
         return (candidate / ".git").exists()
     except OSError:
-        return False
+        return None
 
 
 def _repository_selected(
@@ -210,8 +234,15 @@ def _tracked_runtime_files(repo: Path) -> list[Path]:
 def _openrouter_findings(repo: Path) -> list[audit_pb2.Finding]:
     runtime_files = _tracked_runtime_files(repo)
     texts = [(path, _safe_text(path)) for path in runtime_files]
+    runtime_texts = [
+        (path, text) for path, text in texts if not path.name.startswith(".env")
+    ]
     consumers = [
-        path for path, text in texts if any(marker.lower() in text.lower() for marker in _OPENROUTER_MARKERS)
+        (path, text)
+        for path, text in runtime_texts
+        if _is_direct_openrouter_consumer(path, text)
+        and not _is_openrouter_policy_implementation(text)
+        and not _is_subllm_routed_consumer(text)
     ]
     if not consumers:
         return []
@@ -231,9 +262,9 @@ def _openrouter_findings(repo: Path) -> list[audit_pb2.Finding]:
         re.search(r"(?m)^\s*(?:export\s+)?OPENROUTER_APP_URL\s*=", _safe_text(path))
         for path in env_candidates
     )
-    runtime_text = "\n".join(
-        text for path, text in texts if not path.name.startswith(".env")
-    )
+    runtime_text = "\n".join(text for _, text in runtime_texts)
+    if _is_subllm_provider_implementation(runtime_text):
+        return []
     lowered_runtime = runtime_text.lower()
     headers_bound = (
         ("http-referer" in lowered_runtime or "httpreferer" in lowered_runtime)
@@ -249,7 +280,7 @@ def _openrouter_findings(repo: Path) -> list[audit_pb2.Finding]:
     )
     if name_declaration and url_declaration and runtime_binding:
         return []
-    relative_consumers = sorted(str(path.relative_to(repo)) for path in consumers)[:8]
+    relative_consumers = sorted(str(path.relative_to(repo)) for path, _ in consumers)[:8]
     return [
         finding(
             "OPENROUTER_APP_IDENTITY_MISSING",
@@ -263,6 +294,43 @@ def _openrouter_findings(repo: Path) -> list[audit_pb2.Finding]:
             },
         )
     ]
+
+
+def _is_openrouter_policy_implementation(text: str) -> bool:
+    return (
+        "OPENROUTER_APP_IDENTITY_MISSING" in text
+        and "_OPENROUTER_MARKERS" in text
+    )
+
+
+def _is_direct_openrouter_consumer(path: Path, text: str) -> bool:
+    lowered = text.lower()
+    has_transport = any(
+        marker in lowered for marker in _OPENROUTER_TRANSPORT_MARKERS
+    )
+    if "openrouter.ai" in lowered:
+        return has_transport or path.suffix.lower() not in _DECLARATIVE_SUFFIXES
+    return "OPENROUTER_API_KEY" in text and has_transport
+
+
+def _is_subllm_provider_implementation(text: str) -> bool:
+    return (
+        "provider_request_fields" in text
+        and "HTTP-Referer" in text
+        and "X-OpenRouter-Title" in text
+        and ("application_url" in text or "app.url" in text)
+    )
+
+
+def _is_subllm_routed_consumer(text: str) -> bool:
+    return "from subllm import" in text and any(
+        binding in text
+        for binding in (
+            "litellm_attribution_kwargs",
+            "litellm_kwargs",
+            "provider_request_fields",
+        )
+    )
 
 
 def inspect_repository(

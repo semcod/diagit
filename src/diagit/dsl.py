@@ -97,6 +97,7 @@ def restrict_audit_root(message: DslMessage, allowed_root: Path) -> DslMessage:
         repositories=message.repositories,
         excluded_repositories=message.excluded_repositories,
         check_registries=message.check_registries,
+        layout=message.layout,
     )
 
 

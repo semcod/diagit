@@ -219,6 +219,7 @@ class DiagitApiHandler(BaseHTTPRequestHandler):
                     "repositories",
                     "excluded_repositories",
                     "check_registries",
+                    "layout",
                 }
                 if set(payload) - allowed:
                     raise ApiError(
@@ -247,6 +248,13 @@ class DiagitApiHandler(BaseHTTPRequestHandler):
                         "DIAGIT-REQUEST-INVALID",
                         "root must be a string",
                     )
+                layout = payload.get("layout", "auto")
+                if layout not in {"auto", "fleet", "organization"}:
+                    raise ApiError(
+                        HTTPStatus.BAD_REQUEST,
+                        "DIAGIT-REQUEST-INVALID",
+                        "layout must be auto, fleet, or organization",
+                    )
                 message = AuditFleet(
                     root=Path(raw_root),
                     workers=workers,
@@ -254,6 +262,7 @@ class DiagitApiHandler(BaseHTTPRequestHandler):
                     repositories=_string_tuple(payload, "repositories"),
                     excluded_repositories=_string_tuple(payload, "excluded_repositories"),
                     check_registries=check_registries,
+                    layout=cast(str, layout),
                 )
                 restricted = restrict_audit_root(message, self.server.allowed_root)
                 self._json(HTTPStatus.OK, self._service_command(cast(AuditFleet, restricted)))

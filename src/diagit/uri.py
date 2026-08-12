@@ -42,11 +42,14 @@ def parse_process_uri(uri: str) -> Process:
     parts = tuple(part for part in path.parts if part != "/")
     query = parse_qs(parsed.query, strict_parsing=True)
     if parsed.netloc == "fleet" and parts == ("audit",):
-        if set(query) - {"root", "workers"}:
+        if set(query) - {"root", "workers", "layout"}:
             raise InvalidProcessUri("unsupported audit query parameter")
         root = Path(query.get("root", [str(Path.home() / "github")])[0])
         workers = int(query.get("workers", ["8"])[0])
-        return AuditFleet(root=root, workers=workers)
+        layout = query.get("layout", ["auto"])[0]
+        if layout not in {"auto", "fleet", "organization"}:
+            raise InvalidProcessUri("audit layout must be auto, fleet, or organization")
+        return AuditFleet(root=root, workers=workers, layout=layout)
     if parsed.netloc == "fleet" and parts == ("query", "summary") and not query:
         return FleetSummary()
     if parsed.netloc == "fleet" and parts == ("query", "findings"):

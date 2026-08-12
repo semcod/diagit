@@ -62,3 +62,32 @@ def test_audit_accepts_organization_root_and_bare_repository_selector(
     assert report is not None
     assert report["path"] == str(fleet / "example" / "demo")
     service.close()
+
+
+def test_audit_reports_selected_unreadable_repository_candidate(
+    fleet: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    selected = fleet / "example" / "locked"
+    selected.mkdir()
+    original_exists = Path.exists
+
+    def guarded_exists(path: Path) -> bool:
+        if path == selected / ".git":
+            raise PermissionError("marker is unreadable")
+        return original_exists(path)
+
+    monkeypatch.setattr(Path, "exists", guarded_exists)
+    service = AuditService(tmp_path / "state")
+    result = service.execute(
+        AuditFleet(
+            fleet,
+            workers=1,
+            repositories=("locked",),
+            layout="fleet",
+        )
+    )
+    assert result["repository_count"] == 1
+    report = service.query(RepositoryReport("example/locked"))
+    assert report is not None
+    assert [item["code"] for item in report["findings"]] == ["PROBE_FAILED"]
+    service.close()

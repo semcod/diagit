@@ -34,6 +34,9 @@ def test_uri_catalog_maps_to_messages() -> None:
     assert parse_process_uri("diagit://fleet/audit?root=%2Ftmp%2Fgithub&workers=3") == AuditFleet(
         Path("/tmp/github"), 3
     )
+    assert parse_process_uri(
+        "diagit://fleet/audit?root=%2Ftmp%2Fgithub&layout=organization"
+    ) == AuditFleet(Path("/tmp/github"), layout="organization")
     assert parse_process_uri("diagit://forge/audit?providers=github%2Cgitlab&max_items=200") == AuditForgeAccounts(
         ("github", "gitlab"), 200
     )
@@ -48,6 +51,7 @@ def test_uri_catalog_maps_to_messages() -> None:
         "https://fleet/query/summary",
         "diagit://fleet/delete/everything",
         "diagit://fleet/audit?command=rm",
+        "diagit://fleet/audit?layout=ambiguous",
         "diagit://repository/a%2Fb/c/query/report",
     ],
 )
