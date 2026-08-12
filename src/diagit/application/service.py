@@ -12,7 +12,12 @@ from typing import Any
 
 from diagit.domain import finding
 from diagit.infrastructure.event_store import EventStore
-from diagit.infrastructure.git_probe import GitProbeError, discover_repositories, inspect_repository
+from diagit.infrastructure.git_probe import (
+    GitProbeError,
+    discover_repositories,
+    inspect_repository,
+    repository_identifier,
+)
 from diagit.infrastructure.projection import Projection
 from diagit.messages import AuditFleet, Findings, FleetSummary, RebuildProjection, RepositoryReport
 from diagit.v1 import audit_pb2
@@ -24,9 +29,8 @@ def _inspect_or_failure(
     try:
         return inspect_repository(path, root, check_registries=check_registries)
     except (GitProbeError, subprocess.SubprocessError, OSError, ValueError) as exc:
-        relative = path.absolute().relative_to(root)
         snapshot = audit_pb2.RepositorySnapshot(
-            repository_id="/".join(relative.parts), path=str(path.absolute())
+            repository_id=repository_identifier(path, root), path=str(path.absolute())
         )
         snapshot.findings.append(
             finding(

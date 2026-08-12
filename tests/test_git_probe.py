@@ -3,6 +3,8 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
+import pytest
+
 from diagit.infrastructure.git_probe import discover_repositories, inspect_repository
 
 
@@ -31,6 +33,63 @@ def test_discovery_can_be_limited_by_repository_glob(fleet: Path) -> None:
         repositories=("example/*",),
         excluded_repositories=("example/*-agent",),
     ) == [fleet / "example" / "demo"]
+
+
+def test_discovery_accepts_bare_repository_selector(fleet: Path) -> None:
+    assert discover_repositories(fleet, repositories=("demo",)) == [
+        fleet / "example" / "demo"
+    ]
+
+
+def test_discovery_accepts_organization_root(fleet: Path) -> None:
+    organization_root = fleet / "example"
+    repository = organization_root / "demo"
+    assert discover_repositories(organization_root, repositories=("demo",)) == [repository]
+    assert discover_repositories(
+        organization_root, repositories=("example/demo",)
+    ) == [repository]
+    assert discover_repositories(
+        organization_root, organizations=("other",)
+    ) == []
+
+
+def test_organization_filter_disambiguates_mixed_fleet_root(fleet: Path) -> None:
+    standalone = fleet / "standalone"
+    standalone.mkdir()
+    (standalone / ".git").mkdir()
+    assert discover_repositories(
+        fleet,
+        organizations=("example",),
+        repositories=("demo",),
+    ) == [fleet / "example" / "demo"]
+
+
+def test_bare_selector_disambiguates_mixed_fleet_root(fleet: Path) -> None:
+    for name in ("standalone-one", "standalone-two"):
+        standalone = fleet / name
+        standalone.mkdir()
+        (standalone / ".git").mkdir()
+    assert discover_repositories(fleet, repositories=("demo",)) == [
+        fleet / "example" / "demo"
+    ]
+
+
+def test_discovery_filters_before_probing_git_marker(
+    fleet: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    unselected = fleet / "example" / "postgres-data"
+    unselected.mkdir()
+    original_exists = Path.exists
+
+    def guarded_exists(path: Path) -> bool:
+        if path == unselected / ".git":
+            raise AssertionError("unselected repository marker was probed")
+        return original_exists(path)
+
+    monkeypatch.setattr(Path, "exists", guarded_exists)
+    assert discover_repositories(fleet, repositories=("demo",)) == [
+        fleet / "example" / "demo"
+    ]
 
 
 def test_snapshot_is_read_only_and_sanitizes_remote(fleet: Path) -> None:

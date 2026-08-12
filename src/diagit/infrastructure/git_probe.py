@@ -39,36 +39,92 @@ def discover_repositories(
     repositories: tuple[str, ...] = (),
     excluded_repositories: tuple[str, ...] = (),
 ) -> list[Path]:
-    """Discover exactly ROOT/owner/repository Git worktrees."""
+    """Discover Git worktrees below either a fleet root or an organization root."""
     root = root.expanduser().resolve()
-    if not root.is_dir():
+    try:
+        root_is_directory = root.is_dir()
+    except OSError:
+        root_is_directory = False
+    if not root_is_directory:
         raise ValueError(f"audit root is not a directory: {root}")
+
     allowed = set(organizations)
-    candidates = sorted(
+    children = _visible_directories(root)
+    direct_repositories = [candidate for candidate in children if _has_git_marker(candidate)]
+    direct_repository_set = set(direct_repositories)
+    nested_directories: list[Path] = []
+    for owner in children:
+        if owner in direct_repository_set or (allowed and owner.name not in allowed):
+            continue
+        nested_directories.extend(_visible_directories(owner))
+
+    selected_direct = [
         candidate
-        for owner in root.iterdir()
-        if owner.is_dir()
-        and not owner.is_symlink()
-        and not owner.name.startswith(".")
-        and (not allowed or owner.name in allowed)
-        for candidate in owner.iterdir()
-        if candidate.is_dir() and not candidate.is_symlink() and (candidate / ".git").exists()
-    )
-    return [
-        candidate
-        for candidate in candidates
-        if (
-            not repositories
-            or any(
-                fnmatch.fnmatchcase("/".join(candidate.relative_to(root).parts), pattern)
-                for pattern in repositories
-            )
-        )
-        and not any(
-            fnmatch.fnmatchcase("/".join(candidate.relative_to(root).parts), pattern)
-            for pattern in excluded_repositories
-        )
+        for candidate in direct_repositories
+        if _repository_selected(candidate, root, repositories, excluded_repositories)
     ]
+    selected_nested = [
+        candidate
+        for candidate in nested_directories
+        if _repository_selected(candidate, root, repositories, excluded_repositories)
+        and _has_git_marker(candidate)
+    ]
+    if allowed:
+        organization_root = root.name in allowed
+    elif repositories and bool(selected_direct) != bool(selected_nested):
+        organization_root = bool(selected_direct)
+    else:
+        organization_root = len(direct_repositories) > len(nested_directories)
+    return selected_direct if organization_root else selected_nested
+
+
+def _visible_directories(parent: Path) -> list[Path]:
+    try:
+        children = list(parent.iterdir())
+    except OSError:
+        return []
+    visible: list[Path] = []
+    for child in children:
+        try:
+            if child.name.startswith(".") or child.is_symlink() or not child.is_dir():
+                continue
+        except OSError:
+            continue
+        visible.append(child)
+    return sorted(visible)
+
+
+def _has_git_marker(candidate: Path) -> bool:
+    try:
+        return (candidate / ".git").exists()
+    except OSError:
+        return False
+
+
+def _repository_selected(
+    candidate: Path,
+    root: Path,
+    repositories: tuple[str, ...],
+    excluded_repositories: tuple[str, ...],
+) -> bool:
+    qualified_id = repository_identifier(candidate, root)
+
+    def matches(pattern: str) -> bool:
+        identifier = qualified_id if "/" in pattern else candidate.name
+        return fnmatch.fnmatchcase(identifier, pattern)
+
+    return (not repositories or any(matches(pattern) for pattern in repositories)) and not any(
+        matches(pattern) for pattern in excluded_repositories
+    )
+
+
+def repository_identifier(repo: Path, root: Path) -> str:
+    """Return a stable owner/repository ID for fleet and organization roots."""
+    relative = repo.absolute().relative_to(root.expanduser().resolve())
+    parts = relative.parts
+    if len(parts) == 1:
+        parts = (root.expanduser().resolve().name, *parts)
+    return "/".join(parts)
 
 
 def _git(repo: Path, *args: str, allow_failure: bool = False) -> str:
@@ -215,8 +271,7 @@ def inspect_repository(
     """Create a local snapshot without mutating the repository or contacting remotes."""
     root = root.expanduser().resolve()
     repo = repo.absolute()
-    relative = repo.relative_to(root)
-    repository_id = "/".join(relative.parts)
+    repository_id = repository_identifier(repo, root)
     status_lines = _git(repo, "status", "--porcelain=v1", "--untracked-files=normal").splitlines()
     changed = sum(1 for line in status_lines if not line.startswith("??"))
     untracked = sum(1 for line in status_lines if line.startswith("??"))

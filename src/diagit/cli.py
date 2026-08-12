@@ -72,11 +72,31 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     subparsers = parser.add_subparsers(dest="command")
     audit = subparsers.add_parser("audit")
-    audit.add_argument("--root", type=Path, default=Path.home() / "github")
+    audit.add_argument(
+        "--root",
+        type=Path,
+        default=Path.home() / "github",
+        help="fleet root (ROOT/owner/repository) or organization root (ROOT/repository)",
+    )
     audit.add_argument("--workers", type=int, default=min(32, (os.cpu_count() or 4) * 2))
-    audit.add_argument("--organization", action="append", dest="organizations")
-    audit.add_argument("--repository", action="append", dest="repositories")
-    audit.add_argument("--exclude-repository", action="append", dest="excluded_repositories")
+    audit.add_argument(
+        "--organization",
+        action="append",
+        dest="organizations",
+        help="include this organization; repeatable",
+    )
+    audit.add_argument(
+        "--repository",
+        action="append",
+        dest="repositories",
+        help="include an owner/name or bare-name glob; repeatable",
+    )
+    audit.add_argument(
+        "--exclude-repository",
+        action="append",
+        dest="excluded_repositories",
+        help="exclude an owner/name or bare-name glob; repeatable",
+    )
     audit.add_argument(
         "--check-registries",
         action="store_true",
