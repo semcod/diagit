@@ -14,7 +14,7 @@ def test_audit_projects_and_rebuilds(fleet: Path, tmp_path: Path) -> None:
     assert result["repository_count"] == 1
     assert result["finding_count"] == 1
     summary = service.query(FleetSummary())
-    assert summary is not None
+    assert isinstance(summary, dict)
     assert summary["status"] == "complete"
     assert summary["repository_count"] == 1
     assert summary["codes"] == {"NO_UPSTREAM": 1}
@@ -27,7 +27,7 @@ def test_audit_projects_and_rebuilds(fleet: Path, tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="between 1 and 1000"):
         service.query(Findings(limit=1001))
     report = service.query(RepositoryReport("example/demo"))
-    assert report is not None
+    assert isinstance(report, dict)
     assert report["repository_id"] == "example/demo"
     rebuilt = service.execute(RebuildProjection())
     assert rebuilt == {"status": "rebuilt", "event_count": 3}
@@ -59,7 +59,7 @@ def test_audit_accepts_organization_root_and_bare_repository_selector(
     )
     assert result["repository_count"] == 1
     report = service.query(RepositoryReport("example/demo"))
-    assert report is not None
+    assert isinstance(report, dict)
     assert report["path"] == str(fleet / "example" / "demo")
     service.close()
 
@@ -88,6 +88,6 @@ def test_audit_reports_selected_unreadable_repository_candidate(
     )
     assert result["repository_count"] == 1
     report = service.query(RepositoryReport("example/locked"))
-    assert report is not None
+    assert isinstance(report, dict)
     assert [item["code"] for item in report["findings"]] == ["PROBE_FAILED"]
     service.close()

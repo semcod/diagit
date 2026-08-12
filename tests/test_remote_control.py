@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -134,7 +135,7 @@ def test_github_provider_injects_a_cached_vault_lease_only_into_process_environm
         leases.append("requested")
         return "provider-token"
 
-    def run(command: object, **kwargs: Any) -> subprocess.CompletedProcess[str]:
+    def run(command: Sequence[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
         commands.append(command)
         environments.append(kwargs["env"])
         return subprocess.CompletedProcess(command, 0, "{}", "")
@@ -306,7 +307,7 @@ def test_branch_delete_tolerates_bounded_eventual_consistency(monkeypatch: pytes
         def __init__(self) -> None:
             self.reads = 0
 
-        def _run(self, args: tuple[str, ...], *, allow_failure: bool = False) -> str:
+        def _run(self, args: Sequence[str], *, allow_failure: bool = False) -> str:
             if "DELETE" in args:
                 return ""
             self.reads += 1
@@ -321,7 +322,7 @@ def test_branch_delete_tolerates_bounded_eventual_consistency(monkeypatch: pytes
 
 def test_remote_audit_paginates_branches_and_keeps_disconnected_history() -> None:
     class PaginatedGitHub(GitHubCliProvider):
-        def _run(self, args: tuple[str, ...], *, allow_failure: bool = False) -> str:
+        def _run(self, args: Sequence[str], *, allow_failure: bool = False) -> str:
             endpoint = next((arg for arg in args if arg.startswith("repos/")), "")
             if endpoint:
                 assert allow_failure is True
@@ -387,7 +388,7 @@ def test_archive_branch_requires_exact_head_and_validates_tag_readback() -> None
         def __init__(self) -> None:
             self.created = False
 
-        def _run(self, args: tuple[str, ...], *, allow_failure: bool = False) -> str:
+        def _run(self, args: Sequence[str], *, allow_failure: bool = False) -> str:
             endpoint = next((item for item in args if item.startswith("repos/")), "")
             if "/git/ref/heads/" in endpoint:
                 return json.dumps({"ref": "refs/heads/fix/test", "object": {"sha": "b" * 40}})
@@ -568,7 +569,7 @@ def test_pull_check_details_are_fetched_in_bounded_pages() -> None:
         def __init__(self) -> None:
             self.calls = 0
 
-        def _run(self, args: tuple[str, ...], *, allow_failure: bool = False) -> str:
+        def _run(self, args: Sequence[str], *, allow_failure: bool = False) -> str:
             self.calls += 1
             second = any(item == "after=cursor-1" for item in args)
             number = 2 if second else 1
