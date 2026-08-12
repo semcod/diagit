@@ -3,7 +3,7 @@
 
 ## AI Cost Tracking
 
-![PyPI](https://img.shields.io/badge/pypi-costs-blue) ![Version](https://img.shields.io/badge/version-0.10.1-blue) ![Python](https://img.shields.io/badge/python-3.9+-blue) ![License](https://img.shields.io/badge/license-Apache--2.0-green)
+![PyPI](https://img.shields.io/badge/pypi-costs-blue) ![Version](https://img.shields.io/badge/version-0.10.1-blue) ![Python](https://img.shields.io/badge/python-3.11+-blue) ![License](https://img.shields.io/badge/license-Apache--2.0-green)
 ![AI Cost](https://img.shields.io/badge/AI%20Cost-$0.43-orange) ![Human Time](https://img.shields.io/badge/Human%20Time-7.3h-blue) ![Model](https://img.shields.io/badge/Model-openrouter%2Fqwen%2Fqwen3--coder--next-lightgrey)
 
 - 🤖 **LLM usage:** $0.4305 (15 commits)
@@ -30,6 +30,7 @@ diagit audit --root ~/github
 diagit audit --root ~/github --organization subactor \
   --repository 'subactor/*-agent' --exclude-repository 'subactor/*-worktree'
 diagit audit --root ~/github/semcod --repository todo2code
+diagit audit --root ~/github/semcod --layout organization
 diagit query summary
 diagit query findings --severity SEVERITY_CRITICAL
 diagit query repo subactor/core
@@ -67,6 +68,11 @@ An audit root may be the fleet directory (`ROOT/owner/repository`) or one
 organization directory (`ROOT/repository`). Repository selectors containing `/`
 match the canonical `owner/repository` ID; selectors without `/` match the bare
 repository name. Both forms accept shell-style globs.
+
+`--layout auto` is the default. Use `--layout fleet` or `--layout organization`
+when a root contains both direct worktrees and organization directories. A
+selected candidate whose Git marker cannot be read remains visible as a typed
+`PROBE_FAILED` result instead of disappearing from audit coverage.
 
 ## Operator service
 
@@ -261,6 +267,9 @@ consumers of OpenRouter that do not provide verifiable cost attribution. A
 compliant repair declares `OPENROUTER_APP_NAME` and `OPENROUTER_APP_URL` in the
 environment template and binds them to `X-OpenRouter-Title` and `HTTP-Referer`.
 When the name is blank, runtime code must use the repository directory name.
+Environment templates and policy implementations are not consumers by
+themselves. Applications routed through `subllm` receive provider identity from
+its central application/function policy and do not duplicate this local binding.
 Diagit reads only variable names and bounded tracked source files; finding
 evidence never contains environment values or API keys.
 

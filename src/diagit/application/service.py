@@ -74,6 +74,7 @@ class AuditService:
             command.organizations,
             command.repositories,
             command.excluded_repositories,
+            command.layout,
         )
         snapshots: list[audit_pb2.RepositorySnapshot] = []
         with ThreadPoolExecutor(max_workers=max(1, command.workers)) as pool:

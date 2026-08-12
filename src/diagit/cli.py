@@ -78,6 +78,12 @@ def _parser() -> argparse.ArgumentParser:
         default=Path.home() / "github",
         help="fleet root (ROOT/owner/repository) or organization root (ROOT/repository)",
     )
+    audit.add_argument(
+        "--layout",
+        choices=("auto", "fleet", "organization"),
+        default="auto",
+        help="interpret the audit root using this repository layout",
+    )
     audit.add_argument("--workers", type=int, default=min(32, (os.cpu_count() or 4) * 2))
     audit.add_argument(
         "--organization",
@@ -210,6 +216,7 @@ def _dispatch(
                 repositories=tuple(args.repositories or ()),
                 excluded_repositories=tuple(args.excluded_repositories or ()),
                 check_registries=args.check_registries,
+                layout=args.layout,
             )
         )
     if args.command == "rebuild":
