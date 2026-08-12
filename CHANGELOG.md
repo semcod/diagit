@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Accept the established `OPENROUTER_SITE_URL` compatibility alias when it is
+  bound to `HTTP-Referer`, while retaining all application-name, header and
+  repository-name fallback requirements.
+
 ## [0.10.1] - 2026-08-12
 
 ### Added
