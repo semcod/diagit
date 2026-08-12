@@ -34,6 +34,7 @@ _OPENROUTER_ROUTE_MARKERS = (
     "OPENROUTER_CHAT_PATH",
     "VALLM_LLM_BASE_URL",
 )
+_OPENROUTER_MANAGEMENT_PATHS = ("/api/v1/keys",)
 _DECLARATIVE_SUFFIXES = {".json", ".toml", ".yaml", ".yml"}
 _IGNORED_SCAN_PARTS = {
     ".git", ".intent", ".living-runtime", ".mypy_cache", ".pytest_cache", ".ruff_cache",
@@ -319,10 +320,42 @@ def _is_direct_openrouter_consumer(path: Path, text: str) -> bool:
     )
     if path.suffix.lower() in _DECLARATIVE_SUFFIXES:
         return False
-    if "openrouter.ai" in lowered:
-        return has_transport
+    if _has_hardcoded_openrouter_transport(text):
+        return True
     has_provider_route = any(marker in text for marker in _OPENROUTER_ROUTE_MARKERS)
     return "OPENROUTER_API_KEY" in text and has_provider_route and has_transport
+
+
+def _has_hardcoded_openrouter_transport(text: str) -> bool:
+    lowered = text.lower()
+    inline_call = re.compile(
+        r"(?:fetch(?:impl)?|urlopen|requests\.[a-z_]+|httpx\.[a-z_]+)"
+        r"\s*\(\s*[\"']https://openrouter\.ai(?P<path>[^\"']*)[\"']"
+    )
+    for match in inline_call.finditer(lowered):
+        if not any(path in match.group("path") for path in _OPENROUTER_MANAGEMENT_PATHS):
+            return True
+    for line in lowered.splitlines():
+        if "curl " in line and "openrouter.ai" in line and not any(
+            path in line for path in _OPENROUTER_MANAGEMENT_PATHS
+        ):
+            return True
+
+    assignment = re.compile(
+        r"(?:\b(?:const|let|var)\s+)?(?P<name>[a-z_$][\w$]*)\s*=\s*"
+        r"[\"']https://openrouter\.ai(?P<path>[^\"']*)[\"']"
+    )
+    for match in assignment.finditer(lowered):
+        if any(path in match.group("path") for path in _OPENROUTER_MANAGEMENT_PATHS):
+            continue
+        name = re.escape(match.group("name"))
+        if re.search(
+            rf"(?:fetch(?:impl)?|urlopen)\s*\(\s*{name}\b|"
+            rf"(?:requests|httpx)\.[a-z_]+\s*\(\s*{name}\b",
+            lowered[match.end():],
+        ):
+            return True
+    return False
 
 
 def _is_subllm_provider_implementation(text: str) -> bool:
