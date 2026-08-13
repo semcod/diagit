@@ -253,6 +253,7 @@ def governance_plan(
             and pull.check_state == "SUCCESS"
             and pull.mergeable == "MERGEABLE"
             and pull.merge_state_status == "CLEAN"
+            and pull.review_decision in {"", "APPROVED"}
             and pull.head_branch not in merged_branches
         }
         archive_actions: dict[tuple[str, str], str] = {}

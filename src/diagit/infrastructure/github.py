@@ -35,7 +35,7 @@ query($organization: String!) {
           totalCount pageInfo { hasNextPage endCursor }
           nodes {
             number title isDraft url headRefName baseRefName headRefOid
-            mergeable mergeStateStatus createdAt updatedAt
+            mergeable mergeStateStatus reviewDecision createdAt updatedAt
           }
         }
       }
@@ -63,7 +63,7 @@ query($owner: String!, $repository: String!, $after: String!) {
       pageInfo { hasNextPage endCursor }
       nodes {
         number title isDraft url headRefName baseRefName headRefOid
-        mergeable mergeStateStatus createdAt updatedAt
+        mergeable mergeStateStatus reviewDecision createdAt updatedAt
       }
     }
   }
@@ -319,6 +319,7 @@ class GitHubCliProvider:
                         check_state=pull_check_states.get(int(pull["number"]), ""),
                         created_at=pull.get("createdAt", ""),
                         updated_at=pull.get("updatedAt", ""),
+                        review_decision=pull.get("reviewDecision") or "",
                     )
                     for pull in pull_rows
                 ],
@@ -577,6 +578,7 @@ def remote_findings(
             "mergeable": pull.mergeable,
             "merge_state_status": pull.merge_state_status,
             "check_state": pull.check_state or "MISSING",
+            "review_decision": pull.review_decision or "NONE",
         }
         findings.append(
             finding(
@@ -590,6 +592,10 @@ def remote_findings(
             findings.append(finding("PR_CHECKS_PENDING", evidence=evidence))
         elif not pull.check_state:
             findings.append(finding("PR_CHECKS_MISSING", evidence=evidence))
+        if pull.review_decision == "CHANGES_REQUESTED":
+            findings.append(finding("PR_CHANGES_REQUESTED", evidence=evidence))
+        elif pull.review_decision == "REVIEW_REQUIRED":
+            findings.append(finding("PR_REVIEW_REQUIRED", evidence=evidence))
         if pull.mergeable == "CONFLICTING" or pull.merge_state_status == "DIRTY":
             findings.append(finding("PR_MERGE_CONFLICT", evidence=evidence))
         elif pull.mergeable in {"", "UNKNOWN"}:
@@ -599,6 +605,7 @@ def remote_findings(
             and pull.check_state == "SUCCESS"
             and pull.mergeable == "MERGEABLE"
             and pull.merge_state_status == "CLEAN"
+            and pull.review_decision in {"", "APPROVED"}
         ):
             findings.append(finding("PR_GREEN_MERGEABLE", evidence=evidence))
         if pull.draft and pull.updated_at:

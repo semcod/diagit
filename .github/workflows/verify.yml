@@ -32,8 +32,12 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, Node 24
         with:
           repository: wellmanifest/dsl
-          ref: cdaa0e6c948946ab6959522932cc629c608899bc
-          path: .wellmanifest-dsl
+          ref: 94fe47e4440f45f1295476af2b1bbda6296a0152
+          # Keep the validator under a directory ignored by its manifest
+          # discovery. The validator release contains its own profile manifest;
+          # discovering that dependency as if it belonged to Diagit would bind
+          # its paths to the wrong repository root.
+          path: vendor/wellmanifest-dsl
           persist-credentials: false
 
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0, Node 24
@@ -47,3 +51,5 @@ jobs:
 
       - name: Verify
         run: sh scripts/verify
+        env:
+          WELLMANIFEST_DSL_ROOT: vendor/wellmanifest-dsl

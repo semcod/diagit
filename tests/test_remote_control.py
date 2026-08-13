@@ -383,6 +383,90 @@ def test_remote_audit_paginates_branches_and_keeps_disconnected_history() -> Non
     assert "UNMERGED_REMOTE_BRANCH" in {item.code for item in snapshots[0].findings}
 
 
+def test_remote_audit_captures_pull_request_review_decision() -> None:
+    class ReviewDecisionGitHub(GitHubCliProvider):
+        def _run(self, args: Sequence[str], *, allow_failure: bool = False) -> str:
+            endpoint = next((arg for arg in args if arg.startswith("repos/")), "")
+            if endpoint:
+                assert allow_failure is True
+                return json.dumps({"ahead_by": 1, "behind_by": 0})
+            query = next(arg.removeprefix("query=") for arg in args if arg.startswith("query="))
+            if "organization(login:" in query:
+                assert "reviewDecision" in query
+                return json.dumps(
+                    {
+                        "data": {
+                            "organization": {
+                                "repositories": {
+                                    "pageInfo": {"hasNextPage": False},
+                                    "nodes": [
+                                        {
+                                            "name": "account-runtime",
+                                            "isArchived": False,
+                                            "defaultBranchRef": {"name": "main"},
+                                            "refs": {
+                                                "pageInfo": {"hasNextPage": False},
+                                                "nodes": [
+                                                    {"name": "main", "target": {"oid": "a" * 40}},
+                                                    {"name": "ticket/001", "target": {"oid": "b" * 40}},
+                                                ],
+                                            },
+                                            "pullRequests": {
+                                                "pageInfo": {"hasNextPage": False},
+                                                "nodes": [
+                                                    {
+                                                        "number": 1,
+                                                        "headRefName": "ticket/001",
+                                                        "headRefOid": "b" * 40,
+                                                        "baseRefName": "main",
+                                                        "mergeable": "MERGEABLE",
+                                                        "mergeStateStatus": "CLEAN",
+                                                        "reviewDecision": "CHANGES_REQUESTED",
+                                                    }
+                                                ],
+                                            },
+                                        }
+                                    ],
+                                }
+                            }
+                        }
+                    }
+                )
+            assert "statusCheckRollup" in query
+            return json.dumps(
+                {
+                    "data": {
+                        "repository": {
+                            "pullRequests": {
+                                "pageInfo": {"hasNextPage": False, "endCursor": None},
+                                "nodes": [
+                                    {
+                                        "number": 1,
+                                        "commits": {
+                                            "nodes": [
+                                                {
+                                                    "commit": {
+                                                        "statusCheckRollup": {"state": "SUCCESS"}
+                                                    }
+                                                }
+                                            ]
+                                        },
+                                    }
+                                ],
+                            }
+                        }
+                    }
+                }
+            )
+
+    snapshot = ReviewDecisionGitHub().audit_organization("wellmanifest")[0]
+
+    assert snapshot.open_pull_requests[0].review_decision == "CHANGES_REQUESTED"
+    codes = {item.code for item in snapshot.findings}
+    assert "PR_CHANGES_REQUESTED" in codes
+    assert "PR_GREEN_MERGEABLE" not in codes
+
+
 def test_archive_branch_requires_exact_head_and_validates_tag_readback() -> None:
     class ArchiveGitHub(GitHubCliProvider):
         def __init__(self) -> None:
@@ -508,18 +592,32 @@ def test_default_branch_rename_applies_through_control_service(tmp_path: Path) -
 
 
 @pytest.mark.parametrize(
-    ("mergeable", "merge_state", "check_state", "draft", "expected"),
+    (
+        "mergeable",
+        "merge_state",
+        "check_state",
+        "review_decision",
+        "draft",
+        "expected",
+    ),
     [
-        ("MERGEABLE", "CLEAN", "SUCCESS", False, "PR_GREEN_MERGEABLE"),
-        ("MERGEABLE", "UNSTABLE", "FAILURE", False, "PR_CHECKS_FAILED"),
-        ("MERGEABLE", "BLOCKED", "PENDING", False, "PR_CHECKS_PENDING"),
-        ("MERGEABLE", "BLOCKED", "", False, "PR_CHECKS_MISSING"),
-        ("CONFLICTING", "DIRTY", "SUCCESS", False, "PR_MERGE_CONFLICT"),
-        ("UNKNOWN", "UNKNOWN", "", False, "PR_MERGEABILITY_UNKNOWN"),
+        ("MERGEABLE", "CLEAN", "SUCCESS", "APPROVED", False, "PR_GREEN_MERGEABLE"),
+        ("MERGEABLE", "UNSTABLE", "FAILURE", "", False, "PR_CHECKS_FAILED"),
+        ("MERGEABLE", "BLOCKED", "PENDING", "", False, "PR_CHECKS_PENDING"),
+        ("MERGEABLE", "BLOCKED", "", "", False, "PR_CHECKS_MISSING"),
+        ("CONFLICTING", "DIRTY", "SUCCESS", "", False, "PR_MERGE_CONFLICT"),
+        ("UNKNOWN", "UNKNOWN", "", "", False, "PR_MERGEABILITY_UNKNOWN"),
+        ("MERGEABLE", "CLEAN", "SUCCESS", "CHANGES_REQUESTED", False, "PR_CHANGES_REQUESTED"),
+        ("MERGEABLE", "CLEAN", "SUCCESS", "REVIEW_REQUIRED", False, "PR_REVIEW_REQUIRED"),
     ],
 )
 def test_pull_request_diagnostics_are_standardized(
-    mergeable: str, merge_state: str, check_state: str, draft: bool, expected: str
+    mergeable: str,
+    merge_state: str,
+    check_state: str,
+    review_decision: str,
+    draft: bool,
+    expected: str,
 ) -> None:
     snapshot = audit_pb2.RemoteRepositorySnapshot(
         repository_id="subactor/core",
@@ -533,6 +631,7 @@ def test_pull_request_diagnostics_are_standardized(
                 mergeable=mergeable,
                 merge_state_status=merge_state,
                 check_state=check_state,
+                review_decision=review_decision,
                 draft=draft,
             )
         ],
@@ -540,6 +639,30 @@ def test_pull_request_diagnostics_are_standardized(
     findings = remote_findings(snapshot, now=datetime(2026, 8, 8, tzinfo=UTC))
     item = next(item for item in findings if item.code == expected)
     assert item.diagnostic_id.startswith("DIAGIT-PR-")
+
+
+def test_requested_changes_cannot_be_reported_as_green() -> None:
+    snapshot = audit_pb2.RemoteRepositorySnapshot(
+        repository_id="wellmanifest/account-runtime",
+        default_branch="main",
+        branches=[audit_pb2.BranchSnapshot(name="main", head_sha="a" * 40)],
+        open_pull_requests=[
+            audit_pb2.PullRequestSnapshot(
+                number=1,
+                head_branch="ticket/001-account-runtime-standard",
+                head_sha="b" * 40,
+                mergeable="MERGEABLE",
+                merge_state_status="CLEAN",
+                check_state="SUCCESS",
+                review_decision="CHANGES_REQUESTED",
+            )
+        ],
+    )
+
+    codes = {item.code for item in remote_findings(snapshot)}
+
+    assert "PR_CHANGES_REQUESTED" in codes
+    assert "PR_GREEN_MERGEABLE" not in codes
 
 
 def test_stale_draft_uses_bounded_age_rule() -> None:
