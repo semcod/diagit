@@ -83,6 +83,7 @@ message PullRequestSnapshot {
   string check_state = 10;
   string created_at = 11;
   string updated_at = 12;
+  string review_decision = 13;
 }
 
 message RemoteRepositorySnapshot {

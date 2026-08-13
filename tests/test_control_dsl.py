@@ -120,6 +120,21 @@ def test_green_unmerged_pull_request_is_never_archived() -> None:
     assert [item.code for item in plan.blockers] == ["PR_GREEN_REQUIRES_MERGE"]
 
 
+def test_requested_changes_are_not_treated_as_green_merge_authority() -> None:
+    snapshot = remote_snapshot()
+    snapshot.branches[1].merged_into_main = False
+    pull = snapshot.open_pull_requests[0]
+    pull.mergeable = "MERGEABLE"
+    pull.merge_state_status = "CLEAN"
+    pull.check_state = "SUCCESS"
+    pull.review_decision = "CHANGES_REQUESTED"
+
+    plan = governance_plan("subactor", "run-1", [snapshot])
+
+    assert "PR_GREEN_REQUIRES_MERGE" not in {item.code for item in plan.blockers}
+    assert "OPEN_PR_REQUIRES_VALIDATION" in {item.code for item in plan.blockers}
+
+
 def test_plan_digest_detects_tampering(tmp_path: Path) -> None:
     path = tmp_path / "plan.json"
     write_plan(repair_plan(repository_id="subactor/core", task_id="repair-code", instruction="Fix it"), path)
