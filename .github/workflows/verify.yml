@@ -32,7 +32,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, Node 24
         with:
           repository: wellmanifest/dsl
-          ref: cdaa0e6c948946ab6959522932cc629c608899bc
+          ref: 94fe47e4440f45f1295476af2b1bbda6296a0152
           path: .wellmanifest-dsl
           persist-credentials: false
 

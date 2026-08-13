@@ -132,7 +132,7 @@
       "standard": "wellmanifest.dsl",
       "version": "0.1",
       "relation": "implements",
-      "uri": "https://github.com/wellmanifest/dsl/blob/cdaa0e6c948946ab6959522932cc629c608899bc/spec/DSL_STANDARD.md"
+      "uri": "https://github.com/wellmanifest/dsl/blob/94fe47e4440f45f1295476af2b1bbda6296a0152/spec/DSL_STANDARD.md"
     }
   ]
 }
