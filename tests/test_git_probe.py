@@ -5,7 +5,11 @@ from pathlib import Path
 
 import pytest
 
-from diagit.infrastructure.git_probe import discover_repositories, inspect_repository
+from diagit.infrastructure.git_probe import (
+    discover_repositories,
+    inspect_repository,
+    repository_identifier,
+)
 
 
 def test_discovers_only_owner_repository_depth(fleet: Path) -> None:
@@ -14,6 +18,20 @@ def test_discovers_only_owner_repository_depth(fleet: Path) -> None:
     (nested / ".git").mkdir()
     (fleet / "example" / "alias").symlink_to(fleet / "example" / "demo", target_is_directory=True)
     assert discover_repositories(fleet) == [fleet / "example" / "demo"]
+
+
+def test_discovers_grouping_directory_under_fleet_owner(fleet: Path) -> None:
+    grouped = fleet / "example" / "projekty" / "site"
+    grouped.mkdir(parents=True)
+    (grouped / ".git").mkdir()
+    ignored = fleet / "example" / "node_modules" / "pkg"
+    ignored.mkdir(parents=True)
+    (ignored / ".git").mkdir()
+    found = discover_repositories(fleet)
+    assert found == [fleet / "example" / "demo", grouped]
+    assert repository_identifier(grouped, fleet) == "example/site"
+    assert discover_repositories(fleet, repositories=("example/site",)) == [grouped]
+    assert discover_repositories(fleet, layout="organization") == []
 
 
 def test_discovery_can_be_limited_to_organizations(fleet: Path) -> None:

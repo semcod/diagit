@@ -16,6 +16,15 @@ All notable changes to this project are documented here. The format follows
   bound to `HTTP-Referer`, while retaining all application-name, header and
   repository-name fallback requirements.
 
+## [0.10.2] - 2026-08-13
+
+### Added
+
+- Discover Git worktrees one level below a recognized non-git grouping
+  directory (`projekty`, `projects`, `repos`, `repositories`) during fleet
+  audits, and keep the canonical `owner/repository` identity so GitHub and
+  OneDev adapters stay two-segment.
+
 ## [0.10.1] - 2026-08-12
 
 ### Added
