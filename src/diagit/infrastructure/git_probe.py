@@ -41,6 +41,8 @@ _IGNORED_SCAN_PARTS = {
     ".venv", "build", "coverage", "dist", "docs", "examples", "node_modules", "test",
     "tests", "vendor", "venv",
 }
+_IGNORED_GROUP_NAMES = _IGNORED_SCAN_PARTS | {"backups", "tmp", "temp"}
+_GROUPING_DIRECTORY_NAMES = frozenset({"projekty", "projects", "repos", "repositories"})
 _RUNTIME_SUFFIXES = {
     ".cjs", ".go", ".java", ".js", ".json", ".jsx", ".mjs", ".php", ".py", ".rs",
     ".sh", ".toml", ".ts", ".tsx", ".yaml", ".yml",
@@ -106,7 +108,22 @@ def discover_repositories(
         organization_root = bool(selected_direct)
     else:
         organization_root = len(direct_candidates) > len(nested_directories)
-    return selected_direct if organization_root else selected_nested
+    if organization_root:
+        return selected_direct
+    grouped = [
+        child
+        for grouping in nested_directories
+        if grouping.name in _GROUPING_DIRECTORY_NAMES and _git_marker_status(grouping) is False
+        for child in _visible_directories(grouping)
+        if child.name not in _IGNORED_GROUP_NAMES
+    ]
+    selected_grouped = [
+        candidate
+        for candidate in grouped
+        if _repository_selected(candidate, root, repositories, excluded_repositories)
+        and _git_marker_status(candidate) is not False
+    ]
+    return sorted({*selected_nested, *selected_grouped})
 
 
 def _visible_directories(parent: Path) -> list[Path]:
@@ -150,12 +167,12 @@ def _repository_selected(
 
 
 def repository_identifier(repo: Path, root: Path) -> str:
-    """Return a stable owner/repository ID for fleet and organization roots."""
+    """Return a stable owner/repository ID for fleet, organization, and grouping paths."""
     relative = repo.absolute().relative_to(root.expanduser().resolve())
     parts = relative.parts
-    if len(parts) == 1:
-        parts = (root.expanduser().resolve().name, *parts)
-    return "/".join(parts)
+    name = parts[-1]
+    owner = root.expanduser().resolve().name if len(parts) == 1 else parts[0]
+    return f"{owner}/{name}"
 
 
 def _git(repo: Path, *args: str, allow_failure: bool = False) -> str:

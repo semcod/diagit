@@ -3,7 +3,7 @@
 
 ## AI Cost Tracking
 
-![PyPI](https://img.shields.io/badge/pypi-costs-blue) ![Version](https://img.shields.io/badge/version-0.10.1-blue) ![Python](https://img.shields.io/badge/python-3.11+-blue) ![License](https://img.shields.io/badge/license-Apache--2.0-green)
+![PyPI](https://img.shields.io/badge/pypi-costs-blue) ![Version](https://img.shields.io/badge/version-0.10.2-blue) ![Python](https://img.shields.io/badge/python-3.11+-blue) ![License](https://img.shields.io/badge/license-Apache--2.0-green)
 ![AI Cost](https://img.shields.io/badge/AI%20Cost-$0.43-orange) ![Human Time](https://img.shields.io/badge/Human%20Time-7.3h-blue) ![Model](https://img.shields.io/badge/Model-openrouter%2Fqwen%2Fqwen3--coder--next-lightgrey)
 
 - 🤖 **LLM usage:** $0.4305 (15 commits)
@@ -73,6 +73,13 @@ repository name. Both forms accept shell-style globs.
 when a root contains both direct worktrees and organization directories. A
 selected candidate whose Git marker cannot be read remains visible as a typed
 `PROBE_FAILED` result instead of disappearing from audit coverage.
+
+A fleet root also includes one extra grouping level under a recognized
+directory name (`projekty`, `projects`, `repos`, or `repositories`), for
+example `ROOT/owner/projekty/repository`, when that directory is not itself a
+Git worktree. The repository identity stays `owner/repository`, matching the
+GitHub remote, so control plans and OneDev handoff keep a two-segment ID.
+`--layout organization` still means only direct worktrees of that root.
 
 ## Operator service
 
