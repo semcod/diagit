@@ -8,6 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Move the bounded GitHub organization, branch, pull-request, check and review
+  audit from the shared GraphQL quota to paginated REST while preserving
+  disconnected-history and fail-closed behavior.
 - Stop classifying declarative deployment files and E2E health probes as direct
   OpenRouter transports merely because provider configuration appears elsewhere
   in the same file, and distinguish inference calls from key-management or
