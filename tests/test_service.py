@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -61,6 +62,36 @@ def test_audit_accepts_organization_root_and_bare_repository_selector(
     report = service.query(RepositoryReport("example/demo"))
     assert isinstance(report, dict)
     assert report["path"] == str(fleet / "example" / "demo")
+    service.close()
+
+
+def test_audit_reports_shared_stash_once_across_linked_worktrees(
+    fleet: Path, tmp_path: Path
+) -> None:
+    repository = fleet / "example" / "demo"
+    linked = fleet / "example" / "demo-linked"
+    subprocess.run(
+        ("git", "-C", str(repository), "worktree", "add", "-b", "linked", str(linked)),
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    (repository / "saved.txt").write_text("saved\n", encoding="utf-8")
+    subprocess.run(
+        ("git", "-C", str(repository), "stash", "push", "-u", "-m", "saved"),
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+
+    service = AuditService(tmp_path / "state")
+    service.execute(AuditFleet(fleet, workers=2))
+    findings = service.query(Findings(code="STASHED_CHANGES"))
+    assert isinstance(findings, list)
+    assert len(findings) == 1
+    assert findings[0]["repository_id"] == "example/demo"
+    assert findings[0]["diagnostic_id"] == "DIAGIT-GIT-008"
+    assert findings[0]["evidence"] == {"audited_worktrees": "2", "count": "1"}
     service.close()
 
 

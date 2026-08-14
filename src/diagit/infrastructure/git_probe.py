@@ -189,6 +189,48 @@ def _git(repo: Path, *args: str, allow_failure: bool = False) -> str:
     return result.stdout.strip() if result.returncode == 0 else ""
 
 
+def _resolved_git_path(repo: Path, value: str) -> Path:
+    path = Path(value)
+    return (path if path.is_absolute() else repo / path).resolve()
+
+
+def shared_stash_findings(repositories: list[Path]) -> dict[Path, audit_pb2.Finding]:
+    """Report repository-level stash state once across audited linked worktrees."""
+    groups: dict[Path, list[tuple[Path, bool]]] = {}
+    for repository in repositories:
+        repo = repository.absolute()
+        common_raw = _git(repo, "rev-parse", "--git-common-dir", allow_failure=True)
+        git_dir_raw = _git(repo, "rev-parse", "--git-dir", allow_failure=True)
+        if not common_raw or not git_dir_raw:
+            continue
+        common_dir = _resolved_git_path(repo, common_raw)
+        git_dir = _resolved_git_path(repo, git_dir_raw)
+        groups.setdefault(common_dir, []).append((repo, git_dir == common_dir))
+
+    findings: dict[Path, audit_pb2.Finding] = {}
+    for worktrees in groups.values():
+        representative, _ = min(
+            worktrees,
+            key=lambda item: (not item[1], str(item[0])),
+        )
+        stash_refs = _git(
+            representative,
+            "stash",
+            "list",
+            "--format=%H",
+            allow_failure=True,
+        ).splitlines()
+        if stash_refs:
+            findings[representative] = finding(
+                "STASHED_CHANGES",
+                evidence={
+                    "count": str(len(stash_refs)),
+                    "audited_worktrees": str(len(worktrees)),
+                },
+            )
+    return findings
+
+
 def _has_local_verify(repo: Path) -> bool:
     if (repo / "scripts" / "verify").exists() or (repo / "scripts" / "verify.sh").exists():
         return True

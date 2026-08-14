@@ -11,6 +11,7 @@ import pytest
 
 from diagit.application.control_service import ControlService
 from diagit.application.service import AuditService
+from diagit.cli import main
 from diagit.control_dsl import AUTHORITY_SCHEMA, load_plan
 from diagit.infrastructure.github import GitHubCliProvider, remote_findings
 from diagit.messages import AuditFleet
@@ -167,6 +168,22 @@ def test_remote_audit_plan_apply_and_rebuild(tmp_path: Path) -> None:
         "PR_MERGEABILITY_UNKNOWN": 1,
     }
     assert summary["diagnostic_ids"]["DIAGIT-PR-006"] == 1
+    findings = service.organization_findings("subactor")
+    assert [item["code"] for item in findings] == [
+        "EXTRA_REMOTE_BRANCHES",
+        "OPEN_PULL_REQUEST",
+        "PR_CHECKS_MISSING",
+        "PR_MERGEABILITY_UNKNOWN",
+    ]
+    assert all(item["repository_id"] == "subactor/core" for item in findings)
+    assert service.organization_findings(
+        "subactor", severity="SEVERITY_WARNING", limit=1, offset=1
+    )[0]["code"] == "OPEN_PULL_REQUEST"
+    assert service.organization_findings("subactor", code="OPEN_PULL_REQUEST")[0][
+        "diagnostic_id"
+    ] == "DIAGIT-PR-001"
+    with pytest.raises(ValueError, match="unknown severity"):
+        service.organization_findings("subactor", severity="urgent")
     plan_path = tmp_path / "governance.json"
     generated = service.generate_governance_plan("subactor", plan_path)
     assert generated["action_count"] == 2
@@ -185,6 +202,44 @@ def test_remote_audit_plan_apply_and_rebuild(tmp_path: Path) -> None:
     service.projection.rebuild(service.store.events())
     assert service.organization_summary("subactor")["repository_count"] == 1
     service.close()
+
+
+def test_remote_findings_cli_reads_projected_audit(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    state_dir = tmp_path / "state"
+    service = ControlService(state_dir, FakeGitHub())
+    service.audit_organization("subactor")
+    service.close()
+
+    assert main(
+        [
+            "--state-dir",
+            str(state_dir),
+            "remote",
+            "findings",
+            "--organization",
+            "subactor",
+            "--code",
+            "OPEN_PULL_REQUEST",
+        ]
+    ) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert len(payload) == 1
+    assert payload[0]["repository_id"] == "subactor/core"
+    assert payload[0]["code"] == "OPEN_PULL_REQUEST"
+
+    assert main(
+        [
+            "--state-dir",
+            str(state_dir),
+            "uri",
+            "diagit://github/subactor/query/findings?code=PR_CHECKS_MISSING",
+        ]
+    ) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert len(payload) == 1
+    assert payload[0]["code"] == "PR_CHECKS_MISSING"
 
 
 def test_repair_plan_submits_to_onedev_lifecycle(tmp_path: Path) -> None:

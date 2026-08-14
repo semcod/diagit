@@ -209,6 +209,15 @@ def validate_process_envelope(plan: audit_pb2.ControlPlan) -> None:
         raise ControlPlanError("independent EQL validation is not declared")
 
 
+def _plan_blocker(
+    item: audit_pb2.Finding, repository_id: str
+) -> audit_pb2.Finding:
+    blocker = audit_pb2.Finding()
+    blocker.CopyFrom(item)
+    blocker.evidence["repository"] = repository_id
+    return blocker
+
+
 def governance_plan(
     organization: str,
     source_run_id: str,
@@ -221,7 +230,10 @@ def governance_plan(
     blockers: list[audit_pb2.Finding] = []
     for snapshot in sorted(snapshots, key=lambda item: item.repository_id):
         if snapshot.archived:
-            blockers.extend(snapshot.findings)
+            blockers.extend(
+                _plan_blocker(item, snapshot.repository_id)
+                for item in snapshot.findings
+            )
             continue
         if snapshot.default_branch != "main":
             default = next(
@@ -242,7 +254,9 @@ def governance_plan(
                 )
             else:
                 blockers.extend(
-                    item for item in snapshot.findings if item.code == "DEFAULT_BRANCH_NOT_MAIN"
+                    _plan_blocker(item, snapshot.repository_id)
+                    for item in snapshot.findings
+                    if item.code == "DEFAULT_BRANCH_NOT_MAIN"
                 )
             continue
         merged_branches = {branch.name: branch for branch in snapshot.branches if branch.merged_into_main}
@@ -265,7 +279,7 @@ def governance_plan(
                     continue
                 if not archive_unmerged:
                     blockers.extend(
-                        item
+                        _plan_blocker(item, snapshot.repository_id)
                         for item in snapshot.findings
                         if item.code == "UNMERGED_REMOTE_BRANCH"
                         and item.evidence.get("branch") == branch.name

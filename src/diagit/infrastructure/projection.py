@@ -426,6 +426,59 @@ class Projection:
             ],
         }
 
+    def organization_findings(
+        self,
+        organization: str,
+        code: str | None = None,
+        severity: str | None = None,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> list[dict[str, Any]]:
+        if not 1 <= limit <= 1000:
+            raise ValueError("findings limit must be between 1 and 1000")
+        if offset < 0:
+            raise ValueError("findings offset must not be negative")
+        severity_value: int | None = None
+        if severity:
+            try:
+                severity_value = audit_pb2.Severity.Value(severity.upper())
+            except ValueError as exc:
+                raise ValueError(f"unknown severity: {severity}") from exc
+        latest = self.latest_organization(organization)
+        if latest is None:
+            return []
+        _, snapshots = latest
+        findings = [
+            (snapshot.repository_id, item)
+            for snapshot in snapshots
+            for item in snapshot.findings
+            if (not code or item.code == code)
+            and (severity_value is None or item.severity == severity_value)
+        ]
+        findings.sort(
+            key=lambda pair: (
+                -pair[1].severity,
+                pair[0],
+                pair[1].code,
+                pair[1].fingerprint,
+            )
+        )
+        return [
+            {
+                "repository_id": repository_id,
+                "code": item.code,
+                "message": item.message,
+                "fingerprint": item.fingerprint,
+                "severity": audit_pb2.Severity.Name(item.severity),
+                "diagnostic_id": item.diagnostic_id,
+                "category": item.category,
+                "error_class": item.error_class,
+                "retryable": item.retryable,
+                "evidence": dict(item.evidence),
+            }
+            for repository_id, item in findings[offset : offset + limit]
+        ]
+
     def control_plan_state(self, plan_id: str) -> tuple[str, str] | None:
         row = self.connection.execute(
             "SELECT digest, status FROM control_plans WHERE plan_id=?", (plan_id,)

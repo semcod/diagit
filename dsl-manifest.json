@@ -51,7 +51,7 @@
     {"path": "src/diagit/dsl.py", "role": "parser-contract", "digest": "sha256:6009384b6cc28e202f8df3cbb644b7f7204de02c7ad14e95b4bddc345206e622"},
     {"path": "src/diagit/api.py", "role": "serializer-contract", "digest": "sha256:1f3efc12936b995cd2896e4ba5296afd113b804fa317da997fd3c3eb2cbcc234"},
     {"path": "src/diagit/shell.py", "role": "parser-contract", "digest": "sha256:6003f2cd5b8be72754d6b0988b83d1f186c4929770e6789063b034e555c6e83e"},
-    {"path": "src/diagit/cli.py", "role": "parser-contract", "digest": "sha256:d6e7de0a198704a8f4dca82d366ad99584b4bc15bfdadd6768b5506c8536c2ca"},
+    {"path": "src/diagit/cli.py", "role": "parser-contract", "digest": "sha256:e24a81315a8f0c9b3a030d4b983f12b4ac1a38373d0b18bb71c396d935753653"},
     {"path": "proto/diagit/v1/audit.proto", "role": "schema", "digest": "sha256:534ee3535a69c93dadf3b820ed063df89e9ce6bf7163d333900a92a7ee41e76b"},
     {"path": "src/diagit/infrastructure/event_store.py", "role": "serializer-contract", "digest": "sha256:7cbdfdd70c540a98f6db9b184556c4977becfc313feb576d8e726c9db9e2eec4"},
     {"path": "scripts/verify-dsl", "role": "profile", "digest": "sha256:f133890cf8417f4e664d06fa7e206aa072601c14b00d1fa099e79f3f96c815da"},
