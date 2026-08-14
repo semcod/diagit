@@ -39,6 +39,8 @@ diagit diagnostics show DIRTY_WORKTREE
 diagit uri 'diagit://fleet/query/summary'
 diagit remote audit --organization subactor
 diagit remote summary --organization subactor
+diagit remote findings --organization subactor --severity SEVERITY_ERROR
+diagit uri 'diagit://github/subactor/query/findings?code=PR_CHECKS_FAILED'
 diagit plan governance --organization subactor --output governance.json
 diagit plan repairs --organization subactor --output-dir repair-plans
 diagit plan fleet-repairs --organization subactor \
@@ -73,6 +75,10 @@ repository name. Both forms accept shell-style globs.
 when a root contains both direct worktrees and organization directories. A
 selected candidate whose Git marker cannot be read remains visible as a typed
 `PROBE_FAILED` result instead of disappearing from audit coverage.
+
+Git stash storage is shared by linked worktrees. A fleet audit groups worktrees
+by their common Git directory and emits one `STASHED_CHANGES` warning on the
+primary, or otherwise deterministic representative, worktree.
 
 ## Operator service
 
@@ -117,8 +123,8 @@ Remote pull requests are classified independently of the generic
 `OPEN_PULL_REQUEST` finding. The registry distinguishes green mergeable PRs,
 failed, pending or missing checks, merge conflicts, unknown mergeability, and
 drafts stale for at least 30 days. A green unmerged PR is always emitted as
-`PR_GREEN_REQUIRES_MERGE` and cannot be archived by the governance cleanup
-policy.
+`PR_GREEN_MERGEABLE`. If archive cleanup is requested, the generated plan adds
+`PR_GREEN_REQUIRES_MERGE` as a blocker instead of archiving that branch.
 
 ## Architecture
 

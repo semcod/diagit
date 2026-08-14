@@ -11,6 +11,7 @@ from diagit.messages import (
     AuditOrganization,
     Findings,
     FleetSummary,
+    OrganizationFindings,
     OrganizationSummary,
     RebuildProjection,
     RecommendForgeProvider,
@@ -22,6 +23,7 @@ Process = (
     | AuditOrganization
     | RebuildProjection
     | FleetSummary
+    | OrganizationFindings
     | OrganizationSummary
     | RepositoryReport
     | Findings
@@ -80,4 +82,14 @@ def parse_process_uri(uri: str) -> Process:
         return AuditOrganization(parts[0])
     if parsed.netloc == "github" and parts[1:] == ("query", "summary") and len(parts) == 3 and not query:
         return OrganizationSummary(parts[0])
+    if parsed.netloc == "github" and parts[1:] == ("query", "findings") and len(parts) == 3:
+        if set(query) - {"code", "severity", "limit", "offset"}:
+            raise InvalidProcessUri("unsupported findings query parameter")
+        return OrganizationFindings(
+            organization=parts[0],
+            code=query.get("code", [None])[0],
+            severity=query.get("severity", [None])[0],
+            limit=int(query.get("limit", ["100"])[0]),
+            offset=int(query.get("offset", ["0"])[0]),
+        )
     raise InvalidProcessUri("URI is not in the diagit process catalog")

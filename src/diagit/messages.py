@@ -51,6 +51,15 @@ class OrganizationSummary:
 
 
 @dataclass(frozen=True)
+class OrganizationFindings:
+    organization: str
+    code: str | None = None
+    severity: str | None = None
+    limit: int = 100
+    offset: int = 0
+
+
+@dataclass(frozen=True)
 class GenerateGovernancePlan:
     organization: str
     output: Path

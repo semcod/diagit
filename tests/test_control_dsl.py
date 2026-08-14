@@ -71,6 +71,9 @@ def test_governance_plan_blocks_unmerged_branch_and_pull_request() -> None:
         "OPEN_PR_REQUIRES_VALIDATION",
         "UNMERGED_REMOTE_BRANCH",
     }
+    assert {item.evidence["repository"] for item in plan.blockers} == {
+        "subactor/core"
+    }
 
 
 def test_governance_can_archive_unmerged_branch_before_delete_and_close() -> None:
@@ -118,6 +121,7 @@ def test_green_unmerged_pull_request_is_never_archived() -> None:
     plan = governance_plan("subactor", "run-1", [snapshot], archive_unmerged=True)
     assert not plan.actions
     assert [item.code for item in plan.blockers] == ["PR_GREEN_REQUIRES_MERGE"]
+    assert plan.blockers[0].evidence["repository"] == "subactor/core"
 
 
 def test_plan_digest_detects_tampering(tmp_path: Path) -> None:

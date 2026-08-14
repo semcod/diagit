@@ -9,6 +9,7 @@
     {"id":"DIAGIT-GIT-005","code":"NO_UPSTREAM","category":"git-remote","severity":"INFO","error_class":"configuration","retryable":false,"message":"Current branch has no upstream."},
     {"id":"DIAGIT-GIT-006","code":"AHEAD_OF_UPSTREAM","category":"git-remote","severity":"WARNING","error_class":"state","retryable":false,"message":"Local branch contains commits absent from its locally known upstream."},
     {"id":"DIAGIT-GIT-007","code":"BEHIND_UPSTREAM","category":"git-remote","severity":"WARNING","error_class":"state","retryable":true,"message":"Local branch lacks commits present in its locally known upstream."},
+    {"id":"DIAGIT-GIT-008","code":"STASHED_CHANGES","category":"git-state","severity":"WARNING","error_class":"state","retryable":false,"message":"Repository has entries in Git's shared stash storage that require review."},
     {"id":"DIAGIT-META-001","code":"NO_README","category":"repository-metadata","severity":"WARNING","error_class":"policy","retryable":false,"message":"Repository has no root README."},
     {"id":"DIAGIT-META-002","code":"NO_LICENSE","category":"repository-metadata","severity":"INFO","error_class":"policy","retryable":false,"message":"Repository has no root license file."},
     {"id":"DIAGIT-CI-001","code":"NO_CI_OR_LOCAL_VERIFY","category":"verification","severity":"WARNING","error_class":"configuration","retryable":false,"message":"Repository declares neither a GitHub workflow nor a local verification entry point."},
