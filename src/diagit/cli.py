@@ -23,6 +23,7 @@ from diagit.messages import (
     AuditOrganization,
     Findings,
     FleetSummary,
+    OrganizationFindings,
     OrganizationSummary,
     RebuildProjection,
     RecommendForgeProvider,
@@ -132,6 +133,12 @@ def _parser() -> argparse.ArgumentParser:
     remote_audit.add_argument("--organization", required=True)
     remote_summary = remote_commands.add_parser("summary")
     remote_summary.add_argument("--organization", required=True)
+    remote_findings = remote_commands.add_parser("findings")
+    remote_findings.add_argument("--organization", required=True)
+    remote_findings.add_argument("--code")
+    remote_findings.add_argument("--severity")
+    remote_findings.add_argument("--limit", type=int, default=100)
+    remote_findings.add_argument("--offset", type=int, default=0)
     plan = subparsers.add_parser("plan")
     plan_commands = plan.add_subparsers(dest="plan_command", required=True)
     governance = plan_commands.add_parser("governance")
@@ -238,11 +245,21 @@ def _dispatch(
     raise ValueError("URI does not identify a local audit process")
 
 
-def _control_dispatch(service: ControlService, args: argparse.Namespace) -> dict[str, Any]:
+def _control_dispatch(
+    service: ControlService, args: argparse.Namespace
+) -> dict[str, Any] | list[dict[str, Any]]:
     if args.command == "remote":
         if args.remote_command == "audit":
             return service.audit_organization(args.organization)
-        return service.organization_summary(args.organization)
+        if args.remote_command == "summary":
+            return service.organization_summary(args.organization)
+        return service.organization_findings(
+            args.organization,
+            code=args.code,
+            severity=args.severity,
+            limit=args.limit,
+            offset=args.offset,
+        )
     if args.command == "plan":
         if args.plan_command == "governance":
             return service.generate_governance_plan(
@@ -278,6 +295,14 @@ def _control_dispatch(service: ControlService, args: argparse.Namespace) -> dict
         return service.audit_organization(process.organization)
     if isinstance(process, OrganizationSummary):
         return service.organization_summary(process.organization)
+    if isinstance(process, OrganizationFindings):
+        return service.organization_findings(
+            process.organization,
+            code=process.code,
+            severity=process.severity,
+            limit=process.limit,
+            offset=process.offset,
+        )
     raise ValueError("URI does not identify a remote control process")
 
 

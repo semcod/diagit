@@ -17,6 +17,7 @@ from diagit.infrastructure.git_probe import (
     discover_repositories,
     inspect_repository,
     repository_identifier,
+    shared_stash_findings,
 )
 from diagit.infrastructure.projection import Projection
 from diagit.messages import AuditFleet, Findings, FleetSummary, RebuildProjection, RepositoryReport
@@ -87,6 +88,11 @@ class AuditService:
                 snapshots.append(snapshot)
                 if progress is not None:
                     progress(completed, len(repositories), snapshot.repository_id)
+        stash_findings = shared_stash_findings(repositories)
+        for snapshot in snapshots:
+            stash_finding = stash_findings.get(Path(snapshot.path).absolute())
+            if stash_finding is not None:
+                snapshot.findings.append(stash_finding)
         snapshots.sort(key=lambda item: item.repository_id)
         events = [
             audit_pb2.AuditEvent(

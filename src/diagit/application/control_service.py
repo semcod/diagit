@@ -129,6 +129,23 @@ class ControlService:
     def organization_summary(self, organization: str) -> dict[str, Any]:
         return self.projection.organization_summary(organization)
 
+    def organization_findings(
+        self,
+        organization: str,
+        *,
+        code: str | None = None,
+        severity: str | None = None,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> list[dict[str, Any]]:
+        return self.projection.organization_findings(
+            organization,
+            code=code,
+            severity=severity,
+            limit=limit,
+            offset=offset,
+        )
+
     def generate_governance_plan(
         self,
         organization: str,

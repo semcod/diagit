@@ -10,6 +10,7 @@ from diagit.messages import (
     AuditOrganization,
     Findings,
     FleetSummary,
+    OrganizationFindings,
     OrganizationSummary,
     RebuildProjection,
     RecommendForgeProvider,
@@ -23,6 +24,11 @@ def test_uri_catalog_maps_to_messages() -> None:
     assert parse_process_uri("diagit://projection/rebuild") == RebuildProjection()
     assert parse_process_uri("diagit://github/subactor/audit") == AuditOrganization("subactor")
     assert parse_process_uri("diagit://github/subactor/query/summary") == OrganizationSummary("subactor")
+    assert parse_process_uri(
+        "diagit://github/subactor/query/findings?severity=SEVERITY_ERROR&limit=5&offset=10"
+    ) == OrganizationFindings(
+        "subactor", severity="SEVERITY_ERROR", limit=5, offset=10
+    )
     assert parse_process_uri(
         "diagit://fleet/query/findings?code=NO_LICENSE&limit=5&offset=10"
     ) == Findings(
