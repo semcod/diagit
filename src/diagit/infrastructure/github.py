@@ -17,72 +17,9 @@ from diagit.v1 import audit_pb2
 
 _OWNER = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})")
 _REPOSITORY = re.compile(r"[A-Za-z0-9_.-]{1,100}")
-
-_ORGANIZATION_QUERY = """
-query($organization: String!) {
-  organization(login: $organization) {
-    repositories(first: 100, orderBy: {field: NAME, direction: ASC}) {
-      totalCount
-      pageInfo { hasNextPage }
-      nodes {
-        name isArchived
-        defaultBranchRef { name }
-        refs(refPrefix: "refs/heads/", first: 100) {
-          totalCount pageInfo { hasNextPage endCursor }
-          nodes { name target { oid } }
-        }
-        pullRequests(states: OPEN, first: 100, orderBy: {field: CREATED_AT, direction: ASC}) {
-          totalCount pageInfo { hasNextPage endCursor }
-          nodes {
-            number title isDraft url headRefName baseRefName headRefOid
-            mergeable mergeStateStatus reviewDecision createdAt updatedAt
-          }
-        }
-      }
-    }
-  }
-}
-"""
-
-_REPOSITORY_REFS_PAGE_QUERY = """
-query($owner: String!, $repository: String!, $after: String!) {
-  repository(owner: $owner, name: $repository) {
-    refs(refPrefix: "refs/heads/", first: 100, after: $after) {
-      pageInfo { hasNextPage endCursor }
-      nodes { name target { oid } }
-    }
-  }
-}
-"""
-
-_REPOSITORY_PULLS_PAGE_QUERY = """
-query($owner: String!, $repository: String!, $after: String!) {
-  repository(owner: $owner, name: $repository) {
-    pullRequests(states: OPEN, first: 100, after: $after, orderBy: {field: CREATED_AT, direction: ASC})
-    {
-      pageInfo { hasNextPage endCursor }
-      nodes {
-        number title isDraft url headRefName baseRefName headRefOid
-        mergeable mergeStateStatus reviewDecision createdAt updatedAt
-      }
-    }
-  }
-}
-"""
-
-_REPOSITORY_PULL_DETAILS_QUERY = """
-query($owner: String!, $repository: String!, $after: String) {
-  repository(owner: $owner, name: $repository) {
-    pullRequests(states: OPEN, first: 20, after: $after, orderBy: {field: CREATED_AT, direction: ASC}) {
-      pageInfo { hasNextPage endCursor }
-      nodes {
-        number
-        commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
-      }
-    }
-  }
-}
-"""
+_SHA = re.compile(r"[0-9a-fA-F]{40,64}")
+_PAGE_SIZE = 100
+_MAX_CONNECTION_ITEMS = 10_000
 
 
 class GitHubError(RuntimeError):
@@ -131,13 +68,129 @@ def _validate_ref_name(value: str, *, kind: str) -> None:
         raise GitHubError(f"invalid {kind} ref: {value!r}")
 
 
-def _pull_check_state(row: dict[str, object]) -> str:
-    commits = row.get("commits")
-    commit_nodes = commits.get("nodes", []) if isinstance(commits, dict) else []
-    latest = commit_nodes[-1] if isinstance(commit_nodes, list) and commit_nodes else None
-    commit = latest.get("commit") if isinstance(latest, dict) else None
-    rollup = commit.get("statusCheckRollup") if isinstance(commit, dict) else None
-    return str(rollup.get("state", "")) if isinstance(rollup, dict) else ""
+def _json_payload(raw: str, *, context: str) -> object:
+    try:
+        return json.loads(raw)
+    except (json.JSONDecodeError, TypeError) as exc:
+        raise GitHubError(f"invalid GitHub REST response for {context}") from exc
+
+
+def _json_object(raw: str, *, context: str) -> dict[str, object]:
+    payload = _json_payload(raw, context=context)
+    if not isinstance(payload, dict):
+        raise GitHubError(f"unexpected GitHub REST object for {context}")
+    return payload
+
+
+def _json_rows(raw: str, *, context: str) -> list[dict[str, object]]:
+    payload = _json_payload(raw, context=context)
+    if not isinstance(payload, list) or any(not isinstance(row, dict) for row in payload):
+        raise GitHubError(f"unexpected GitHub REST collection for {context}")
+    return payload
+
+
+def _mergeable(value: object) -> str:
+    if value is True:
+        return "MERGEABLE"
+    if value is False:
+        return "CONFLICTING"
+    return "UNKNOWN"
+
+
+def _branch_snapshot(row: dict[str, object], *, repository_id: str) -> audit_pb2.BranchSnapshot:
+    name = row.get("name")
+    commit = row.get("commit")
+    head_sha = commit.get("sha") if isinstance(commit, dict) else None
+    if not isinstance(name, str):
+        raise GitHubError(f"branch name is unavailable: {repository_id}")
+    _validate_ref_name(name, kind="branch")
+    if not isinstance(head_sha, str) or not _SHA.fullmatch(head_sha):
+        raise GitHubError(f"branch head is invalid: {repository_id}:{name}")
+    return audit_pb2.BranchSnapshot(name=name, head_sha=head_sha)
+
+
+def _review_decision(
+    reviews: Sequence[dict[str, object]], *, requested_reviewers: object, requested_teams: object
+) -> str:
+    latest: dict[str, tuple[tuple[str, int, int], str]] = {}
+    for position, review in enumerate(reviews):
+        state = str(review.get("state") or "").upper()
+        if state not in {"APPROVED", "CHANGES_REQUESTED", "DISMISSED"}:
+            continue
+        user = review.get("user")
+        reviewer = str(user.get("login") or user.get("id") or "") if isinstance(user, dict) else ""
+        if not reviewer:
+            raise GitHubError("pull request review is missing its reviewer identity")
+        submitted_at = str(review.get("submitted_at") or "")
+        review_id = review.get("id")
+        rank = (submitted_at, review_id if isinstance(review_id, int) else -1, position)
+        if reviewer not in latest or rank > latest[reviewer][0]:
+            latest[reviewer] = (rank, state)
+    decisions = {state for _, state in latest.values()}
+    if "CHANGES_REQUESTED" in decisions:
+        return "CHANGES_REQUESTED"
+    if (
+        isinstance(requested_reviewers, list)
+        and requested_reviewers
+        or isinstance(requested_teams, list)
+        and requested_teams
+    ):
+        return "REVIEW_REQUIRED"
+    if "APPROVED" in decisions:
+        return "APPROVED"
+    return ""
+
+
+def _check_rollup_state(
+    check_runs: Sequence[dict[str, object]], statuses: Sequence[dict[str, object]]
+) -> str:
+    observed: set[str] = set()
+    failure_conclusions = {
+        "action_required",
+        "cancelled",
+        "failure",
+        "stale",
+        "startup_failure",
+        "timed_out",
+    }
+    success_conclusions = {"neutral", "skipped", "success"}
+    for check in check_runs:
+        status = str(check.get("status") or "").lower()
+        conclusion = str(check.get("conclusion") or "").lower()
+        if status != "completed":
+            observed.add("PENDING")
+        elif conclusion in failure_conclusions:
+            observed.add("FAILURE")
+        elif conclusion in success_conclusions:
+            observed.add("SUCCESS")
+        else:
+            observed.add("ERROR")
+    # This REST collection is newest-first. Only the latest state for a context
+    # contributes to GitHub's combined status; retaining historical failures
+    # would incorrectly mark a subsequently repaired commit as failed.
+    seen_contexts: set[str] = set()
+    for status_row in statuses:
+        context = status_row.get("context")
+        if not isinstance(context, str) or not context:
+            raise GitHubError("GitHub commit status is missing its context")
+        if context in seen_contexts:
+            continue
+        seen_contexts.add(context)
+        state = str(status_row.get("state") or "").lower()
+        if state == "failure":
+            observed.add("FAILURE")
+        elif state == "error":
+            observed.add("ERROR")
+        elif state == "pending":
+            observed.add("PENDING")
+        elif state == "success":
+            observed.add("SUCCESS")
+        else:
+            raise GitHubError(f"unknown GitHub commit status state: {state or '<empty>'}")
+    for state in ("FAILURE", "ERROR", "PENDING", "SUCCESS"):
+        if state in observed:
+            return state
+    return ""
 
 
 class GitHubCliProvider:
@@ -182,147 +235,158 @@ class GitHubCliProvider:
             raise GitHubError((result.stderr.strip() or f"gh exited {result.returncode}")[:1000])
         return result.stdout if result.returncode == 0 else ""
 
-    def _remaining_connection_nodes(
-        self,
-        *,
-        owner: str,
-        repository: str,
-        connection: str,
-        page_info: dict[str, object],
-    ) -> list[dict[str, object]]:
-        nodes: list[dict[str, object]] = []
-        query = (
-            _REPOSITORY_REFS_PAGE_QUERY
-            if connection == "refs"
-            else _REPOSITORY_PULLS_PAGE_QUERY
-        )
-        while page_info.get("hasNextPage"):
-            cursor = page_info.get("endCursor")
-            if not isinstance(cursor, str) or not cursor:
-                raise GitHubError(f"missing pagination cursor for {owner}/{repository}:{connection}")
-            payload = json.loads(
-                self._run(
-                    (
-                        "api",
-                        "graphql",
-                        "-f",
-                        f"query={query}",
-                        "-F",
-                        f"owner={owner}",
-                        "-F",
-                        f"repository={repository}",
-                        "-F",
-                        f"after={cursor}",
-                    )
-                )
-            )
-            repository_data = payload.get("data", {}).get("repository")
-            page = repository_data.get(connection) if isinstance(repository_data, dict) else None
-            if not isinstance(page, dict):
-                raise GitHubError(f"pagination failed for {owner}/{repository}:{connection}")
-            nodes.extend(node for node in page.get("nodes", []) if isinstance(node, dict))
-            page_info = page.get("pageInfo") or {}
-        return nodes
+    @staticmethod
+    def _page_endpoint(endpoint: str, *, page: int) -> str:
+        separator = "&" if "?" in endpoint else "?"
+        return f"{endpoint}{separator}per_page={_PAGE_SIZE}&page={page}"
 
-    def _pull_check_states(self, *, owner: str, repository: str) -> dict[int, str]:
-        states: dict[int, str] = {}
-        cursor: str | None = None
+    def _rest_array_page(
+        self, endpoint: str, *, page: int, context: str
+    ) -> list[dict[str, object]]:
+        raw = self._run(("api", self._page_endpoint(endpoint, page=page)))
+        return _json_rows(raw, context=context)
+
+    def _rest_array(
+        self,
+        endpoint: str,
+        *,
+        context: str,
+        max_items: int = _MAX_CONNECTION_ITEMS,
+    ) -> list[dict[str, object]]:
+        rows: list[dict[str, object]] = []
+        page = 1
         while True:
-            args: list[str] = [
-                "api",
-                "graphql",
-                "-f",
-                f"query={_REPOSITORY_PULL_DETAILS_QUERY}",
-                "-F",
-                f"owner={owner}",
-                "-F",
-                f"repository={repository}",
-            ]
-            if cursor is not None:
-                args.extend(("-F", f"after={cursor}"))
-            payload = json.loads(self._run(tuple(args)))
-            repository_data = payload.get("data", {}).get("repository")
-            page = repository_data.get("pullRequests") if isinstance(repository_data, dict) else None
-            if not isinstance(page, dict):
-                raise GitHubError(f"pull request detail pagination failed for {owner}/{repository}")
-            for row in page.get("nodes", []):
-                if isinstance(row, dict):
-                    states[int(row["number"])] = _pull_check_state(row)
-            page_info = page.get("pageInfo") or {}
-            if not page_info.get("hasNextPage"):
-                return states
-            next_cursor = page_info.get("endCursor")
-            if not isinstance(next_cursor, str) or not next_cursor:
-                raise GitHubError(f"missing pull request detail cursor for {owner}/{repository}")
-            cursor = next_cursor
+            current = self._rest_array_page(endpoint, page=page, context=context)
+            if len(rows) + len(current) > max_items:
+                raise GitHubError(f"{context} exceeds the bounded {max_items}-item audit window")
+            rows.extend(current)
+            if len(current) < _PAGE_SIZE:
+                return rows
+            page += 1
+
+    def _rest_object_items(
+        self,
+        endpoint: str,
+        *,
+        key: str,
+        context: str,
+        max_items: int = _MAX_CONNECTION_ITEMS,
+    ) -> list[dict[str, object]]:
+        rows: list[dict[str, object]] = []
+        page = 1
+        while True:
+            raw = self._run(("api", self._page_endpoint(endpoint, page=page)))
+            payload = _json_object(raw, context=context)
+            current = payload.get(key)
+            if not isinstance(current, list) or any(not isinstance(row, dict) for row in current):
+                raise GitHubError(f"unexpected GitHub REST collection for {context}")
+            if len(rows) + len(current) > max_items:
+                raise GitHubError(f"{context} exceeds the bounded {max_items}-item audit window")
+            rows.extend(current)
+            if len(current) < _PAGE_SIZE:
+                return rows
+            page += 1
+
+    def _pull_snapshot(
+        self, *, owner: str, repository: str, number: int
+    ) -> audit_pb2.PullRequestSnapshot | None:
+        identity = f"{owner}/{repository}#{number}"
+        detail = _json_object(
+            self._run(("api", f"repos/{owner}/{repository}/pulls/{number}")), context=identity
+        )
+        if detail.get("number") != number:
+            raise GitHubError(f"pull request identity changed: {identity}")
+        if detail.get("state") != "open":
+            return None
+        head = detail.get("head")
+        base = detail.get("base")
+        if not isinstance(head, dict) or not isinstance(base, dict):
+            raise GitHubError(f"pull request refs are unavailable: {identity}")
+        head_sha = str(head.get("sha") or "")
+        if not _SHA.fullmatch(head_sha):
+            raise GitHubError(f"pull request head is invalid: {identity}")
+        reviews = self._rest_array(
+            f"repos/{owner}/{repository}/pulls/{number}/reviews",
+            context=f"reviews for {identity}",
+        )
+        encoded_sha = quote(head_sha, safe="")
+        check_runs = self._rest_object_items(
+            f"repos/{owner}/{repository}/commits/{encoded_sha}/check-runs?filter=latest",
+            key="check_runs",
+            context=f"check runs for {identity}",
+        )
+        statuses = self._rest_array(
+            f"repos/{owner}/{repository}/commits/{encoded_sha}/statuses",
+            context=f"commit statuses for {identity}",
+        )
+        merge_state = detail.get("mergeable_state")
+        return audit_pb2.PullRequestSnapshot(
+            number=number,
+            title=str(detail.get("title") or ""),
+            head_branch=str(head.get("ref") or ""),
+            head_sha=head_sha,
+            base_branch=str(base.get("ref") or ""),
+            draft=bool(detail.get("draft")),
+            url=str(detail.get("html_url") or ""),
+            mergeable=_mergeable(detail.get("mergeable")),
+            merge_state_status=str(merge_state).upper() if isinstance(merge_state, str) else "",
+            check_state=_check_rollup_state(check_runs, statuses),
+            created_at=str(detail.get("created_at") or ""),
+            updated_at=str(detail.get("updated_at") or ""),
+            review_decision=_review_decision(
+                reviews,
+                requested_reviewers=detail.get("requested_reviewers"),
+                requested_teams=detail.get("requested_teams"),
+            ),
+        )
 
     def audit_organization(self, organization: str) -> list[audit_pb2.RemoteRepositorySnapshot]:
         if not _OWNER.fullmatch(organization):
             raise GitHubError(f"invalid organization: {organization}")
-        payload = json.loads(
-            self._run(
-                ("api", "graphql", "-f", f"query={_ORGANIZATION_QUERY}", "-F", f"organization={organization}")
-            )
+        repositories_endpoint = (
+            f"orgs/{organization}/repos?type=all&sort=full_name&direction=asc"
         )
-        repositories = payload.get("data", {}).get("organization", {}).get("repositories")
-        if not isinstance(repositories, dict):
-            raise GitHubError(f"organization is unavailable: {organization}")
-        if repositories.get("pageInfo", {}).get("hasNextPage"):
+        repositories = self._rest_array_page(
+            repositories_endpoint, page=1, context=f"repositories for {organization}"
+        )
+        if len(repositories) > _PAGE_SIZE or (
+            len(repositories) == _PAGE_SIZE
+            and self._rest_array_page(
+                repositories_endpoint, page=2, context=f"repositories for {organization}"
+            )
+        ):
             raise GitHubError("organization exceeds the bounded 100-repository audit window")
         snapshots: list[audit_pb2.RemoteRepositorySnapshot] = []
-        for row in repositories.get("nodes", []):
-            refs = row.get("refs") or {}
-            pulls = row.get("pullRequests") or {}
-            owner, repository = organization, row["name"]
-            branch_rows = list(refs.get("nodes", []))
-            branch_rows.extend(
-                self._remaining_connection_nodes(
-                    owner=owner,
-                    repository=repository,
-                    connection="refs",
-                    page_info=refs.get("pageInfo") or {},
-                )
+        for row in repositories:
+            repository_name = row.get("name")
+            if not isinstance(repository_name, str) or not _REPOSITORY.fullmatch(repository_name):
+                raise GitHubError(f"invalid repository returned for organization: {organization}")
+            owner, repository = organization, repository_name
+            branch_rows = self._rest_array(
+                f"repos/{owner}/{repository}/branches",
+                context=f"branches for {owner}/{repository}",
             )
-            pull_rows = list(pulls.get("nodes", []))
-            pull_rows.extend(
-                self._remaining_connection_nodes(
-                    owner=owner,
-                    repository=repository,
-                    connection="pullRequests",
-                    page_info=pulls.get("pageInfo") or {},
-                )
+            pull_rows = self._rest_array(
+                f"repos/{owner}/{repository}/pulls?state=open&sort=created&direction=asc",
+                context=f"open pull requests for {owner}/{repository}",
             )
-            pull_check_states = (
-                self._pull_check_states(owner=owner, repository=repository) if pull_rows else {}
-            )
+            pulls: list[audit_pb2.PullRequestSnapshot] = []
+            for pull_row in pull_rows:
+                number = pull_row.get("number")
+                if not isinstance(number, int) or number < 1:
+                    raise GitHubError(f"invalid pull request returned for {owner}/{repository}")
+                pull = self._pull_snapshot(owner=owner, repository=repository, number=number)
+                if pull is not None:
+                    pulls.append(pull)
             snapshot = audit_pb2.RemoteRepositorySnapshot(
-                repository_id=f"{organization}/{row['name']}",
-                default_branch=(row.get("defaultBranchRef") or {}).get("name", ""),
-                archived=bool(row.get("isArchived")),
+                repository_id=f"{organization}/{repository}",
+                default_branch=str(row.get("default_branch") or ""),
+                archived=bool(row.get("archived")),
                 branches=[
-                    audit_pb2.BranchSnapshot(
-                        name=branch["name"], head_sha=(branch.get("target") or {}).get("oid", "")
-                    )
+                    _branch_snapshot(branch, repository_id=f"{organization}/{repository}")
                     for branch in branch_rows
                 ],
-                open_pull_requests=[
-                    audit_pb2.PullRequestSnapshot(
-                        number=pull["number"],
-                        title=pull.get("title", ""),
-                        head_branch=pull.get("headRefName", ""),
-                        head_sha=pull.get("headRefOid", ""),
-                        base_branch=pull.get("baseRefName", ""),
-                        draft=bool(pull.get("isDraft")),
-                        url=pull.get("url", ""),
-                        mergeable=pull.get("mergeable", ""),
-                        merge_state_status=pull.get("mergeStateStatus", ""),
-                        check_state=pull_check_states.get(int(pull["number"]), ""),
-                        created_at=pull.get("createdAt", ""),
-                        updated_at=pull.get("updatedAt", ""),
-                        review_decision=pull.get("reviewDecision") or "",
-                    )
-                    for pull in pull_rows
-                ],
+                open_pull_requests=pulls,
             )
             for branch in snapshot.branches:
                 if branch.name == "main" or snapshot.default_branch != "main":

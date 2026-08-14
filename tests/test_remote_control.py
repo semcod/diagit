@@ -143,8 +143,8 @@ def test_github_provider_injects_a_cached_vault_lease_only_into_process_environm
 
     monkeypatch.setattr(subprocess, "run", run)
     provider = GitHubCliProvider(credential_provider=credential)
-    provider._run(("api", "graphql"))
-    provider._run(("api", "graphql"))
+    provider._run(("api", "user"))
+    provider._run(("api", "user"))
     assert leases == ["requested"]
     assert [environment["GH_TOKEN"] for environment in environments] == [
         "provider-token", "provider-token"
@@ -375,60 +375,35 @@ def test_branch_delete_tolerates_bounded_eventual_consistency(monkeypatch: pytes
     assert github.reads == 3
 
 
-def test_remote_audit_paginates_branches_and_keeps_disconnected_history() -> None:
+def test_remote_audit_paginates_branches_and_keeps_disconnected_history(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("diagit.infrastructure.github._PAGE_SIZE", 1)
+    calls: list[tuple[Sequence[str], bool]] = []
+
     class PaginatedGitHub(GitHubCliProvider):
         def _run(self, args: Sequence[str], *, allow_failure: bool = False) -> str:
+            calls.append((args, allow_failure))
             endpoint = next((arg for arg in args if arg.startswith("repos/")), "")
-            if endpoint:
+            if "/compare/" in endpoint:
                 assert allow_failure is True
                 return ""
-            query = next(arg.removeprefix("query=") for arg in args if arg.startswith("query="))
-            if "organization(login:" in query:
-                return json.dumps(
-                    {
-                        "data": {
-                            "organization": {
-                                "repositories": {
-                                    "pageInfo": {"hasNextPage": False},
-                                    "nodes": [
-                                        {
-                                            "name": "core",
-                                            "isArchived": False,
-                                            "defaultBranchRef": {"name": "main"},
-                                            "refs": {
-                                                "pageInfo": {
-                                                    "hasNextPage": True,
-                                                    "endCursor": "cursor-1",
-                                                },
-                                                "nodes": [
-                                                    {"name": "main", "target": {"oid": "a" * 40}}
-                                                ],
-                                            },
-                                            "pullRequests": {
-                                                "pageInfo": {"hasNextPage": False},
-                                                "nodes": [],
-                                            },
-                                        }
-                                    ],
-                                }
-                            }
-                        }
-                    }
-                )
-            return json.dumps(
-                {
-                    "data": {
-                        "repository": {
-                            "refs": {
-                                "pageInfo": {"hasNextPage": False, "endCursor": None},
-                                "nodes": [
-                                    {"name": "orphan", "target": {"oid": "b" * 40}}
-                                ],
-                            }
-                        }
-                    }
-                }
-            )
+            api_endpoint = next(arg for arg in args if "page=" in arg)
+            if api_endpoint.startswith("orgs/subactor/repos"):
+                if "&page=1" in api_endpoint:
+                    return json.dumps(
+                        [{"name": "core", "archived": False, "default_branch": "main"}]
+                    )
+                return "[]"
+            if "/branches?" in api_endpoint:
+                if "&page=1" in api_endpoint:
+                    return json.dumps([{"name": "main", "commit": {"sha": "a" * 40}}])
+                if "&page=2" in api_endpoint:
+                    return json.dumps([{"name": "orphan", "commit": {"sha": "b" * 40}}])
+                return "[]"
+            if "/pulls?" in api_endpoint:
+                return "[]"
+            raise AssertionError(args)
 
     snapshots = PaginatedGitHub().audit_organization("subactor")
     assert [branch.name for branch in snapshots[0].branches] == ["main", "orphan"]
@@ -436,90 +411,90 @@ def test_remote_audit_paginates_branches_and_keeps_disconnected_history() -> Non
     assert orphan.merged_into_main is False
     assert orphan.ahead_of_main == 1
     assert "UNMERGED_REMOTE_BRANCH" in {item.code for item in snapshots[0].findings}
+    assert all("graphql" not in args for args, _ in calls)
 
 
 def test_remote_audit_captures_pull_request_review_decision() -> None:
+    calls: list[Sequence[str]] = []
+
     class ReviewDecisionGitHub(GitHubCliProvider):
         def _run(self, args: Sequence[str], *, allow_failure: bool = False) -> str:
+            calls.append(args)
             endpoint = next((arg for arg in args if arg.startswith("repos/")), "")
-            if endpoint:
+            if "/compare/" in endpoint:
                 assert allow_failure is True
                 return json.dumps({"ahead_by": 1, "behind_by": 0})
-            query = next(arg.removeprefix("query=") for arg in args if arg.startswith("query="))
-            if "organization(login:" in query:
-                assert "reviewDecision" in query
+            if endpoint == "repos/wellmanifest/account-runtime/pulls/1":
                 return json.dumps(
                     {
-                        "data": {
-                            "organization": {
-                                "repositories": {
-                                    "pageInfo": {"hasNextPage": False},
-                                    "nodes": [
-                                        {
-                                            "name": "account-runtime",
-                                            "isArchived": False,
-                                            "defaultBranchRef": {"name": "main"},
-                                            "refs": {
-                                                "pageInfo": {"hasNextPage": False},
-                                                "nodes": [
-                                                    {"name": "main", "target": {"oid": "a" * 40}},
-                                                    {"name": "ticket/001", "target": {"oid": "b" * 40}},
-                                                ],
-                                            },
-                                            "pullRequests": {
-                                                "pageInfo": {"hasNextPage": False},
-                                                "nodes": [
-                                                    {
-                                                        "number": 1,
-                                                        "headRefName": "ticket/001",
-                                                        "headRefOid": "b" * 40,
-                                                        "baseRefName": "main",
-                                                        "mergeable": "MERGEABLE",
-                                                        "mergeStateStatus": "CLEAN",
-                                                        "reviewDecision": "CHANGES_REQUESTED",
-                                                    }
-                                                ],
-                                            },
-                                        }
-                                    ],
-                                }
-                            }
-                        }
+                        "number": 1,
+                        "state": "open",
+                        "title": "Account runtime",
+                        "head": {"ref": "ticket/001", "sha": "b" * 40},
+                        "base": {"ref": "main"},
+                        "mergeable": True,
+                        "mergeable_state": "clean",
+                        "requested_reviewers": [],
+                        "requested_teams": [],
                     }
                 )
-            assert "statusCheckRollup" in query
-            return json.dumps(
-                {
-                    "data": {
-                        "repository": {
-                            "pullRequests": {
-                                "pageInfo": {"hasNextPage": False, "endCursor": None},
-                                "nodes": [
-                                    {
-                                        "number": 1,
-                                        "commits": {
-                                            "nodes": [
-                                                {
-                                                    "commit": {
-                                                        "statusCheckRollup": {"state": "SUCCESS"}
-                                                    }
-                                                }
-                                            ]
-                                        },
-                                    }
-                                ],
-                            }
+            api_endpoint = next((arg for arg in args if "page=" in arg), "")
+            if api_endpoint.startswith("orgs/wellmanifest/repos"):
+                return json.dumps(
+                    [
+                        {
+                            "name": "account-runtime",
+                            "archived": False,
+                            "default_branch": "main",
                         }
+                    ]
+                )
+            if "/branches?" in api_endpoint:
+                return json.dumps(
+                    [
+                        {"name": "main", "commit": {"sha": "a" * 40}},
+                        {"name": "ticket/001", "commit": {"sha": "b" * 40}},
+                    ]
+                )
+            if "/pulls?state=open" in api_endpoint:
+                return json.dumps([{"number": 1}])
+            if "/reviews?" in api_endpoint:
+                return json.dumps(
+                    [
+                        {
+                            "state": "APPROVED",
+                            "user": {"login": "reviewer"},
+                        },
+                        {
+                            "state": "CHANGES_REQUESTED",
+                            "user": {"login": "reviewer"},
+                        },
+                    ]
+                )
+            if "/check-runs?" in api_endpoint:
+                return json.dumps(
+                    {
+                        "total_count": 1,
+                        "check_runs": [{"status": "completed", "conclusion": "success"}],
                     }
-                }
-            )
+                )
+            if "/statuses?" in api_endpoint:
+                return json.dumps(
+                    [
+                        {"context": "native/verify", "state": "success"},
+                        {"context": "native/verify", "state": "failure"},
+                    ]
+                )
+            raise AssertionError(args)
 
     snapshot = ReviewDecisionGitHub().audit_organization("wellmanifest")[0]
 
     assert snapshot.open_pull_requests[0].review_decision == "CHANGES_REQUESTED"
+    assert snapshot.open_pull_requests[0].check_state == "SUCCESS"
     codes = {item.code for item in snapshot.findings}
     assert "PR_CHANGES_REQUESTED" in codes
     assert "PR_GREEN_MERGEABLE" not in codes
+    assert all("graphql" not in args for args in calls)
 
 
 def test_archive_branch_requires_exact_head_and_validates_tag_readback() -> None:
@@ -742,48 +717,65 @@ def test_stale_draft_uses_bounded_age_rule() -> None:
     assert "PR_DRAFT_STALE" in codes
 
 
-def test_pull_check_details_are_fetched_in_bounded_pages() -> None:
+def test_pull_check_details_are_fetched_in_bounded_rest_pages(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("diagit.infrastructure.github._PAGE_SIZE", 1)
+
     class PullDetailsGitHub(GitHubCliProvider):
         def __init__(self) -> None:
-            self.calls = 0
+            self.check_pages: list[int] = []
 
         def _run(self, args: Sequence[str], *, allow_failure: bool = False) -> str:
-            self.calls += 1
-            second = any(item == "after=cursor-1" for item in args)
-            number = 2 if second else 1
-            state = "FAILURE" if second else "SUCCESS"
-            return json.dumps(
-                {
-                    "data": {
-                        "repository": {
-                            "pullRequests": {
-                                "pageInfo": {
-                                    "hasNextPage": not second,
-                                    "endCursor": None if second else "cursor-1",
-                                },
-                                "nodes": [
-                                    {
-                                        "number": number,
-                                        "commits": {
-                                            "nodes": [
-                                                {
-                                                    "commit": {
-                                                        "statusCheckRollup": {"state": state}
-                                                    }
-                                                }
-                                            ]
-                                        },
-                                    }
-                                ],
-                            }
-                        }
+            endpoint = next(arg for arg in args if arg.startswith("repos/"))
+            if endpoint == "repos/subactor/core/pulls/7":
+                return json.dumps(
+                    {
+                        "number": 7,
+                        "state": "open",
+                        "head": {"ref": "fix/rest", "sha": "b" * 40},
+                        "base": {"ref": "main"},
+                        "mergeable": True,
+                        "mergeable_state": "clean",
+                        "requested_reviewers": [],
+                        "requested_teams": [],
                     }
-                }
-            )
+                )
+            if "/reviews?" in endpoint or "/statuses?" in endpoint:
+                return "[]"
+            if "/check-runs?" in endpoint:
+                page = int(endpoint.rsplit("&page=", 1)[1])
+                self.check_pages.append(page)
+                if page == 1:
+                    rows = [{"status": "completed", "conclusion": "success"}]
+                elif page == 2:
+                    rows = [{"status": "completed", "conclusion": "failure"}]
+                else:
+                    rows = []
+                return json.dumps({"total_count": 2, "check_runs": rows})
+            raise AssertionError(args)
 
     github = PullDetailsGitHub()
-    assert github._pull_check_states(owner="subactor", repository="core") == {
-        1: "SUCCESS",
-        2: "FAILURE",
-    }
-    assert github.calls == 2
+    snapshot = github._pull_snapshot(owner="subactor", repository="core", number=7)
+    assert snapshot is not None
+    assert snapshot.check_state == "FAILURE"
+    assert github.check_pages == [1, 2, 3]
+
+
+def test_remote_audit_rejects_organizations_beyond_repository_bound() -> None:
+    class OversizedGitHub(GitHubCliProvider):
+        def _run(self, args: Sequence[str], *, allow_failure: bool = False) -> str:
+            endpoint = next(arg for arg in args if arg.startswith("orgs/"))
+            if "&page=1" in endpoint:
+                return json.dumps(
+                    [
+                        {"name": f"repo-{index}", "archived": False, "default_branch": "main"}
+                        for index in range(100)
+                    ]
+                )
+            return json.dumps([{"name": "repo-100", "archived": False}])
+
+    with pytest.raises(
+        RuntimeError, match="organization exceeds the bounded 100-repository audit window"
+    ):
+        OversizedGitHub().audit_organization("subactor")
