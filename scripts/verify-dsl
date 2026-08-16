@@ -2,6 +2,11 @@
 set -eu
 
 project_dir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+if [ -x "$project_dir/.venv/bin/python" ]; then
+  PATH="$project_dir/.venv/bin:$PATH"
+  export PATH
+fi
+
 validator_root=${WELLMANIFEST_DSL_ROOT:-}
 if [ -z "$validator_root" ]; then
   for candidate in "$project_dir/.wellmanifest-dsl" "$project_dir/../../wellmanifest/dsl"; do
