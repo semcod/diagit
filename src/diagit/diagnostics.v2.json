@@ -2,44 +2,411 @@
   "schema": "diagit.diagnostic-registry/v2",
   "version": 2,
   "diagnostics": [
-    {"id":"DIAGIT-GIT-001","code":"EMPTY_REPOSITORY","category":"git-state","severity":"INFO","error_class":"state","retryable":false,"message":"Repository has no commits yet."},
-    {"id":"DIAGIT-GIT-002","code":"DETACHED_HEAD","category":"git-state","severity":"ERROR","error_class":"integrity","retryable":false,"message":"Repository has a detached HEAD.","repair_uri":"diagit://repository/{repository}/repair/attach-main"},
-    {"id":"DIAGIT-GIT-003","code":"DIRTY_WORKTREE","category":"git-state","severity":"WARNING","error_class":"state","retryable":false,"message":"Repository contains uncommitted changes."},
-    {"id":"DIAGIT-GIT-004","code":"NO_ORIGIN","category":"git-remote","severity":"WARNING","error_class":"configuration","retryable":false,"message":"Repository has no origin remote."},
-    {"id":"DIAGIT-GIT-005","code":"NO_UPSTREAM","category":"git-remote","severity":"INFO","error_class":"configuration","retryable":false,"message":"Current branch has no upstream."},
-    {"id":"DIAGIT-GIT-006","code":"AHEAD_OF_UPSTREAM","category":"git-remote","severity":"WARNING","error_class":"state","retryable":false,"message":"Local branch contains commits absent from its locally known upstream."},
-    {"id":"DIAGIT-GIT-007","code":"BEHIND_UPSTREAM","category":"git-remote","severity":"WARNING","error_class":"state","retryable":true,"message":"Local branch lacks commits present in its locally known upstream."},
-    {"id":"DIAGIT-GIT-008","code":"STASHED_CHANGES","category":"git-state","severity":"WARNING","error_class":"state","retryable":false,"message":"Repository has entries in Git's shared stash storage that require review."},
-    {"id":"DIAGIT-META-001","code":"NO_README","category":"repository-metadata","severity":"WARNING","error_class":"policy","retryable":false,"message":"Repository has no root README."},
-    {"id":"DIAGIT-META-002","code":"NO_LICENSE","category":"repository-metadata","severity":"INFO","error_class":"policy","retryable":false,"message":"Repository has no root license file."},
-    {"id":"DIAGIT-CI-001","code":"NO_CI_OR_LOCAL_VERIFY","category":"verification","severity":"WARNING","error_class":"configuration","retryable":false,"message":"Repository declares neither a GitHub workflow nor a local verification entry point."},
-    {"id":"DIAGIT-PROBE-001","code":"PROBE_FAILED","category":"observation","severity":"CRITICAL","error_class":"availability","retryable":true,"message":"Repository inspection failed."},
-    {"id":"DIAGIT-GOV-001","code":"DEFAULT_BRANCH_NOT_MAIN","category":"governance","severity":"ERROR","error_class":"policy","retryable":false,"message":"Remote repository default branch is not main.","repair_uri":"diagit://github/{repository}/default-branch/rename-main"},
-    {"id":"DIAGIT-GOV-002","code":"EXTRA_REMOTE_BRANCHES","category":"governance","severity":"WARNING","error_class":"policy","retryable":false,"message":"Remote repository contains branches other than main."},
-    {"id":"DIAGIT-GOV-003","code":"UNMERGED_REMOTE_BRANCH","category":"governance","severity":"ERROR","error_class":"integrity","retryable":false,"message":"Remote branch contains commits absent from main and requires Repair/Validator review.","repair_uri":"diagit://onedev/{repository}/doctor-repair-validator"},
-    {"id":"DIAGIT-PR-001","code":"OPEN_PULL_REQUEST","category":"pull-request","severity":"WARNING","error_class":"state","retryable":false,"message":"Remote repository contains an open pull request."},
-    {"id":"DIAGIT-PR-002","code":"OPEN_PR_REQUIRES_VALIDATION","category":"pull-request","severity":"ERROR","error_class":"integrity","retryable":false,"message":"Open pull request head is not contained in main.","repair_uri":"diagit://onedev/{repository}/doctor-repair-validator"},
-    {"id":"DIAGIT-PR-003","code":"PR_GREEN_MERGEABLE","category":"pull-request","severity":"INFO","error_class":"state","retryable":false,"message":"Pull request is mergeable and all reported checks passed."},
-    {"id":"DIAGIT-PR-004","code":"PR_CHECKS_FAILED","category":"pull-request","severity":"ERROR","error_class":"integrity","retryable":true,"message":"Pull request has failed status checks.","repair_uri":"diagit://onedev/{repository}/doctor-repair-validator"},
-    {"id":"DIAGIT-PR-005","code":"PR_CHECKS_PENDING","category":"pull-request","severity":"WARNING","error_class":"availability","retryable":true,"message":"Pull request status checks are pending."},
-    {"id":"DIAGIT-PR-006","code":"PR_CHECKS_MISSING","category":"pull-request","severity":"WARNING","error_class":"configuration","retryable":false,"message":"Pull request has no reported status checks."},
-    {"id":"DIAGIT-PR-007","code":"PR_MERGE_CONFLICT","category":"pull-request","severity":"ERROR","error_class":"integrity","retryable":false,"message":"Pull request conflicts with its base branch.","repair_uri":"diagit://onedev/{repository}/doctor-repair-validator"},
-    {"id":"DIAGIT-PR-008","code":"PR_DRAFT_STALE","category":"pull-request","severity":"WARNING","error_class":"state","retryable":false,"message":"Draft pull request has not been updated within the configured stale window."},
-    {"id":"DIAGIT-PR-009","code":"PR_MERGEABILITY_UNKNOWN","category":"pull-request","severity":"WARNING","error_class":"availability","retryable":true,"message":"GitHub has not determined pull request mergeability."},
-    {"id":"DIAGIT-PR-010","code":"PR_GREEN_REQUIRES_MERGE","category":"pull-request","severity":"ERROR","error_class":"policy","retryable":false,"message":"Green pull request must be merged instead of archived.","repair_uri":"diagit://onedev/{repository}/doctor-repair-validator"},
-    {"id":"DIAGIT-PR-011","code":"PR_CHANGES_REQUESTED","category":"pull-request","severity":"ERROR","error_class":"integrity","retryable":true,"message":"Pull request has unresolved requested changes.","repair_uri":"diagit://onedev/{repository}/doctor-repair-validator"},
-    {"id":"DIAGIT-PR-012","code":"PR_REVIEW_REQUIRED","category":"pull-request","severity":"WARNING","error_class":"policy","retryable":false,"message":"Pull request still requires an independent review."},
-    {"id":"DIAGIT-CTL-001","code":"ONEDEV_TASK_CONTROL_UNAVAILABLE","category":"control-plane","severity":"CRITICAL","error_class":"availability","retryable":true,"message":"OneDev Doctor/Repair/Validator task control is unavailable."},
-    {"id":"DIAGIT-CTL-002","code":"ONEDEV_NO_EXECUTION_ELIGIBLE_REPOSITORIES","category":"control-plane","severity":"WARNING","error_class":"configuration","retryable":false,"message":"OneDev has no repository with complete execution authority and validation gates."},
-    {"id":"DIAGIT-LLM-001","code":"OPENROUTER_APP_IDENTITY_MISSING","category":"llm-cost-attribution","severity":"ERROR","error_class":"configuration","retryable":false,"message":"OpenRouter consumer must declare OPENROUTER_APP_NAME and an application URL (OPENROUTER_APP_URL or OPENROUTER_SITE_URL), bind them to HTTP-Referer and X-OpenRouter-Title, and fall back to the repository directory name when OPENROUTER_APP_NAME is unset.","repair_uri":"diagit://onedev/{repository}/doctor-repair-validator"},
-    {"id":"DIAGIT-REL-001","code":"PRIVATE_NODE_PACKAGE_PUBLISH_ENABLED","category":"release-policy","severity":"ERROR","error_class":"policy","retryable":false,"message":"A Node package marked private is configured for registry publication."},
-    {"id":"DIAGIT-REL-002","code":"NODE_PUBLISH_REGISTRY_MISMATCH","category":"release-policy","severity":"ERROR","error_class":"configuration","retryable":false,"message":"A Node publication strategy does not target the npm registry."},
-    {"id":"DIAGIT-REL-003","code":"NPM_PACKAGE_UNBOUNDED_FILES","category":"release-policy","severity":"WARNING","error_class":"policy","retryable":false,"message":"A publishable Node package has neither a files allowlist nor an .npmignore."},
-    {"id":"DIAGIT-REL-004","code":"PACKAGE_VERSION_UNTAGGED","category":"release-state","severity":"WARNING","error_class":"state","retryable":false,"message":"The declared package version has no matching local release tag."},
-    {"id":"DIAGIT-REL-005","code":"PACKAGE_VERSION_TAG_NOT_AT_HEAD","category":"release-state","severity":"WARNING","error_class":"integrity","retryable":false,"message":"The matching package version tag does not identify the current HEAD."},
-    {"id":"DIAGIT-REL-006","code":"PACKAGE_NOT_PUBLISHED","category":"release-state","severity":"WARNING","error_class":"state","retryable":false,"message":"A public package manifest has no matching package in its public registry."},
-    {"id":"DIAGIT-REL-007","code":"PACKAGE_REGISTRY_VERSION_BEHIND","category":"release-state","severity":"WARNING","error_class":"state","retryable":false,"message":"The local public package version is newer than the latest registry version."},
-    {"id":"DIAGIT-REL-008","code":"PACKAGE_LOCAL_VERSION_BEHIND_REGISTRY","category":"release-state","severity":"ERROR","error_class":"integrity","retryable":false,"message":"The local package manifest is older than the latest registry version."},
-    {"id":"DIAGIT-REL-009","code":"PACKAGE_REGISTRY_UNAVAILABLE","category":"release-state","severity":"WARNING","error_class":"availability","retryable":true,"message":"The public package registry could not be queried."}
+    {
+      "id": "DIAGIT-GIT-001",
+      "code": "EMPTY_REPOSITORY",
+      "category": "git-state",
+      "severity": "INFO",
+      "error_class": "state",
+      "retryable": false,
+      "message": "Repository has no commits yet."
+    },
+    {
+      "id": "DIAGIT-GIT-002",
+      "code": "DETACHED_HEAD",
+      "category": "git-state",
+      "severity": "ERROR",
+      "error_class": "integrity",
+      "retryable": false,
+      "message": "Repository has a detached HEAD.",
+      "repair_uri": "diagit://repository/{repository}/repair/attach-main"
+    },
+    {
+      "id": "DIAGIT-GIT-003",
+      "code": "DIRTY_WORKTREE",
+      "category": "git-state",
+      "severity": "WARNING",
+      "error_class": "state",
+      "retryable": false,
+      "message": "Repository contains uncommitted changes."
+    },
+    {
+      "id": "DIAGIT-GIT-004",
+      "code": "NO_ORIGIN",
+      "category": "git-remote",
+      "severity": "WARNING",
+      "error_class": "configuration",
+      "retryable": false,
+      "message": "Repository has no origin remote."
+    },
+    {
+      "id": "DIAGIT-GIT-005",
+      "code": "NO_UPSTREAM",
+      "category": "git-remote",
+      "severity": "INFO",
+      "error_class": "configuration",
+      "retryable": false,
+      "message": "Current branch has no upstream."
+    },
+    {
+      "id": "DIAGIT-GIT-006",
+      "code": "AHEAD_OF_UPSTREAM",
+      "category": "git-remote",
+      "severity": "WARNING",
+      "error_class": "state",
+      "retryable": false,
+      "message": "Local branch contains commits absent from its locally known upstream."
+    },
+    {
+      "id": "DIAGIT-GIT-007",
+      "code": "BEHIND_UPSTREAM",
+      "category": "git-remote",
+      "severity": "WARNING",
+      "error_class": "state",
+      "retryable": true,
+      "message": "Local branch lacks commits present in its locally known upstream."
+    },
+    {
+      "id": "DIAGIT-GIT-008",
+      "code": "STASHED_CHANGES",
+      "category": "git-state",
+      "severity": "WARNING",
+      "error_class": "state",
+      "retryable": false,
+      "message": "Repository has entries in Git's shared stash storage that require review."
+    },
+    {
+      "id": "DIAGIT-META-001",
+      "code": "NO_README",
+      "category": "repository-metadata",
+      "severity": "WARNING",
+      "error_class": "policy",
+      "retryable": false,
+      "message": "Repository has no root README."
+    },
+    {
+      "id": "DIAGIT-META-002",
+      "code": "NO_LICENSE",
+      "category": "repository-metadata",
+      "severity": "INFO",
+      "error_class": "policy",
+      "retryable": false,
+      "message": "Repository has no root license file."
+    },
+    {
+      "id": "DIAGIT-CI-001",
+      "code": "NO_CI_OR_LOCAL_VERIFY",
+      "category": "verification",
+      "severity": "WARNING",
+      "error_class": "configuration",
+      "retryable": false,
+      "message": "Repository declares neither a GitHub workflow nor a local verification entry point."
+    },
+    {
+      "id": "DIAGIT-PROBE-001",
+      "code": "PROBE_FAILED",
+      "category": "observation",
+      "severity": "CRITICAL",
+      "error_class": "availability",
+      "retryable": true,
+      "message": "Repository inspection failed."
+    },
+    {
+      "id": "DIAGIT-GOV-001",
+      "code": "DEFAULT_BRANCH_NOT_MAIN",
+      "category": "governance",
+      "severity": "ERROR",
+      "error_class": "policy",
+      "retryable": false,
+      "message": "Remote repository default branch is not main.",
+      "repair_uri": "diagit://github/{repository}/default-branch/rename-main"
+    },
+    {
+      "id": "DIAGIT-GOV-002",
+      "code": "EXTRA_REMOTE_BRANCHES",
+      "category": "governance",
+      "severity": "WARNING",
+      "error_class": "policy",
+      "retryable": false,
+      "message": "Remote repository contains branches other than main."
+    },
+    {
+      "id": "DIAGIT-GOV-003",
+      "code": "UNMERGED_REMOTE_BRANCH",
+      "category": "governance",
+      "severity": "ERROR",
+      "error_class": "integrity",
+      "retryable": false,
+      "message": "Remote branch contains commits absent from main and requires Repair/Validator review.",
+      "repair_uri": "diagit://onedev/{repository}/doctor-repair-validator"
+    },
+    {
+      "id": "DIAGIT-PR-001",
+      "code": "OPEN_PULL_REQUEST",
+      "category": "pull-request",
+      "severity": "WARNING",
+      "error_class": "state",
+      "retryable": false,
+      "message": "Remote repository contains an open pull request."
+    },
+    {
+      "id": "DIAGIT-PR-002",
+      "code": "OPEN_PR_REQUIRES_VALIDATION",
+      "category": "pull-request",
+      "severity": "ERROR",
+      "error_class": "integrity",
+      "retryable": false,
+      "message": "Open pull request head is not contained in main.",
+      "repair_uri": "diagit://onedev/{repository}/doctor-repair-validator"
+    },
+    {
+      "id": "DIAGIT-PR-003",
+      "code": "PR_GREEN_MERGEABLE",
+      "category": "pull-request",
+      "severity": "INFO",
+      "error_class": "state",
+      "retryable": false,
+      "message": "Pull request is mergeable and all reported checks passed."
+    },
+    {
+      "id": "DIAGIT-PR-004",
+      "code": "PR_CHECKS_FAILED",
+      "category": "pull-request",
+      "severity": "ERROR",
+      "error_class": "integrity",
+      "retryable": true,
+      "message": "Pull request has failed status checks.",
+      "repair_uri": "diagit://onedev/{repository}/doctor-repair-validator"
+    },
+    {
+      "id": "DIAGIT-PR-005",
+      "code": "PR_CHECKS_PENDING",
+      "category": "pull-request",
+      "severity": "WARNING",
+      "error_class": "availability",
+      "retryable": true,
+      "message": "Pull request status checks are pending."
+    },
+    {
+      "id": "DIAGIT-PR-006",
+      "code": "PR_CHECKS_MISSING",
+      "category": "pull-request",
+      "severity": "WARNING",
+      "error_class": "configuration",
+      "retryable": false,
+      "message": "Pull request has no reported status checks."
+    },
+    {
+      "id": "DIAGIT-PR-007",
+      "code": "PR_MERGE_CONFLICT",
+      "category": "pull-request",
+      "severity": "ERROR",
+      "error_class": "integrity",
+      "retryable": false,
+      "message": "Pull request conflicts with its base branch.",
+      "repair_uri": "diagit://onedev/{repository}/doctor-repair-validator"
+    },
+    {
+      "id": "DIAGIT-PR-008",
+      "code": "PR_DRAFT_STALE",
+      "category": "pull-request",
+      "severity": "WARNING",
+      "error_class": "state",
+      "retryable": false,
+      "message": "Draft pull request has not been updated within the configured stale window."
+    },
+    {
+      "id": "DIAGIT-PR-009",
+      "code": "PR_MERGEABILITY_UNKNOWN",
+      "category": "pull-request",
+      "severity": "WARNING",
+      "error_class": "availability",
+      "retryable": true,
+      "message": "GitHub has not determined pull request mergeability."
+    },
+    {
+      "id": "DIAGIT-PR-010",
+      "code": "PR_GREEN_REQUIRES_MERGE",
+      "category": "pull-request",
+      "severity": "ERROR",
+      "error_class": "policy",
+      "retryable": false,
+      "message": "Green pull request must be merged instead of archived.",
+      "repair_uri": "diagit://onedev/{repository}/doctor-repair-validator"
+    },
+    {
+      "id": "DIAGIT-PR-011",
+      "code": "PR_CHANGES_REQUESTED",
+      "category": "pull-request",
+      "severity": "ERROR",
+      "error_class": "integrity",
+      "retryable": true,
+      "message": "Pull request has unresolved requested changes.",
+      "repair_uri": "diagit://onedev/{repository}/doctor-repair-validator"
+    },
+    {
+      "id": "DIAGIT-PR-012",
+      "code": "PR_REVIEW_REQUIRED",
+      "category": "pull-request",
+      "severity": "WARNING",
+      "error_class": "policy",
+      "retryable": false,
+      "message": "Pull request still requires an independent review."
+    },
+    {
+      "id": "DIAGIT-CTL-001",
+      "code": "ONEDEV_TASK_CONTROL_UNAVAILABLE",
+      "category": "control-plane",
+      "severity": "CRITICAL",
+      "error_class": "availability",
+      "retryable": true,
+      "message": "OneDev Doctor/Repair/Validator task control is unavailable."
+    },
+    {
+      "id": "DIAGIT-CTL-002",
+      "code": "ONEDEV_NO_EXECUTION_ELIGIBLE_REPOSITORIES",
+      "category": "control-plane",
+      "severity": "WARNING",
+      "error_class": "configuration",
+      "retryable": false,
+      "message": "OneDev has no repository with complete execution authority and validation gates."
+    },
+    {
+      "id": "DIAGIT-LLM-001",
+      "code": "OPENROUTER_APP_IDENTITY_MISSING",
+      "category": "llm-cost-attribution",
+      "severity": "ERROR",
+      "error_class": "configuration",
+      "retryable": false,
+      "message": "OpenRouter consumer must declare OPENROUTER_APP_NAME and an application URL (OPENROUTER_APP_URL or OPENROUTER_SITE_URL), bind them to HTTP-Referer and X-OpenRouter-Title, and fall back to the repository directory name when OPENROUTER_APP_NAME is unset.",
+      "repair_uri": "diagit://onedev/{repository}/doctor-repair-validator"
+    },
+    {
+      "id": "DIAGIT-REL-001",
+      "code": "PRIVATE_NODE_PACKAGE_PUBLISH_ENABLED",
+      "category": "release-policy",
+      "severity": "ERROR",
+      "error_class": "policy",
+      "retryable": false,
+      "message": "A Node package marked private is configured for registry publication."
+    },
+    {
+      "id": "DIAGIT-REL-002",
+      "code": "NODE_PUBLISH_REGISTRY_MISMATCH",
+      "category": "release-policy",
+      "severity": "ERROR",
+      "error_class": "configuration",
+      "retryable": false,
+      "message": "A Node publication strategy does not target the npm registry."
+    },
+    {
+      "id": "DIAGIT-REL-003",
+      "code": "NPM_PACKAGE_UNBOUNDED_FILES",
+      "category": "release-policy",
+      "severity": "WARNING",
+      "error_class": "policy",
+      "retryable": false,
+      "message": "A publishable Node package has neither a files allowlist nor an .npmignore."
+    },
+    {
+      "id": "DIAGIT-REL-004",
+      "code": "PACKAGE_VERSION_UNTAGGED",
+      "category": "release-state",
+      "severity": "WARNING",
+      "error_class": "state",
+      "retryable": false,
+      "message": "The declared package version has no matching local release tag."
+    },
+    {
+      "id": "DIAGIT-REL-005",
+      "code": "PACKAGE_VERSION_TAG_NOT_AT_HEAD",
+      "category": "release-state",
+      "severity": "WARNING",
+      "error_class": "integrity",
+      "retryable": false,
+      "message": "The matching package version tag does not identify the current HEAD."
+    },
+    {
+      "id": "DIAGIT-REL-006",
+      "code": "PACKAGE_NOT_PUBLISHED",
+      "category": "release-state",
+      "severity": "WARNING",
+      "error_class": "state",
+      "retryable": false,
+      "message": "A public package manifest has no matching package in its public registry."
+    },
+    {
+      "id": "DIAGIT-REL-007",
+      "code": "PACKAGE_REGISTRY_VERSION_BEHIND",
+      "category": "release-state",
+      "severity": "WARNING",
+      "error_class": "state",
+      "retryable": false,
+      "message": "The local public package version is newer than the latest registry version."
+    },
+    {
+      "id": "DIAGIT-REL-008",
+      "code": "PACKAGE_LOCAL_VERSION_BEHIND_REGISTRY",
+      "category": "release-state",
+      "severity": "ERROR",
+      "error_class": "integrity",
+      "retryable": false,
+      "message": "The local package manifest is older than the latest registry version."
+    },
+    {
+      "id": "DIAGIT-REL-009",
+      "code": "PACKAGE_REGISTRY_UNAVAILABLE",
+      "category": "release-state",
+      "severity": "WARNING",
+      "error_class": "availability",
+      "retryable": true,
+      "message": "The public package registry could not be queried."
+    },
+    {
+      "id": "DIAGIT-WORKTREE-001",
+      "code": "WORKTREE_OVERLAP",
+      "category": "worktree",
+      "severity": "ERROR",
+      "error_class": "integrity",
+      "retryable": false,
+      "message": "Two worktrees of this repository cannot be merged into each other."
+    },
+    {
+      "id": "DIAGIT-WORKTREE-002",
+      "code": "WORKTREE_SCOPE_OVERLAP",
+      "category": "worktree",
+      "severity": "WARNING",
+      "error_class": "policy",
+      "retryable": false,
+      "message": "Active tickets in sibling worktrees claim overlapping paths without conflictsWith."
+    },
+    {
+      "id": "DIAGIT-WORKTREE-003",
+      "code": "WORKTREE_STALE_REGISTRATION",
+      "category": "worktree",
+      "severity": "WARNING",
+      "error_class": "state",
+      "retryable": false,
+      "message": "Repository registers a worktree whose directory no longer exists.",
+      "repair_uri": "diagit://repository/{repository}/repair/prune-worktree-registration"
+    },
+    {
+      "id": "DIAGIT-WORKTREE-004",
+      "code": "WORKTREE_LEFTOVER",
+      "category": "worktree",
+      "severity": "INFO",
+      "error_class": "state",
+      "retryable": false,
+      "message": "Repository keeps a linked worktree whose branch is already merged."
+    },
+    {
+      "id": "DIAGIT-WORKTREE-005",
+      "code": "ORPHAN_LOCAL_BRANCH",
+      "category": "worktree",
+      "severity": "INFO",
+      "error_class": "state",
+      "retryable": false,
+      "message": "Repository keeps local branches already contained in the default branch."
+    }
   ]
 }

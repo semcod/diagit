@@ -163,6 +163,15 @@ def _parser() -> argparse.ArgumentParser:
         "--exclude-repository", action="append", dest="excluded_repositories"
     )
     fleet_repairs.add_argument("--code", action="append", dest="codes")
+    worktrees = plan_commands.add_parser("worktrees")
+    worktrees.add_argument("--output-dir", type=Path, required=True)
+    worktrees.add_argument("--organization", action="append", dest="organizations")
+    worktrees.add_argument("--repository", action="append", dest="repositories")
+    worktrees.add_argument(
+        "--advisory",
+        action="store_true",
+        help="Attach an advisory SubLLM review of each plan; never changes the verdict.",
+    )
     restore = plan_commands.add_parser("restore")
     restore.add_argument("--repository", required=True)
     restore.add_argument("--branch", required=True)
@@ -275,6 +284,13 @@ def _control_dispatch(
         if args.plan_command == "repairs":
             return service.generate_repair_plans_from_findings(
                 args.organization, args.output_dir, codes=args.codes
+            )
+        if args.plan_command == "worktrees":
+            return service.generate_worktree_plans(
+                args.output_dir,
+                organizations=args.organizations,
+                repositories=args.repositories,
+                advisory=args.advisory,
             )
         if args.plan_command == "fleet-repairs":
             return service.generate_local_repair_plans_from_findings(

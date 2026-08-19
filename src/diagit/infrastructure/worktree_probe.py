@@ -1,0 +1,379 @@
+"""Bounded, read-only probe of a repository's linked worktrees.
+
+`git_probe` observes one checkout at a time. This module observes the *set* of
+checkouts a repository owns, which is where a whole class of damage lives:
+two branches quietly rewriting the same file for a day, a registration left
+pointing at a deleted directory, a merged branch nobody removed.
+
+Everything here is read-only. Repair is a control plan with an authority grant
+(`CONTROL_ACTION_PRUNE_WORKTREE_REGISTRATION`), never a side effect of a scan.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from diagit.domain import finding
+from diagit.v1 import audit_pb2
+
+# git exports these into hooks and into anything a hook spawns. Inherited, they
+# override `git -C <path>` and point every call back at the invoking
+# repository, so a probe that walks sibling worktrees would silently observe
+# one checkout many times and report nothing.
+_GIT_SCOPE_ENV = (
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CEILING_DIRECTORIES", "GIT_COMMON_DIR",
+    "GIT_DIR", "GIT_DISCOVERY_ACROSS_FILESYSTEM", "GIT_INDEX_FILE",
+    "GIT_INDEX_VERSION", "GIT_NAMESPACE", "GIT_OBJECT_DIRECTORY", "GIT_PREFIX",
+    "GIT_WORK_TREE",
+)
+_TICKET_DIRECTORY = re.compile(r"^ticket-[0-9]+$")
+_TICKET_BRANCH = re.compile(r"(?:^|[^0-9a-z])ticket[-_/]?0*(?P<number>[0-9]+)(?:[^0-9]|$)", re.IGNORECASE)
+# Every ticket intent declares these, so comparing them as *scope* would make
+# every pair of active tickets overlap and the rule would carry no signal.
+_SCOPE_IGNORE = ("TODO.md", "project/TICKETS.md", "project/ticket-*/**")
+_MAX_EVIDENCE_PATHS = 12
+
+
+class WorktreeProbeError(RuntimeError):
+    """The worktree set could not be observed safely."""
+
+
+@dataclass(frozen=True)
+class WorktreeEntry:
+    path: Path
+    head: str
+    branch: str
+    present: bool
+    dirty: bool
+    writer: bool
+
+
+def _git(repo: Path, *args: str) -> tuple[int, str]:
+    environment = {k: v for k, v in os.environ.items() if k not in _GIT_SCOPE_ENV}
+    try:
+        result = subprocess.run(
+            ("git", "-C", str(repo), *args),
+            check=False, capture_output=True, text=True, timeout=60,
+            env=environment,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise WorktreeProbeError(f"git {' '.join(args)} failed for {repo}: {error}") from error
+    # rstrip only: porcelain status uses a leading space for an empty column.
+    return result.returncode, (result.stdout + result.stderr).rstrip("\r\n")
+
+
+def _out(repo: Path, *args: str) -> str:
+    code, text = _git(repo, *args)
+    return text if code == 0 else ""
+
+
+def _default_ref(repo: Path) -> str | None:
+    for candidate in ("origin/main", "origin/master", "main", "master"):
+        if _git(repo, "rev-parse", "--verify", "--quiet", candidate)[0] == 0:
+            return candidate
+    return None
+
+
+def _is_ancestor(repo: Path, older: str, newer: str) -> bool:
+    return _git(repo, "merge-base", "--is-ancestor", older, newer)[0] == 0
+
+
+def _dirty(path: Path) -> bool:
+    code, text = _git(path, "status", "--porcelain=v1", "--untracked-files=all")
+    return bool(code == 0 and text.strip())
+
+
+def entries(repo: Path, default_ref: str | None) -> list[WorktreeEntry]:
+    """Every worktree this repository registers, present or not."""
+    raw = _out(repo, "worktree", "list", "--porcelain")
+    if not raw:
+        raise WorktreeProbeError(f"git worktree list produced nothing for {repo}")
+    found: list[WorktreeEntry] = []
+    path: Path | None = None
+    head = branch = ""
+    def flush() -> None:
+        nonlocal path, head, branch
+        if path is None:
+            return
+        present = path.is_dir()
+        dirty = _dirty(path) if present else False
+        # A checkout already contained in the default branch, with nothing
+        # uncommitted, contributes nothing to any merge. It is a leftover, not
+        # a writer, and pairing it with live branches buries the real findings.
+        if not present:
+            writer = False
+        elif dirty or default_ref is None or not head:
+            writer = True
+        else:
+            writer = not _is_ancestor(repo, head, default_ref)
+        found.append(WorktreeEntry(path, head, branch, present, dirty, writer))
+        path, head, branch = None, "", ""
+
+    for line in raw.splitlines():
+        if line.startswith("worktree "):
+            flush()
+            path = Path(line.removeprefix("worktree "))
+        elif line.startswith("HEAD "):
+            head = line.removeprefix("HEAD ")
+        elif line.startswith("branch "):
+            branch = line.removeprefix("branch ").removeprefix("refs/heads/")
+    flush()
+    return found
+
+
+def merge_conflicts(repo: Path, left: str, right: str) -> tuple[str, ...] | None:
+    """Paths git itself cannot merge, or None when git cannot answer.
+
+    Touching the same path is a poor proxy for conflicting: two branches
+    usually edit different regions and merge cleanly, and a stacked branch
+    shares every path with its own ancestor. The in-memory merge is the ground
+    truth; older git without --write-tree returns None.
+    """
+    code, text = _git(repo, "merge-tree", "--write-tree", "--name-only", left, right)
+    if code == 0:
+        return ()
+    if code != 1:
+        return None
+    conflicted: list[str] = []
+    for line in text.splitlines()[1:]:
+        if not line.strip():
+            break
+        conflicted.append(line.strip())
+    return tuple(sorted(set(conflicted)))
+
+
+def _glob_to_regex(pattern: str) -> str:
+    return (
+        re.escape(pattern)
+        .replace(r"\*\*", "\x00")
+        .replace(r"\*", "[^/]*")
+        .replace("\x00", ".*")
+    )
+
+
+def _covers(pattern: str, path: str) -> bool:
+    if pattern == path or re.fullmatch(_glob_to_regex(pattern), path):
+        return True
+    if pattern.endswith("/**"):
+        parent = _glob_to_regex(pattern[:-3])
+        return bool(re.fullmatch(parent, path) or re.fullmatch(parent + r"/.*", path))
+    return False
+
+
+def _scope_ignored(pattern: str) -> bool:
+    return any(_covers(ignored, pattern) for ignored in _SCOPE_IGNORE)
+
+
+def _may_overlap(first: str, second: str) -> bool:
+    if first == second:
+        return True
+    if _covers(first, second.rstrip("*").rstrip("/")) or _covers(second, first.rstrip("*").rstrip("/")):
+        return True
+    left = first.split("*", 1)[0].rstrip("/")
+    right = second.split("*", 1)[0].rstrip("/")
+    if not left or not right:
+        return True
+    return left == right or left.startswith(right + "/") or right.startswith(left + "/")
+
+
+@dataclass(frozen=True)
+class TicketScope:
+    ticket: str
+    allowed: tuple[str, ...]
+    conflicts_with: tuple[str, ...]
+
+
+def ticket_scopes(path: Path) -> tuple[TicketScope, ...]:
+    project = path / "project"
+    if not project.is_dir():
+        return ()
+    scopes: list[TicketScope] = []
+    try:
+        children = sorted(project.iterdir(), key=lambda item: item.name)
+    except OSError:
+        return ()
+    for directory in children:
+        if not directory.is_dir() or not _TICKET_DIRECTORY.fullmatch(directory.name):
+            continue
+        readme = directory / "README.md"
+        if not readme.is_file():
+            continue
+        try:
+            text = readme.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        if not re.search(r"^\s*-\s+\*\*Status\*\*:\s*IN_PROGRESS\b", text, re.IGNORECASE | re.MULTILINE):
+            continue
+        intent: dict[str, Any] = {}
+        try:
+            value = json.loads((directory / "intent.json").read_text(encoding="utf-8"))
+            if isinstance(value, dict):
+                intent = value
+        except (OSError, json.JSONDecodeError):
+            pass
+        allowed = intent.get("allowedPaths")
+        conflicts = intent.get("conflictsWith")
+        scopes.append(
+            TicketScope(
+                ticket=directory.name,
+                allowed=tuple(
+                    item for item in (allowed if isinstance(allowed, list) else ())
+                    if isinstance(item, str) and not _scope_ignored(item)
+                ),
+                conflicts_with=tuple(
+                    item for item in (conflicts if isinstance(conflicts, list) else ())
+                    if isinstance(item, str)
+                ),
+            )
+        )
+    return tuple(scopes)
+
+
+def _claims(branch: str, ticket: str) -> bool:
+    """Is this checkout the one actually working that ticket?
+
+    A merged-but-still-IN_PROGRESS ticket directory is present in every sibling
+    worktree. The working branch is the authority, so a stale copy never
+    becomes a phantom second claimant.
+    """
+    match = _TICKET_BRANCH.search(branch or "")
+    number = _TICKET_DIRECTORY.fullmatch(ticket)
+    if match is None or number is None:
+        return False
+    return int(match.group("number")) == int(ticket.removeprefix("ticket-"))
+
+
+def _join(paths: tuple[str, ...] | list[str]) -> str:
+    listed = list(paths)
+    shown = listed[:_MAX_EVIDENCE_PATHS]
+    suffix = "" if len(listed) <= _MAX_EVIDENCE_PATHS else f",+{len(listed) - _MAX_EVIDENCE_PATHS}"
+    return ",".join(shown) + suffix
+
+
+def stale_registrations(repo: Path) -> list[WorktreeEntry]:
+    default_ref = _default_ref(repo)
+    return [item for item in entries(repo, default_ref) if not item.present]
+
+
+def derive_worktree_findings(repo: Path) -> list[audit_pb2.Finding]:
+    """Findings about the whole set of worktrees this repository owns."""
+    findings: list[audit_pb2.Finding] = []
+    try:
+        default_ref = _default_ref(repo)
+        observed = entries(repo, default_ref)
+    except WorktreeProbeError:
+        return findings
+
+    missing = [item for item in observed if not item.present]
+    if missing:
+        findings.append(
+            finding(
+                "WORKTREE_STALE_REGISTRATION",
+                evidence={
+                    "count": str(len(missing)),
+                    "paths": _join([str(item.path) for item in missing]),
+                },
+            )
+        )
+
+    writers = [item for item in observed if item.writer]
+    for index, first in enumerate(writers):
+        for second in writers[index + 1 :]:
+            if not first.head or not second.head or first.head == second.head:
+                continue
+            if _is_ancestor(repo, first.head, second.head) or _is_ancestor(repo, second.head, first.head):
+                continue
+            conflicts = merge_conflicts(repo, first.head, second.head)
+            if not conflicts:
+                continue
+            findings.append(
+                finding(
+                    "WORKTREE_OVERLAP",
+                    evidence={
+                        "left": str(first.path),
+                        "right": str(second.path),
+                        "left_branch": first.branch or first.head[:12],
+                        "right_branch": second.branch or second.head[:12],
+                        "conflicting_paths": _join(conflicts),
+                        "conflict_count": str(len(conflicts)),
+                    },
+                )
+            )
+
+    scoped = [(item, ticket_scopes(item.path)) for item in writers if item.present]
+    for index, (first, first_scopes) in enumerate(scoped):
+        for second, second_scopes in scoped[index + 1 :]:
+            for left in first_scopes:
+                if not _claims(first.branch, left.ticket):
+                    continue
+                for right in second_scopes:
+                    if not _claims(second.branch, right.ticket) or left.ticket == right.ticket:
+                        continue
+                    if left.ticket in right.conflicts_with or right.ticket in left.conflicts_with:
+                        continue
+                    pairs = sorted(
+                        {
+                            f"{a}<->{b}"
+                            for a in left.allowed
+                            for b in right.allowed
+                            if _may_overlap(a, b)
+                        }
+                    )
+                    if pairs:
+                        findings.append(
+                            finding(
+                                "WORKTREE_SCOPE_OVERLAP",
+                                evidence={
+                                    "left_ticket": left.ticket,
+                                    "right_ticket": right.ticket,
+                                    "left": str(first.path),
+                                    "right": str(second.path),
+                                    "overlapping_scope": _join(pairs),
+                                },
+                            )
+                        )
+
+    leftovers = [item for item in observed if item.present and not item.writer and item.path != repo]
+    if leftovers:
+        findings.append(
+            finding(
+                "WORKTREE_LEFTOVER",
+                evidence={
+                    "count": str(len(leftovers)),
+                    "paths": _join([str(item.path) for item in leftovers]),
+                },
+            )
+        )
+
+    if default_ref is not None:
+        occupied = {item.branch for item in observed if item.branch}
+        listed = [
+            line.strip()
+            for line in _out(repo, "for-each-ref", "--format=%(refname:short)", "refs/heads/").splitlines()
+            if line.strip()
+        ]
+        orphans = [
+            branch
+            for branch in listed
+            if branch not in {"main", "master"}
+            and branch not in occupied
+            and _is_ancestor(repo, branch, default_ref)
+        ]
+        if orphans:
+            findings.append(
+                finding(
+                    "ORPHAN_LOCAL_BRANCH",
+                    evidence={
+                        "count": str(len(orphans)),
+                        "default_ref": default_ref,
+                        "branches": _join(sorted(orphans)),
+                    },
+                )
+            )
+    return findings

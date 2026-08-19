@@ -38,6 +38,11 @@ diagit diagnostics list
 diagit diagnostics show DIRTY_WORKTREE
 diagit uri 'diagit://fleet/query/summary'
 diagit remote audit --organization subactor
+
+# Worktree set of a repository: overlap, leftovers, dead registrations
+diagit query findings --severity SEVERITY_ERROR
+diagit plan worktrees --output-dir ./plans --advisory
+diagit apply ./plans/<plan>.json --authority-file ./grant.json --confirm-apply
 diagit remote summary --organization subactor
 diagit remote findings --organization subactor --severity SEVERITY_ERROR
 diagit uri 'diagit://github/subactor/query/findings?code=PR_CHECKS_FAILED'
@@ -86,6 +91,37 @@ GitHub remote, so control plans and OneDev handoff keep a two-segment ID.
 Git stash storage is shared by linked worktrees. A fleet audit groups worktrees
 by their common Git directory and emits one `STASHED_CHANGES` warning on the
 primary, or otherwise deterministic representative, worktree.
+
+
+## Worktree set
+
+`git_probe` observes one checkout. `worktree_probe` observes the *set* of
+checkouts a repository owns, which is where a whole class of damage lives.
+
+| Code | Meaning |
+| :--- | :--- |
+| `WORKTREE_OVERLAP` | Two writer checkouts whose heads git cannot merge. |
+| `WORKTREE_SCOPE_OVERLAP` | Active tickets in sibling worktrees claim overlapping paths without `conflictsWith`. |
+| `WORKTREE_STALE_REGISTRATION` | A registration whose checkout directory is gone. |
+| `WORKTREE_LEFTOVER` | A linked worktree already merged and clean. |
+| `ORPHAN_LOCAL_BRANCH` | Local branches already contained in the default branch. |
+
+Overlap is decided by `git merge-tree --write-tree`, not by path intersection:
+two branches usually edit different regions of a file and merge cleanly, and a
+branch stacked on another shares every path with its own ancestor. A checkout
+already contained in the default branch with a clean tree is a leftover, not a
+writer, and is never paired.
+
+Only `WORKTREE_STALE_REGISTRATION` is repairable, because it is the one class
+where the effect cannot destroy work — the checkout is already gone. The repair
+is a control plan like any other: the pruneable set is pinned into the plan,
+execution refuses if that set moved, and the read-back proves the planned
+entries went away and every valid registration stayed.
+
+`--advisory` attaches a SubLLM second opinion to a plan. It is advisory in the
+strict sense: deterministic checks decide, and a missing package, credential or
+provider degrades the result to `advisory_unavailable` with a reason rather
+than blocking the repair. Install it with `pip install -e '.[advisory]'`.
 
 ## Operator service
 
