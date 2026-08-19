@@ -63,6 +63,15 @@ class FakeGitHub:
         self.restored.append((repository_id, branch, expected_head, tag))
         return "restored"
 
+    def count_commits(
+        self,
+        repository_id: str,
+        actor: str,
+        since: datetime,
+        until: datetime,
+    ) -> tuple[int, list[dict[str, Any]]]:
+        return 0, []
+
     def rename_branch_to_main(
         self, repository_id: str, branch: str, expected_head: str
     ) -> str:

@@ -13,9 +13,9 @@ from typing import TextIO
 try:
     import termios
     import tty
-except ImportError:
-    termios = None
-    tty = None
+except ImportError:  # pragma: no cover
+    termios = None  # type: ignore[assignment]
+    tty = None  # type: ignore[assignment]
 
 from diagit.application.control_service import ControlService
 from diagit.application.service import AuditService
