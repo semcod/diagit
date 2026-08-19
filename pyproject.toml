@@ -62,6 +62,14 @@ module = ["google.protobuf.*", "diagit.v1.audit_pb2"]
 ignore_missing_imports = true
 ignore_errors = true
 
+# Advisory SubLLM support is the optional [advisory] extra. Neither module is
+# installed in the default environment or in CI, and both are imported lazily
+# inside a function that degrades to "advisory_unavailable", so an unresolved
+# stub here is expected rather than a defect.
+[[tool.mypy.overrides]]
+module = ["litellm", "litellm.*", "subllm", "subllm.*"]
+ignore_missing_imports = true
+
 [tool.costs]
 # AI Cost tracking configuration
 badge = true

@@ -50,7 +50,7 @@ def _unavailable(role: str, reason: str) -> Advisory:
 
 def _route(function: str) -> tuple[str, str]:
     try:
-        from subllm import MissingCredentialError, resolve  # type: ignore[import-not-found]
+        from subllm import MissingCredentialError, resolve
     except ImportError as error:  # optional dependency
         raise RuntimeError(f"subllm is not installed: {error}") from error
     try:
