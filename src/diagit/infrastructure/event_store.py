@@ -1,14 +1,28 @@
-"""Append-only, length-delimited protobuf event storage."""
-
 from __future__ import annotations
 
-import fcntl
 import hashlib
 import os
 import uuid
 from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import BinaryIO
+
+try:
+    import fcntl
+
+    def _lock_sh(handle: BinaryIO) -> None:
+        fcntl.flock(handle, fcntl.LOCK_SH)
+
+    def _lock_ex(handle: BinaryIO) -> None:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+
+except ImportError:
+
+    def _lock_sh(handle: BinaryIO) -> None:
+        pass
+
+    def _lock_ex(handle: BinaryIO) -> None:
+        pass
 
 from google.protobuf.message import DecodeError
 
@@ -60,7 +74,7 @@ class EventStore:
         if not self.path.exists():
             return
         with self.path.open("rb") as handle:
-            fcntl.flock(handle, fcntl.LOCK_SH)
+            _lock_sh(handle)
             yield from self._events_from_handle(handle, after_sequence)
 
     @staticmethod
@@ -96,7 +110,7 @@ class EventStore:
         if not pending:
             return []
         with self.path.open("a+b") as handle:
-            fcntl.flock(handle, fcntl.LOCK_EX)
+            _lock_ex(handle)
             handle.seek(0)
             existing = list(self._events_from_handle(handle))
             last_sequence = existing[-1].sequence if existing else 0

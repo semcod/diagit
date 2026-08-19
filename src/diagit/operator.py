@@ -5,12 +5,17 @@ from __future__ import annotations
 import json
 import os
 import sys
-import termios
-import tty
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TextIO
+
+try:
+    import termios
+    import tty
+except ImportError:  # pragma: no cover
+    termios = None  # type: ignore[assignment]
+    tty = None  # type: ignore[assignment]
 
 from diagit.application.control_service import ControlService
 from diagit.application.service import AuditService
@@ -60,7 +65,7 @@ def detect_scope(cwd: Path, github_root: Path | None = None) -> OperatorScope:
 
 
 def _read_key(stream: TextIO) -> str:
-    if not stream.isatty():
+    if not stream.isatty() or termios is None or tty is None:
         return stream.readline()[:1]
     descriptor = stream.fileno()
     previous = termios.tcgetattr(descriptor)
@@ -73,8 +78,15 @@ def _read_key(stream: TextIO) -> str:
 
 def _write_private_json(path: Path, payload: dict[str, object]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    os.fchmod(descriptor, 0o600)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
+    if hasattr(os, "O_BINARY"):
+        flags |= os.O_BINARY
+    descriptor = os.open(path, flags, 0o600)
+    if hasattr(os, "fchmod"):
+        try:
+            os.fchmod(descriptor, 0o600)
+        except OSError:
+            pass
     with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
         json.dump(payload, handle, indent=2, sort_keys=True)
         handle.write("\n")

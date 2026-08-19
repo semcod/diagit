@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
@@ -61,6 +62,15 @@ class FakeGitHub:
     ) -> str:
         self.restored.append((repository_id, branch, expected_head, tag))
         return "restored"
+
+    def count_commits(
+        self,
+        repository_id: str,
+        actor: str,
+        since: datetime,
+        until: datetime,
+    ) -> tuple[int, list[dict[str, Any]]]:
+        return 0, []
 
     def rename_branch_to_main(
         self, repository_id: str, branch: str, expected_head: str
@@ -299,7 +309,8 @@ def test_repair_plans_are_derived_from_registered_findings(tmp_path: Path) -> No
     assert result["plans"][0]["diagnostic_ids"] == ["DIAGIT-GOV-003"]
     manifest = json.loads((output_dir / "manifest.json").read_text())
     assert manifest["schema"] == "diagit.repair-plan-set/v1"
-    assert (output_dir / "manifest.json").stat().st_mode & 0o077 == 0
+    if hasattr(os, "name") and os.name != "nt":
+        assert (output_dir / "manifest.json").stat().st_mode & 0o077 == 0
     plan = load_plan(output_dir / "subactor--core.repair.json")
     assert plan.source_run_id == audit["run_id"]
     instruction = plan.actions[0].parameters["instruction"]
@@ -779,3 +790,32 @@ def test_remote_audit_rejects_organizations_beyond_repository_bound() -> None:
         RuntimeError, match="organization exceeds the bounded 100-repository audit window"
     ):
         OversizedGitHub().audit_organization("subactor")
+
+
+def test_count_commits_paginated() -> None:
+    calls: list[Sequence[str]] = []
+
+    class CommitsGitHub(GitHubCliProvider):
+        def _run(self, args: Sequence[str], *, allow_failure: bool = False) -> str:
+            calls.append(args)
+            endpoint = next(arg for arg in args if arg.startswith("repos/"))
+            assert "author=alice" in endpoint
+            assert "since=2026-08-01T00%3A00%3A00Z" in endpoint or "since=2026-08-01T00:00:00Z" in endpoint
+            assert "until=2026-08-08T00%3A00%3A00Z" in endpoint or "until=2026-08-08T00:00:00Z" in endpoint
+            if "&page=1" in endpoint:
+                return json.dumps([{"sha": f"sha-{i}"} for i in range(100)])
+            if "&page=2" in endpoint:
+                return json.dumps([{"sha": f"sha-2-{i}"} for i in range(15)])
+            return "[]"
+
+    provider = CommitsGitHub()
+    since = datetime(2026, 8, 1, 0, 0, 0, tzinfo=UTC)
+    until = datetime(2026, 8, 8, 0, 0, 0, tzinfo=UTC)
+    total, pages = provider.count_commits("subactor/core", "github:alice", since=since, until=until)
+
+    assert total == 115
+    assert len(pages) == 2
+    assert pages[0]["count"] == 100
+    assert pages[1]["count"] == 15
+    assert len(calls) == 2
+

@@ -487,7 +487,7 @@ def load_plan(path: Path) -> audit_pb2.ControlPlan:
 
 def load_authority(path: Path, plan: audit_pb2.ControlPlan) -> dict[str, Any]:
     try:
-        if path.stat().st_mode & 0o077:
+        if os.name != "nt" and (path.stat().st_mode & 0o077):
             raise ControlPlanError("authority file must not be accessible by group or others")
         grant = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:

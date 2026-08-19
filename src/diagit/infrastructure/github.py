@@ -9,7 +9,7 @@ import subprocess
 import time
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta
-from typing import Protocol
+from typing import Any, Protocol
 from urllib.parse import quote
 
 from diagit.domain import finding
@@ -44,6 +44,14 @@ class GitHubProvider(Protocol):
     def restore_branch(
         self, repository_id: str, branch: str, expected_head: str, tag: str
     ) -> str: ...
+
+    def count_commits(
+        self,
+        repository_id: str,
+        actor: str,
+        since: datetime,
+        until: datetime,
+    ) -> tuple[int, list[dict[str, Any]]]: ...
 
 
 def _identity(full_name: str) -> tuple[str, str]:
@@ -595,6 +603,34 @@ class GitHubCliProvider:
             if attempt < 3:
                 time.sleep(0.25)
         raise GitHubError(f"restore read-back failed: {repository_id}:{branch}")
+
+    def count_commits(
+        self,
+        repository_id: str,
+        actor: str,
+        since: datetime,
+        until: datetime,
+    ) -> tuple[int, list[dict[str, Any]]]:
+        """Query commit count and return page evidence for author and time window."""
+        owner, repository = _identity(repository_id)
+        author_param = actor.replace("github:", "").strip()
+        since_iso = since.strftime("%Y-%m-%dT%H:%M:%SZ")
+        until_iso = until.strftime("%Y-%m-%dT%H:%M:%SZ")
+        pages: list[dict[str, Any]] = []
+        total_commits = 0
+        for page in range(1, 101):
+            endpoint = f"repos/{owner}/{repository}/commits?author={author_param}&since={since_iso}&until={until_iso}&per_page={_PAGE_SIZE}&page={page}"
+            raw = self._run(("api", endpoint), allow_failure=True)
+            if not raw:
+                break
+            page_data = json.loads(raw)
+            if not isinstance(page_data, list) or len(page_data) == 0:
+                break
+            total_commits += len(page_data)
+            pages.append({"page": page, "endpoint": endpoint, "raw": raw, "count": len(page_data)})
+            if len(page_data) < _PAGE_SIZE:
+                break
+        return total_commits, pages
 
 
 def remote_findings(
