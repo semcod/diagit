@@ -1,20 +1,21 @@
 """Interactive operator service with cwd-based fleet scope detection."""
 
+from __future__ import annotations
+
+import json
+import os
+import sys
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import TextIO
+
 try:
     import termios
     import tty
 except ImportError:
     termios = None
     tty = None
-
-import json
-import os
-import sys
-
-from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
-from pathlib import Path
-from typing import TextIO
 
 from diagit.application.control_service import ControlService
 from diagit.application.service import AuditService

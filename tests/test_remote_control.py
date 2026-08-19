@@ -299,6 +299,7 @@ def test_repair_plans_are_derived_from_registered_findings(tmp_path: Path) -> No
     assert result["finding_count"] == 1
     assert result["plans"][0]["diagnostic_ids"] == ["DIAGIT-GOV-003"]
     manifest = json.loads((output_dir / "manifest.json").read_text())
+    assert manifest["schema"] == "diagit.repair-plan-set/v1"
     if hasattr(os, "name") and os.name != "nt":
         assert (output_dir / "manifest.json").stat().st_mode & 0o077 == 0
     plan = load_plan(output_dir / "subactor--core.repair.json")

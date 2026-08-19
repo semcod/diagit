@@ -1,4 +1,11 @@
-"""Append-only, length-delimited protobuf event storage."""
+from __future__ import annotations
+
+import hashlib
+import os
+import uuid
+from collections.abc import Iterable, Iterator
+from pathlib import Path
+from typing import BinaryIO
 
 try:
     import fcntl
@@ -16,13 +23,6 @@ except ImportError:
 
     def _lock_ex(handle: BinaryIO) -> None:
         pass
-
-import hashlib
-import os
-import uuid
-from collections.abc import Iterable, Iterator
-from pathlib import Path
-from typing import BinaryIO
 
 from google.protobuf.message import DecodeError
 
