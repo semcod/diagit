@@ -28,6 +28,8 @@ class OneDevControlProvider(Protocol):
         plan_digest: str,
         grant_id: str,
         approved_by: str,
+        governance_bindings: dict[str, str],
+        authority_grant: dict[str, object],
     ) -> str: ...
 
     def status(self) -> dict[str, object]: ...
@@ -83,6 +85,8 @@ class OneDevControlClient:
         plan_digest: str,
         grant_id: str,
         approved_by: str,
+        governance_bindings: dict[str, str],
+        authority_grant: dict[str, object],
     ) -> str:
         if not _REPOSITORY.fullmatch(repository_id):
             raise OneDevControlError(f"invalid repository identity: {repository_id}")
@@ -98,6 +102,16 @@ class OneDevControlClient:
                 "plan_digest": plan_digest,
                 "grant_id": grant_id,
                 "approved_by": approved_by,
+                "governance_bindings": json.dumps(
+                    governance_bindings,
+                    sort_keys=True,
+                    separators=(",", ":"),
+                ),
+                "authority_grant": json.dumps(
+                    authority_grant,
+                    sort_keys=True,
+                    separators=(",", ":"),
+                ),
                 f"repository:{repository_id}": "on",
             }
         ).encode()
