@@ -303,6 +303,35 @@ class Projection:
         ).fetchone()
         return json.loads(row[0]) if row else None
 
+    def findings_total(self, code: str | None = None, severity: str | None = None) -> int:
+        """How many findings the last run holds, ignoring limit and offset.
+
+        `findings()` returns at most `limit` rows and says nothing about what it
+        left out, which reads as a complete answer and is not one.
+        """
+        run = self.connection.execute(
+            "SELECT run_id FROM runs WHERE completed_at IS NOT NULL ORDER BY completed_at DESC LIMIT 1"
+        ).fetchone()
+        if run is None:
+            return 0
+        clauses = ["run_id=?"]
+        values: list[Any] = [run["run_id"]]
+        if code:
+            clauses.append("code=?")
+            values.append(code)
+        if severity:
+            try:
+                severity_value = audit_pb2.Severity.Value(severity.upper())
+            except ValueError as exc:
+                raise ValueError(f"unknown severity: {severity}") from exc
+            clauses.append("severity=?")
+            values.append(severity_value)
+        row = self.connection.execute(
+            f"SELECT COUNT(*) AS total FROM findings WHERE {' AND '.join(clauses)}",
+            values,
+        ).fetchone()
+        return int(row["total"]) if row else 0
+
     def findings(
         self,
         code: str | None = None,

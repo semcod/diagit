@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -257,13 +258,39 @@ def _dispatch(
             query = RepositoryReport(args.repository_id)
         else:
             query = Findings(args.code, args.severity, args.limit, args.offset)
-        return service.query(query)
+        result = service.query(query)
+        _warn_if_truncated(service, query, result)
+        return result
     process = parse_process_uri(args.process_uri)
     if isinstance(process, (AuditFleet, RebuildProjection)):
         return service.execute(process)
     if isinstance(process, (FleetSummary, RepositoryReport, Findings)):
         return service.query(process)
     raise ValueError("URI does not identify a local audit process")
+
+
+def _warn_if_truncated(
+    service: AuditService,
+    query: FleetSummary | RepositoryReport | Findings,
+    result: object,
+) -> None:
+    """Say so when the answer is a window rather than the whole set.
+
+    `query findings` caps at 100 rows by default and the JSON gives no hint,
+    so a truncated answer reads exactly like a complete one.
+    """
+    if not isinstance(query, Findings) or not isinstance(result, list):
+        return
+    if len(result) < query.limit:
+        return
+    total = service.projection.findings_total(query.code, query.severity)
+    shown = query.offset + len(result)
+    if total > shown:
+        print(
+            f"diagit: showing {len(result)} of {total} findings"
+            f" (--limit up to 1000, --offset to page, --code/--severity to filter)",
+            file=sys.stderr,
+        )
 
 
 def _control_dispatch(
