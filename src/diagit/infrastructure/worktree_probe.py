@@ -283,6 +283,7 @@ def derive_worktree_findings(repo: Path) -> list[audit_pb2.Finding]:
         )
 
     writers = [item for item in observed if item.writer]
+    collisions: list[tuple[WorktreeEntry, WorktreeEntry, tuple[str, ...]]] = []
     for index, first in enumerate(writers):
         for second in writers[index + 1 :]:
             if not first.head or not second.head or first.head == second.head:
@@ -290,21 +291,36 @@ def derive_worktree_findings(repo: Path) -> list[audit_pb2.Finding]:
             if _is_ancestor(repo, first.head, second.head) or _is_ancestor(repo, second.head, first.head):
                 continue
             conflicts = merge_conflicts(repo, first.head, second.head)
-            if not conflicts:
-                continue
-            findings.append(
-                finding(
-                    "WORKTREE_OVERLAP",
-                    evidence={
-                        "left": str(first.path),
-                        "right": str(second.path),
-                        "left_branch": first.branch or first.head[:12],
-                        "right_branch": second.branch or second.head[:12],
-                        "conflicting_paths": _join(conflicts),
-                        "conflict_count": str(len(conflicts)),
-                    },
-                )
+            if conflicts:
+                collisions.append((first, second, conflicts))
+
+    # Pairs are the truth but a poor report: one stuck branch shows up in every
+    # pair it touches, and the reader gets N rows where the actionable fact is
+    # "this one branch blocks five others". Counting each side's degree and
+    # ordering by it puts that branch in the first row.
+    degree: dict[Path, int] = {}
+    for first, second, _ in collisions:
+        degree[first.path] = degree.get(first.path, 0) + 1
+        degree[second.path] = degree.get(second.path, 0) + 1
+    for first, second, conflicts in sorted(
+        collisions,
+        key=lambda row: (-max(degree[row[0].path], degree[row[1].path]), str(row[0].path)),
+    ):
+        findings.append(
+            finding(
+                "WORKTREE_OVERLAP",
+                evidence={
+                    "left": str(first.path),
+                    "right": str(second.path),
+                    "left_branch": first.branch or first.head[:12],
+                    "right_branch": second.branch or second.head[:12],
+                    "left_blocks": str(degree[first.path]),
+                    "right_blocks": str(degree[second.path]),
+                    "conflicting_paths": _join(conflicts),
+                    "conflict_count": str(len(conflicts)),
+                },
             )
+        )
 
     scoped = [(item, ticket_scopes(item.path)) for item in writers if item.present]
     for index, (first, first_scopes) in enumerate(scoped):
