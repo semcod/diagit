@@ -12,6 +12,10 @@ from diagit.infrastructure.git_probe import (
 )
 
 
+def _init(repo: Path) -> None:
+    repo.mkdir(parents=True, exist_ok=True)
+    subprocess.run(("git", "-C", str(repo), "init", "-b", "main"), check=True, capture_output=True)
+
 def test_discovers_only_owner_repository_depth(fleet: Path) -> None:
     nested = fleet / "example" / "demo" / "nested"
     nested.mkdir()
@@ -430,3 +434,42 @@ def test_subllm_route_does_not_mask_unrelated_direct_consumer(fleet: Path) -> No
         if item.code == "OPENROUTER_APP_IDENTITY_MISSING"
     )
     assert issue.evidence["usage_files"] == "client.ts"
+
+
+def test_an_organization_that_is_itself_a_repository_does_not_hide_its_repositories(
+    tmp_path: Path,
+) -> None:
+    """`~/github/if-uri` carries a .git of its own and shadowed 57 repositories."""
+    from diagit.infrastructure.git_probe import discover_repositories
+
+
+    root = tmp_path / "github"
+    owner = root / "example-org"
+    for name in ("alpha", "beta"):
+        _init(owner / name)
+    # The organization directory is a repository too.
+    _init(owner)
+    _init(root / "other-org" / "gamma")
+
+    discovered = {
+        f"{path.parent.name}/{path.name}" for path in discover_repositories(root)
+    }
+    assert "example-org/alpha" in discovered
+    assert "example-org/beta" in discovered
+    assert "other-org/gamma" in discovered
+
+
+def test_an_organization_root_is_still_detected_when_a_repository_has_a_nested_checkout(
+    tmp_path: Path,
+) -> None:
+    """The organization-vs-fleet heuristic must not flip because of a submodule."""
+    from diagit.infrastructure.git_probe import discover_repositories
+
+
+    organization = tmp_path / "semcod-like"
+    for name in ("alpha", "beta", "gamma"):
+        _init(organization / name)
+    _init(organization / "alpha" / "vendor")
+
+    discovered = {path.name for path in discover_repositories(organization)}
+    assert discovered == {"alpha", "beta", "gamma"}, discovered
