@@ -321,6 +321,47 @@ def test_repair_plans_are_derived_from_registered_findings(tmp_path: Path) -> No
     service.close()
 
 
+def test_submitted_repair_plan_is_deduplicated_across_new_audit_runs(
+    tmp_path: Path,
+) -> None:
+    class RepairableGitHub(FakeGitHub):
+        @staticmethod
+        def audit_organization(organization: str) -> list[audit_pb2.RemoteRepositorySnapshot]:
+            snapshot = audit_pb2.RemoteRepositorySnapshot(
+                repository_id=f"{organization}/core",
+                default_branch="main",
+                branches=[
+                    audit_pb2.BranchSnapshot(
+                        name="main", head_sha="a" * 40, merged_into_main=True
+                    ),
+                    audit_pb2.BranchSnapshot(
+                        name="fix/broken", head_sha="b" * 40, merged_into_main=False
+                    ),
+                ],
+            )
+            snapshot.findings.extend(remote_findings(snapshot))
+            return [snapshot]
+
+    onedev = FakeOneDev()
+    service = ControlService(tmp_path / "state", RepairableGitHub(), onedev)
+    service.audit_organization("subactor")
+    first = service.generate_repair_plans_from_findings("subactor", tmp_path / "first")
+    plan_path = tmp_path / "first" / "subactor--core.repair.json"
+    grant_path = tmp_path / "grant.json"
+    authority(grant_path, first["plans"][0]["digest"], ["CONTROL_ACTION_SUBMIT_REPAIR"])
+    assert service.apply_plan(plan_path, grant_path)["status"] == "submitted"
+
+    service.audit_organization("subactor")
+    second = service.generate_repair_plans_from_findings("subactor", tmp_path / "second")
+
+    assert second["plan_count"] == 0
+    assert second["finding_count"] == 1
+    assert second["deduplicated_plan_count"] == 1
+    assert second["deduplicated_plans"][0]["status"] == "submitted"
+    assert len(onedev.submissions) == 1
+    service.close()
+
+
 def test_repair_plan_set_rejects_non_delegable_diagnostic(tmp_path: Path) -> None:
     service = ControlService(tmp_path / "state", FakeGitHub())
     service.audit_organization("subactor")
@@ -818,4 +859,3 @@ def test_count_commits_paginated() -> None:
     assert pages[0]["count"] == 100
     assert pages[1]["count"] == 15
     assert len(calls) == 2
-

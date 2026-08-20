@@ -47,6 +47,11 @@ diagit plan fleet-repairs --organization subactor \
   --repository 'subactor/*-agent' \
   --exclude-repository 'subactor/*-worktree' \
   --code OPENROUTER_APP_IDENTITY_MISSING --output-dir openrouter-repairs
+diagit watch --source local --root ~/github --layout fleet \
+  --organization subactor --organization wellmanifest \
+  --interval-seconds 30 --max-cycles 0 --output-dir watch-plans
+diagit watch --source github --organization subactor \
+  --interval-seconds 60 --max-cycles 1 --output-dir remote-watch-plans
 diagit plan governance --organization legacy-org \
   --rename-default-to-main --archive-unmerged --output governance.json
 diagit onedev status \
@@ -82,6 +87,16 @@ example `ROOT/owner/projekty/repository`, when that directory is not itself a
 Git worktree. The repository identity stays `owner/repository`, matching the
 GitHub remote, so control plans and OneDev handoff keep a two-segment ID.
 `--layout organization` still means only direct worktrees of that root.
+
+`diagit watch` is the bounded near-real-time mode. It repeats a local or GitHub
+audit, writes one cycle directory, and prepares only repair plans backed by
+registered delegable diagnostics. `--max-cycles 0` runs until interrupted;
+the default is one cycle so automation must opt in to a long-lived process.
+Stable findings whose plan was already submitted or validated are reported as
+deduplicated and are not delegated again. Watch never invents an authority
+grant or mutates a repository: an operator or authority service must still run
+`diagit apply` for the exact plan digest. That handoff invokes the existing
+OneDev Doctor → Repair → Validator lifecycle.
 
 Git stash storage is shared by linked worktrees. A fleet audit groups worktrees
 by their common Git directory and emits one `STASHED_CHANGES` warning on the
@@ -267,6 +282,9 @@ instruction, and preserves the source audit run ID. `--code` can be repeated
 to restrict generation to specific delegable diagnostic codes. Generating the
 set never submits work; each plan still requires its own digest-bound authority
 grant before `diagit apply` can cross the OneDev boundary.
+Across later audits, a plan already in `submitted` or `validated` state is
+deduplicated by its stable action identity. A changed finding produces a new
+identity and therefore needs a new exact-digest grant.
 
 `diagit audit` accepts repeatable exact or glob repository selectors. The
 `fleet-repairs` variant compiles local findings from the latest completed audit,

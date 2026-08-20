@@ -13,6 +13,7 @@ from diagit.api import serve_api
 from diagit.application.control_service import ControlService
 from diagit.application.forge_service import ForgeTwinService
 from diagit.application.service import AuditService
+from diagit.application.watch_service import WatchRequest, WatchService
 from diagit.diagnostics import diagnostic, diagnostics_catalog
 from diagit.dsl import dispatch_dsl, grammar_text, parse_dsl
 from diagit.infrastructure.github import GitHubCliProvider
@@ -108,6 +109,26 @@ def _parser() -> argparse.ArgumentParser:
         "--check-registries",
         action="store_true",
         help="compare public package manifests with npm and PyPI",
+    )
+    watch = subparsers.add_parser(
+        "watch", help="repeat audits and prepare deduplicated repair plans"
+    )
+    watch.add_argument("--source", choices=("local", "github"), default="local")
+    watch.add_argument("--root", type=Path, default=Path.home() / "github")
+    watch.add_argument("--layout", choices=("auto", "fleet", "organization"), default="auto")
+    watch.add_argument("--workers", type=int, default=min(32, (os.cpu_count() or 4) * 2))
+    watch.add_argument("--organization", action="append", dest="organizations")
+    watch.add_argument("--repository", action="append", dest="repositories")
+    watch.add_argument("--exclude-repository", action="append", dest="excluded_repositories")
+    watch.add_argument("--check-registries", action="store_true")
+    watch.add_argument("--code", action="append", dest="codes")
+    watch.add_argument("--output-dir", type=Path, required=True)
+    watch.add_argument("--interval-seconds", type=float, default=30.0)
+    watch.add_argument(
+        "--max-cycles",
+        type=int,
+        default=1,
+        help="number of cycles; 0 runs until interrupted",
     )
     query = subparsers.add_parser("query")
     queries = query.add_subparsers(dest="query", required=True)
@@ -335,6 +356,31 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.command == "shell":
         return run_shell(args.state_dir)
+    if args.command == "watch":
+        audit_service = AuditService(args.state_dir)
+        control_service = ControlService(args.state_dir, _github_provider())
+        try:
+            watch_result = WatchService(audit_service, control_service).run(
+                WatchRequest(
+                    source=args.source,
+                    output_dir=args.output_dir,
+                    root=args.root,
+                    layout=args.layout,
+                    workers=args.workers,
+                    organizations=tuple(args.organizations or ()),
+                    repositories=tuple(args.repositories or ()),
+                    excluded_repositories=tuple(args.excluded_repositories or ()),
+                    codes=tuple(args.codes or ()),
+                    check_registries=args.check_registries,
+                    interval_seconds=args.interval_seconds,
+                    max_cycles=args.max_cycles,
+                )
+            )
+        finally:
+            control_service.close()
+            audit_service.close()
+        print(json.dumps(watch_result, indent=2, sort_keys=True))
+        return 0
     result: dict[str, Any] | list[dict[str, Any]] | None
     if args.command == "dsl":
         source = (
