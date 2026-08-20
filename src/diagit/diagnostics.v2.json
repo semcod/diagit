@@ -272,6 +272,16 @@
       "message": "OneDev has no repository with complete execution authority and validation gates."
     },
     {
+      "id": "DIAGIT-CTL-003",
+      "code": "EXPECTED_REPOSITORY_MISSING",
+      "category": "control-plane",
+      "severity": "ERROR",
+      "error_class": "state",
+      "retryable": false,
+      "message": "An explicit desired-state record requires a repository that is absent from the observed organization.",
+      "repair_uri": "diagit://onedev/{repository}/doctor-repair-validator"
+    },
+    {
       "id": "DIAGIT-LLM-001",
       "code": "OPENROUTER_APP_IDENTITY_MISSING",
       "category": "llm-cost-attribution",

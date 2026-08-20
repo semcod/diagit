@@ -13,7 +13,7 @@ from diagit.v1 import audit_pb2
 
 def test_registry_has_unique_stable_ids_and_packaged_schema() -> None:
     definitions = registry()
-    assert len(definitions) == 44
+    assert len(definitions) == 45
     assert len({item.diagnostic_id for item in definitions.values()}) == len(definitions)
     assert files("diagit").joinpath("diagnostics.v1.json").is_file()
     assert files("diagit").joinpath("diagnostics.v2.json").is_file()
@@ -43,6 +43,10 @@ def test_catalog_is_sorted_and_machine_readable() -> None:
     catalog = diagnostics_catalog()
     assert catalog == sorted(catalog, key=lambda item: item["id"])
     assert diagnostic("PROBE_FAILED").severity_name == "CRITICAL"
+    missing = diagnostic("EXPECTED_REPOSITORY_MISSING")
+    assert missing.diagnostic_id == "DIAGIT-CTL-003"
+    assert missing.error_class == "state"
+    assert missing.repair_uri == "diagit://onedev/{repository}/doctor-repair-validator"
 
 
 def test_package_versions_are_consistent() -> None:

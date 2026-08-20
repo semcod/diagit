@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Register `EXPECTED_REPOSITORY_MISSING` as the stable desired-state diagnostic
+  for separately authorized repository bootstrap routing.
 - Add a bounded `diagit watch` mode for repeated local-fleet or GitHub
   organization audits and per-cycle repair-plan preparation. Continuous mode
   remains plan-only and requires a separate exact-digest authority grant before
