@@ -3,3 +3,4 @@ include src/diagit/diagnostics.v1.json
 include src/diagit/diagnostics.v2.json
 recursive-include src/diagit/schemas *.json
 recursive-include src/diagit/aql *.aql
+recursive-include src/diagit/governance *.json

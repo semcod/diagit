@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "diagit://schema/desired-repository-inventory/v1",
+  "title": "Diagit desired repository inventory v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "inventory_id", "version", "organization", "coverage", "repositories"],
+  "properties": {
+    "schema": {"const": "diagit.desired-repository-inventory/v1"},
+    "inventory_id": {"type": "string", "pattern": "^[a-z][a-z0-9]*(?:[._:-][a-z0-9]+)*$", "maxLength": 160},
+    "version": {"type": "string", "pattern": "^[1-9][0-9]*\\.[0-9]+\\.[0-9]+$"},
+    "organization": {"type": "string", "pattern": "^[A-Za-z0-9_.-]+$"},
+    "coverage": {"enum": ["selected", "complete"]},
+    "repositories": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["repository_id", "required", "lifecycle", "visibility", "default_branch", "profile_ref", "desired_state_digest"],
+        "properties": {
+          "repository_id": {"type": "string", "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"},
+          "required": {"type": "boolean"},
+          "lifecycle": {"enum": ["active", "archived"]},
+          "visibility": {"enum": ["private", "internal", "public"]},
+          "default_branch": {"type": "string", "pattern": "^[A-Za-z0-9._/-]+$", "maxLength": 160},
+          "profile_ref": {"type": "string", "pattern": "^profile://[A-Za-z0-9._:/-]+$", "maxLength": 320},
+          "desired_state_digest": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+        }
+      }
+    }
+  }
+}

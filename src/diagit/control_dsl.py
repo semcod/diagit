@@ -424,7 +424,12 @@ def restore_plan(
 
 
 def repair_plan(
-    *, repository_id: str, task_id: str, instruction: str, source_run_id: str = "manual"
+    *,
+    repository_id: str,
+    task_id: str,
+    instruction: str,
+    source_run_id: str = "manual",
+    governance_bindings: dict[str, str] | None = None,
 ) -> audit_pb2.ControlPlan:
     if not _IDENTIFIER.fullmatch(task_id) or "/" not in repository_id:
         raise ControlPlanError("invalid repository or task identifier")
@@ -432,6 +437,17 @@ def repair_plan(
     if not instruction or len(instruction) > 2000:
         raise ControlPlanError("repair instruction must contain 1-2000 characters")
     parameters = {"task_id": task_id, "instruction": instruction}
+    if governance_bindings:
+        if any(
+            not isinstance(key, str)
+            or not _IDENTIFIER.fullmatch(key)
+            or not isinstance(value, str)
+            or not value
+            or len(value) > 320
+            for key, value in governance_bindings.items()
+        ):
+            raise ControlPlanError("invalid governed repair binding")
+        parameters.update(governance_bindings)
     action = audit_pb2.ControlAction(
         action_id=action_id("submit_repair", repository_id, parameters),
         kind=audit_pb2.CONTROL_ACTION_SUBMIT_REPAIR,

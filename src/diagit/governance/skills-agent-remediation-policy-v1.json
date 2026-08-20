@@ -1,0 +1,29 @@
+{
+  "schema": "skills-agent.repository-remediation-policy/v1",
+  "version": "1.0.0",
+  "routineAuthority": [
+    "standing-policy",
+    "digest-bound"
+  ],
+  "protectedRoutes": {
+    "stash": "human-decision",
+    "license": "human-decision",
+    "secret": "secret-intake",
+    "ambiguous": "human-decision",
+    "destructive": "human-decision"
+  },
+  "mutation": {
+    "executor": "repair-agent",
+    "delivery": "pull-request",
+    "directDefaultBranch": false,
+    "maximumChangedFiles": 50
+  },
+  "acceptance": {
+    "executor": "validator-agent",
+    "exactHead": true,
+    "eqlReadback": true,
+    "independentIdentity": true
+  },
+  "llmAuthority": "propose-only",
+  "unknownDiagnostic": "block"
+}

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import fnmatch
+import hashlib
 import json
 import os
 import time
@@ -20,46 +21,71 @@ from diagit.control_dsl import (
     restore_plan,
     write_plan,
 )
+from diagit.desired_inventory import load_desired_inventory, reconcile_remote_inventory
 from diagit.diagnostics import diagnostic
 from diagit.domain import finding
 from diagit.infrastructure.event_store import EventStore
 from diagit.infrastructure.github import GitHubProvider
 from diagit.infrastructure.onedev_control import OneDevControlProvider
 from diagit.infrastructure.projection import Projection
+from diagit.skill_registry import SkillRoute, resolve_skill_route
 from diagit.v1 import audit_pb2
 
-_SKILL_BY_TRAIT = {
-    "python": "0003_python-domain-tickets",
-    "node": "0004_node-domain-tickets",
-    "go": "0005_go-domain-tickets",
-    "rust": "0006_rust-domain-tickets",
-    "php": "0007_php-domain-tickets",
-    "java": "0008_java-domain-tickets",
-    "docker": "0009_docker-domain-tickets",
-    "make": "0010_make-domain-tickets",
-}
-_SKILL_BY_SUFFIX = (
-    ((".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"), _SKILL_BY_TRAIT["node"]),
-    ((".py",), _SKILL_BY_TRAIT["python"]),
-    ((".go",), _SKILL_BY_TRAIT["go"]),
-    ((".rs",), _SKILL_BY_TRAIT["rust"]),
-    ((".php",), _SKILL_BY_TRAIT["php"]),
-    ((".java",), _SKILL_BY_TRAIT["java"]),
-)
+
+def _canonical_digest(value: Any) -> str:
+    encoded = json.dumps(
+        value, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
 
 
-def _repair_skill(
-    snapshot: audit_pb2.RepositorySnapshot | audit_pb2.RemoteRepositorySnapshot,
-    findings: list[audit_pb2.Finding],
+def _finding_digest(findings: list[audit_pb2.Finding]) -> str:
+    return _canonical_digest(
+        [
+            {
+                "diagnostic_id": item.diagnostic_id,
+                "code": item.code,
+                "error_class": item.error_class,
+                "fingerprint": item.fingerprint,
+                "evidence": dict(sorted(item.evidence.items())),
+            }
+            for item in sorted(findings, key=lambda finding: finding.fingerprint)
+        ]
+    )
+
+
+def _desired_state_digest(
+    repository_id: str, findings: list[audit_pb2.Finding]
 ) -> str:
-    usage_files = ",".join(item.evidence.get("usage_files", "") for item in findings).lower()
-    for suffixes, skill_id in _SKILL_BY_SUFFIX:
-        if any(suffix in usage_files for suffix in suffixes):
-            return skill_id
-    for trait in getattr(snapshot, "traits", ()):
-        if trait in _SKILL_BY_TRAIT:
-            return _SKILL_BY_TRAIT[trait]
-    return "0002_integration-selfcheck"
+    declared: set[str] = {
+        str(item.evidence.get("desired_state_digest", ""))
+        for item in findings
+        if item.evidence.get("desired_state_digest")
+    }
+    if len(declared) == 1:
+        return declared.pop()
+    return _canonical_digest(
+        {
+            "repository": repository_id,
+            "finding_digest": _finding_digest(findings),
+            "profile": "current-governed-repair",
+        }
+    )
+
+
+def _exact_base_sha(
+    snapshot: audit_pb2.RepositorySnapshot | audit_pb2.RemoteRepositorySnapshot,
+) -> str:
+    if isinstance(snapshot, audit_pb2.RepositorySnapshot):
+        return snapshot.head_sha
+    return next(
+        (
+            branch.head_sha
+            for branch in snapshot.branches
+            if branch.name == snapshot.default_branch
+        ),
+        "",
+    )
 
 
 class ControlService:
@@ -82,7 +108,9 @@ class ControlService:
     def _record(self, events: list[audit_pb2.AuditEvent]) -> None:
         self.projection.apply(self.store.append(events))
 
-    def audit_organization(self, organization: str) -> dict[str, Any]:
+    def audit_organization(
+        self, organization: str, inventory_path: Path | None = None
+    ) -> dict[str, Any]:
         started = time.monotonic()
         run_id = str(uuid.uuid4())
         self._record(
@@ -96,6 +124,13 @@ class ControlService:
             ]
         )
         snapshots = self.github.audit_organization(organization)
+        inventory_digest = ""
+        if inventory_path is not None:
+            inventory = load_desired_inventory(inventory_path)
+            if inventory.organization.lower() != organization.lower():
+                raise ValueError("desired inventory organization differs from audit organization")
+            snapshots = reconcile_remote_inventory(inventory, snapshots)
+            inventory_digest = inventory.digest
         finding_count = sum(len(snapshot.findings) for snapshot in snapshots)
         duration_ms = int((time.monotonic() - started) * 1000)
         events = [
@@ -124,6 +159,7 @@ class ControlService:
             "repository_count": len(snapshots),
             "finding_count": finding_count,
             "duration_ms": duration_ms,
+            "inventory_digest": inventory_digest or None,
         }
 
     def organization_summary(self, organization: str) -> dict[str, Any]:
@@ -305,71 +341,158 @@ class ControlService:
             ]
             if not selected:
                 continue
-            counts = Counter(item.code for item in selected)
-            definitions = [diagnostic(code) for code in sorted(counts)]
-            instruction_lines = [
-                f"Resolve current Diagit findings for {snapshot.repository_id}.",
-                "Preserve unrelated changes. Run the repository verification gate and return independent validator evidence.",
-                "Findings:",
-            ]
-            for definition in definitions:
-                matches = sorted(
-                    (item for item in selected if item.code == definition.code),
-                    key=lambda item: item.fingerprint,
+            grouped: dict[SkillRoute, list[audit_pb2.Finding]] = {}
+            for item in selected:
+                route = resolve_skill_route(item.code)
+                grouped.setdefault(route, []).append(item)
+            multiple_routes = len(grouped) > 1
+            for route, routed_findings in sorted(
+                grouped.items(), key=lambda item: item[0].operation_id
+            ):
+                counts = Counter(item.code for item in routed_findings)
+                definitions = [diagnostic(code) for code in sorted(counts)]
+                finding_digest = _finding_digest(routed_findings)
+                desired_state_digest = _desired_state_digest(
+                    snapshot.repository_id, routed_findings
                 )
-                samples = [
-                    ", ".join(f"{key}={value}" for key, value in sorted(item.evidence.items()))
-                    for item in matches[:3]
-                    if item.evidence
+                base_sha = _exact_base_sha(snapshot)
+                if route.operation_id == "repository:bootstrap":
+                    visibility = {
+                        item.evidence.get("visibility", "") for item in routed_findings
+                    }
+                    if base_sha or visibility != {"private"}:
+                        raise ValueError(
+                            "repository bootstrap requires observed absence and explicit private visibility"
+                        )
+                instruction_lines = [
+                    f"Resolve current Diagit findings for {snapshot.repository_id}.",
+                    "Preserve unrelated changes. Run the repository verification gate and return independent validator evidence.",
+                    f"Governed operation: {route.operation_id}.",
+                    f"Governed skill: {route.skill_id}.",
+                    f"Finding digest: {finding_digest}.",
+                    f"Desired-state digest: {desired_state_digest}.",
+                    "Findings:",
                 ]
-                evidence = f" Evidence: {'; '.join(samples)}." if samples else ""
-                if len(matches) > len(samples):
-                    evidence += f" Additional occurrences: {len(matches) - len(samples)}."
-                instruction_lines.append(
-                    f"- {definition.diagnostic_id} {definition.code} x{counts[definition.code]}: "
-                    f"{definition.message}{evidence}"
+                for definition in definitions:
+                    matches = sorted(
+                        (
+                            item
+                            for item in routed_findings
+                            if item.code == definition.code
+                        ),
+                        key=lambda item: item.fingerprint,
+                    )
+                    samples = [
+                        ", ".join(
+                            f"{key}={value}"
+                            for key, value in sorted(item.evidence.items())
+                        )
+                        for item in matches[:3]
+                        if item.evidence
+                    ]
+                    evidence = f" Evidence: {'; '.join(samples)}." if samples else ""
+                    if len(matches) > len(samples):
+                        evidence += f" Additional occurrences: {len(matches) - len(samples)}."
+                    instruction_lines.append(
+                        f"- {definition.diagnostic_id} {definition.code} x{counts[definition.code]}: "
+                        f"{definition.message}{evidence}"
+                    )
+                instruction = "\n".join(instruction_lines)
+                if len(instruction) > 2000:
+                    instruction = (
+                        instruction[:1960].rstrip()
+                        + "\n[Evidence truncated; re-audit current state.]"
+                    )
+                governance_bindings = {
+                    "operation_id": route.operation_id,
+                    "skill_id": route.skill_id,
+                    "skill_digest": route.skill_digest,
+                    "catalog_digest": route.catalog_digest,
+                    "policy_digest": route.policy_digest,
+                    "priority_profile_digest": route.priority_profile_digest,
+                    "task_bindings_digest": route.task_bindings_digest,
+                    "finding_digest": finding_digest,
+                    "desired_state_digest": desired_state_digest,
+                    "exact_base_sha": base_sha or "absent",
+                    "skills_agent_revision": route.source_revision,
+                }
+                plan = repair_plan(
+                    repository_id=snapshot.repository_id,
+                    task_id=route.task_id,
+                    instruction=instruction,
+                    source_run_id=run_id,
+                    governance_bindings=governance_bindings,
                 )
-            instruction = "\n".join(instruction_lines)
-            if len(instruction) > 2000:
-                instruction = instruction[:1960].rstrip() + "\n[Evidence truncated; re-audit current state.]"
-            task_id = _repair_skill(snapshot, selected)
-            plan = repair_plan(
-                repository_id=snapshot.repository_id,
-                task_id=task_id,
-                instruction=instruction,
-                source_run_id=run_id,
-            )
-            known = self.projection.control_plan_state(plan.plan_id)
-            if known is not None and known[1] in {"submitted", "validated"}:
-                deduplicated.append(
+                known = self.projection.control_plan_state(plan.plan_id)
+                common = {
+                    "repository_id": snapshot.repository_id,
+                    "diagnostic_ids": [
+                        definition.diagnostic_id for definition in definitions
+                    ],
+                    "finding_count": len(routed_findings),
+                    "plan_id": plan.plan_id,
+                    "operation_id": route.operation_id,
+                    "skill_id": route.skill_id,
+                    "task_id": route.task_id,
+                }
+                if known is not None and known[1] in {"submitted", "validated"}:
+                    deduplicated.append({**common, "status": known[1]})
+                    continue
+                operation_suffix = route.operation_id.replace(":", "-")
+                filename = snapshot.repository_id.replace("/", "--")
+                if multiple_routes:
+                    filename += f".{operation_suffix}"
+                filename += ".repair.json"
+                plan_path = output_dir / filename
+                write_plan(plan, plan_path)
+                events.append(
+                    audit_pb2.AuditEvent(
+                        stream_id=plan.plan_id,
+                        control_plan_generated=audit_pb2.ControlPlanGenerated(
+                            plan=plan
+                        ),
+                    )
+                )
+                generated.append(
                     {
-                        "repository_id": snapshot.repository_id,
-                        "diagnostic_ids": [definition.diagnostic_id for definition in definitions],
-                        "finding_count": len(selected),
-                        "plan_id": plan.plan_id,
-                        "status": known[1],
+                        **common,
+                        "digest": plan.digest,
+                        "path": filename,
+                        "follow_up_operations": (
+                            [
+                                "repository:register-mirror",
+                                "repository:profile-validate",
+                                "repository:profile-apply",
+                                "diagit:re-audit",
+                            ]
+                            if route.operation_id == "repository:bootstrap"
+                            else []
+                        ),
+                        "grant_requirements": {
+                            "external": True,
+                            "plan_digest": plan.digest,
+                            "operation_id": route.operation_id,
+                            "finding_digest": finding_digest,
+                            "desired_state_digest": desired_state_digest,
+                            "exact_base_sha": base_sha or None,
+                            "single_use": True,
+                        },
+                        "expected_terminal_receipt": {
+                            "schema": "diagit.expected-terminal-receipt/v1",
+                            "plan_digest": plan.digest,
+                            "operation_id": route.operation_id,
+                            "target_repository": snapshot.repository_id,
+                            "status": "succeeded",
+                            "requires": [
+                                "external-grant",
+                                "doctor-evidence",
+                                "repair-receipt",
+                                "independent-validator-exact-head",
+                                "eql-readback",
+                            ],
+                        },
                     }
                 )
-                continue
-            filename = snapshot.repository_id.replace("/", "--") + ".repair.json"
-            plan_path = output_dir / filename
-            write_plan(plan, plan_path)
-            events.append(
-                audit_pb2.AuditEvent(
-                    stream_id=plan.plan_id,
-                    control_plan_generated=audit_pb2.ControlPlanGenerated(plan=plan),
-                )
-            )
-            generated.append(
-                {
-                    "repository_id": snapshot.repository_id,
-                    "diagnostic_ids": [definition.diagnostic_id for definition in definitions],
-                    "finding_count": len(selected),
-                    "plan_id": plan.plan_id,
-                    "digest": plan.digest,
-                    "path": filename,
-                }
-            )
         if events:
             self._record(events)
         manifest = {
@@ -404,6 +527,15 @@ class ControlService:
             if isinstance(row, dict) and row.get("execution_eligible") is True
         )
         task_available = payload.get("task_control_available") is True
+        tasks_value = payload.get("tasks", [])
+        tasks = tasks_value if isinstance(tasks_value, list) else []
+        ready_task_ids = sorted(
+            str(task.get("task_id"))
+            for task in tasks
+            if isinstance(task, dict)
+            and task.get("status") == "ready"
+            and task.get("task_id")
+        )
         snapshot = audit_pb2.OneDevControlSnapshot(
             endpoint="onedev-agent://control",
             repository_count=len(rows),
@@ -444,8 +576,144 @@ class ControlService:
             "execution_eligible_repositories": eligible,
             "task_control_available": task_available,
             "task_control_error": snapshot.task_control_error,
+            "ready_task_ids": ready_task_ids,
             "findings": [item.code for item in snapshot.findings],
         }
+
+    def monitor_onedev(self) -> dict[str, Any]:
+        if self.onedev is None:
+            raise RuntimeError("OneDev control adapter is not configured")
+        payload = self.onedev.status()
+        executions_value = payload.get("executions", [])
+        executions = executions_value if isinstance(executions_value, list) else []
+        by_digest = {
+            str(execution.get("plan_digest")): execution
+            for execution in executions
+            if isinstance(execution, dict) and execution.get("plan_digest")
+        }
+        terminal: list[dict[str, Any]] = []
+        pending: list[dict[str, Any]] = []
+        events: list[audit_pb2.AuditEvent] = []
+        for plan_state in self.projection.submitted_control_plans():
+            digest = str(plan_state["digest"])
+            execution = by_digest.get(digest)
+            if execution is None:
+                pending.append({"plan_id": plan_state["plan_id"], "reason": "execution-not-visible"})
+                continue
+            receipt = execution.get("terminal_receipt")
+            if not isinstance(receipt, dict):
+                pending.append(
+                    {
+                        "plan_id": plan_state["plan_id"],
+                        "reason": "terminal-receipt-pending",
+                        "stage": execution.get("stage"),
+                        "status": execution.get("status"),
+                    }
+                )
+                continue
+            try:
+                evidence_uri, state = self._validate_onedev_terminal_receipt(
+                    digest, receipt
+                )
+            except ValueError as exc:
+                evidence_uri = f"onedev://execution/{execution.get('request_id', 'unknown')}"
+                state = "failed"
+                detail = str(exc)
+            else:
+                detail = "independent Validator exact-head and EQL read-back receipt accepted"
+            plan = plan_state["plan"]
+            actions = plan.get("actions", []) if isinstance(plan, dict) else []
+            action_id = str(actions[0].get("action_id", "")) if actions else ""
+            events.append(
+                audit_pb2.AuditEvent(
+                    stream_id=str(plan_state["plan_id"]),
+                    control_plan_applied=audit_pb2.ControlPlanApplied(
+                        plan_id=str(plan_state["plan_id"]),
+                        grant_id=str(plan_state["grant_id"]),
+                        receipts=[
+                            audit_pb2.ActionReceipt(
+                                action_id=action_id,
+                                status="validated" if state == "succeeded" else "failed",
+                                detail=detail[:500],
+                                evidence_uri=evidence_uri,
+                            )
+                        ],
+                    ),
+                )
+            )
+            terminal.append(
+                {
+                    "plan_id": plan_state["plan_id"],
+                    "status": "validated" if state == "succeeded" else "failed",
+                    "evidence_uri": evidence_uri,
+                }
+            )
+        if events:
+            self._record(events)
+        return {
+            "status": "complete",
+            "terminal_count": len(terminal),
+            "pending_count": len(pending),
+            "terminal": terminal,
+            "pending": pending,
+        }
+
+    @staticmethod
+    def _validate_onedev_terminal_receipt(
+        plan_digest: str, receipt: dict[str, Any]
+    ) -> tuple[str, str]:
+        required = {
+            "schema",
+            "plan_digest",
+            "state",
+            "receipt_ref",
+            "receipt_hash",
+            "validator",
+            "eql",
+            "read_back",
+            "secret_material_included",
+        }
+        if set(receipt) != required or receipt.get("schema") != "diagit.onedev-terminal-receipt/v1":
+            raise ValueError("OneDev terminal receipt has an open or unsupported shape")
+        if receipt.get("plan_digest") != plan_digest:
+            raise ValueError("OneDev terminal receipt differs from the exact plan digest")
+        state = receipt.get("state")
+        if state not in {"succeeded", "failed", "blocked", "rolled-back"}:
+            raise ValueError("OneDev terminal receipt state is invalid")
+        receipt_hash = receipt.get("receipt_hash")
+        if (
+            not isinstance(receipt_hash, str)
+            or len(receipt_hash) != 64
+            or not set(receipt_hash) <= set("0123456789abcdef")
+        ):
+            raise ValueError("OneDev terminal receipt hash is invalid")
+        receipt_ref = receipt.get("receipt_ref")
+        if not isinstance(receipt_ref, str) or not receipt_ref.startswith("artifact://"):
+            raise ValueError("OneDev terminal receipt reference is invalid")
+        validator = receipt.get("validator")
+        eql = receipt.get("eql")
+        if (
+            not isinstance(validator, dict)
+            or set(validator) != {"identity", "independent", "exact_head_sha"}
+            or validator.get("identity") != "validator-agent"
+            or validator.get("independent") is not True
+            or not isinstance(validator.get("exact_head_sha"), str)
+            or len(validator["exact_head_sha"]) != 40
+            or not set(validator["exact_head_sha"]) <= set("0123456789abcdef")
+        ):
+            raise ValueError("OneDev terminal receipt lacks independent exact-head validation")
+        if (
+            not isinstance(eql, dict)
+            or set(eql) != {"outcome", "evidence_ref"}
+            or eql.get("outcome") != "satisfied"
+            or not isinstance(eql.get("evidence_ref"), str)
+            or not eql["evidence_ref"].startswith("evidence://")
+            or receipt.get("read_back") is not True
+        ):
+            raise ValueError("OneDev terminal receipt lacks satisfied EQL read-back")
+        if receipt.get("secret_material_included") is not False:
+            raise ValueError("OneDev terminal receipt includes secret material")
+        return receipt_ref, str(state)
 
     def apply_plan(self, plan_path: Path, authority_path: Path) -> dict[str, Any]:
         plan = load_plan(plan_path)
@@ -550,9 +818,28 @@ class ControlService:
         if action.kind == audit_pb2.CONTROL_ACTION_SUBMIT_REPAIR:
             if self.onedev is None:
                 raise RuntimeError("OneDev control adapter is not configured")
+            task_id = action.parameters["task_id"]
+            status = self.onedev.status()
+            tasks_value = status.get("tasks", [])
+            tasks = tasks_value if isinstance(tasks_value, list) else []
+            task = next(
+                (
+                    item
+                    for item in tasks
+                    if isinstance(item, dict) and item.get("task_id") == task_id
+                ),
+                None,
+            )
+            if task is None:
+                raise ValueError(f"OneDev does not register execution task: {task_id}")
+            if task.get("status") != "ready":
+                raise ValueError(
+                    f"OneDev execution task is not ready: {task_id} "
+                    f"(status={task.get('status')})"
+                )
             request_id = self.onedev.submit_repair(
                 action.repository_id,
-                action.parameters["task_id"],
+                task_id,
                 action.parameters["instruction"],
                 process_envelope_dict(plan),
                 plan.digest,

@@ -3,7 +3,7 @@
 
 ## AI Cost Tracking
 
-![PyPI](https://img.shields.io/badge/pypi-costs-blue) ![Version](https://img.shields.io/badge/version-0.10.2-blue) ![Python](https://img.shields.io/badge/python-3.11+-blue) ![License](https://img.shields.io/badge/license-Apache--2.0-green)
+![PyPI](https://img.shields.io/badge/pypi-costs-blue) ![Version](https://img.shields.io/badge/version-0.11.0-blue) ![Python](https://img.shields.io/badge/python-3.11+-blue) ![License](https://img.shields.io/badge/license-Apache--2.0-green)
 ![AI Cost](https://img.shields.io/badge/AI%20Cost-$0.43-orange) ![Human Time](https://img.shields.io/badge/Human%20Time-7.3h-blue) ![Model](https://img.shields.io/badge/Model-openrouter%2Fqwen%2Fqwen3--coder--next-lightgrey)
 
 - 🤖 **LLM usage:** $0.4305 (15 commits)
@@ -27,6 +27,7 @@ independent read-back validation.
 ```sh
 python -m pip install -e '.[test]'
 diagit audit --root ~/github
+diagit audit --root ~/github --inventory subactor-repositories.v1.json
 diagit audit --root ~/github --organization subactor \
   --repository 'subactor/*-agent' --exclude-repository 'subactor/*-worktree'
 diagit audit --root ~/github/semcod --repository todo2code
@@ -37,7 +38,8 @@ diagit query repo subactor/core
 diagit diagnostics list
 diagit diagnostics show DIRTY_WORKTREE
 diagit uri 'diagit://fleet/query/summary'
-diagit remote audit --organization subactor
+diagit remote audit --organization subactor \
+  --inventory subactor-repositories.v1.json
 diagit remote summary --organization subactor
 diagit remote findings --organization subactor --severity SEVERITY_ERROR
 diagit uri 'diagit://github/subactor/query/findings?code=PR_CHECKS_FAILED'
@@ -55,6 +57,8 @@ diagit watch --source github --organization subactor \
 diagit plan governance --organization legacy-org \
   --rename-default-to-main --archive-unmerged --output governance.json
 diagit onedev status \
+  --onedev-password-file /path/to/onedev-admin-password
+diagit onedev monitor \
   --onedev-password-file /path/to/onedev-admin-password
 diagit forge audit --max-items 1000
 diagit forge recommend --require actions --require projects \
@@ -97,6 +101,26 @@ deduplicated and are not delegated again. Watch never invents an authority
 grant or mutates a repository: an operator or authority service must still run
 `diagit apply` for the exact plan digest. That handoff invokes the existing
 OneDev Doctor → Repair → Validator lifecycle.
+
+A desired repository inventory uses `diagit.desired-repository-inventory/v1`,
+has an explicit semantic version and content digest, and declares whether its
+coverage is `selected` or `complete`. Selected coverage can report required
+missing repositories without claiming that every other repository is unmanaged;
+only complete coverage emits `UNMANAGED_REPOSITORY`. Remote reconciliation also
+distinguishes archived-but-required and policy-divergent repositories.
+
+Repair planning adopts the exact merged skills-agent catalog, routing policy,
+priority profile and executable-task bindings. Every delegable finding must map
+to one registered operation, governed skill and `ready` OneDev task. Bootstrap
+is a separate `repository:bootstrap` plan with absent base, explicitly declared
+private visibility, a single-use external grant, and ordered mirror registration,
+profile validation/application and clean re-audit follow-ups. Diagit never infers
+public visibility or a destructive action.
+
+`diagit onedev monitor` keeps a submitted plan pending until OneDev exposes a
+terminal receipt bound to the exact plan digest, independent Validator identity
+and exact head, satisfied EQL read-back, and secret-free evidence. A merely
+closed ticket or `stage=done` is not accepted as success.
 
 Git stash storage is shared by linked worktrees. A fleet audit groups worktrees
 by their common Git directory and emits one `STASHED_CHANGES` warning on the
