@@ -1,0 +1,32 @@
+{
+  "schema": "skills-agent.repository-priority-profile/v1",
+  "version": "1.0.0",
+  "priorityOrder": [
+    "P0",
+    "P1",
+    "P2",
+    "P3"
+  ],
+  "severityBaseline": {
+    "critical": "P0",
+    "high": "P1",
+    "medium": "P2",
+    "low": "P3",
+    "info": "P3"
+  },
+  "recurrencePromotion": [
+    {
+      "minimumOccurrences": 10,
+      "levels": 2
+    },
+    {
+      "minimumOccurrences": 3,
+      "levels": 1
+    }
+  ],
+  "llmAdjustment": {
+    "minimum": -25,
+    "maximum": 25,
+    "mayCrossPriorityClass": false
+  }
+}

@@ -8,6 +8,18 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Add versioned desired repository inventories for local and GitHub audits,
+  with stable typed findings for missing, unmanaged, archived-but-required and
+  policy-divergent repositories. Complete and selected coverage remain
+  semantically distinct.
+- Adopt the exact merged skills-agent catalog, routing policy, priority profile
+  and executable-task registry. Repair plans now bind one registered operation,
+  skill and ready OneDev task, describe exact external grant requirements and
+  carry the expected independent Validator/EQL terminal receipt.
+- Add `diagit onedev monitor`; submitted repairs remain pending until a
+  plan-digest-bound, secret-free terminal receipt proves independent exact-head
+  validation and satisfied EQL read-back.
+
 - Register `EXPECTED_REPOSITORY_MISSING` as the stable desired-state diagnostic
   for separately authorized repository bootstrap routing.
 - Add a bounded `diagit watch` mode for repeated local-fleet or GitHub
@@ -22,6 +34,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Keep green pull-request acceptance on the independent exact-head Validator
+  boundary instead of misrouting it as a governed OneDev repair operation.
 - Move the bounded GitHub organization, branch, pull-request, check and review
   audit from the shared GraphQL quota to paginated REST while preserving
   disconnected-history and fail-closed behavior.

@@ -82,6 +82,21 @@ class FakeGitHub:
 class FakeOneDev:
     def __init__(self) -> None:
         self.submissions: list[tuple[str, str, str, dict[str, object], str, str, str]] = []
+        self.status_payload: dict[str, object] = {
+            "task_control_available": True,
+            "tasks": [
+                {
+                    "task_id": "0018_governed-repository-remediation",
+                    "status": "ready",
+                },
+                {"task_id": "repair-code", "status": "ready"},
+            ],
+            "repositories": [
+                {"full_name": "subactor/core", "execution_eligible": True},
+                {"full_name": "subactor/views", "execution_eligible": False},
+            ],
+            "executions": [],
+        }
 
     def submit_repair(
         self,
@@ -106,15 +121,8 @@ class FakeOneDev:
         )
         return "web-20260808-test"
 
-    @staticmethod
-    def status() -> dict[str, object]:
-        return {
-            "task_control_available": True,
-            "repositories": [
-                {"full_name": "subactor/core", "execution_eligible": True},
-                {"full_name": "subactor/views", "execution_eligible": False},
-            ],
-        }
+    def status(self) -> dict[str, object]:
+        return self.status_payload
 
 
 def authority(path: Path, digest: str, actions: list[str]) -> None:
@@ -275,8 +283,76 @@ def test_repair_plan_submits_to_onedev_lifecycle(tmp_path: Path) -> None:
         "execution_eligible_repositories": ["subactor/core"],
         "task_control_available": True,
         "task_control_error": "",
+        "ready_task_ids": ["0018_governed-repository-remediation", "repair-code"],
         "findings": [],
     }
+    service.close()
+
+
+def test_repair_submission_rejects_unknown_or_non_ready_task(tmp_path: Path) -> None:
+    onedev = FakeOneDev()
+    onedev.status_payload["tasks"] = [{"task_id": "repair-code", "status": "blocked"}]
+    service = ControlService(tmp_path / "state", FakeGitHub(), onedev)
+    plan_path = tmp_path / "repair.json"
+    generated = service.generate_repair_plan(
+        "subactor/core", "repair-code", "Repair the diagnosed invariant.", plan_path
+    )
+    grant_path = tmp_path / "grant.json"
+    authority(grant_path, generated["digest"], ["CONTROL_ACTION_SUBMIT_REPAIR"])
+
+    result = service.apply_plan(plan_path, grant_path)
+
+    assert result["status"] == "failed"
+    assert "not ready" in result["receipts"][0]["detail"]
+    assert onedev.submissions == []
+    service.close()
+
+
+def test_monitor_accepts_only_terminal_exact_head_eql_receipt(tmp_path: Path) -> None:
+    onedev = FakeOneDev()
+    service = ControlService(tmp_path / "state", FakeGitHub(), onedev)
+    plan_path = tmp_path / "repair.json"
+    generated = service.generate_repair_plan(
+        "subactor/core", "repair-code", "Repair the diagnosed invariant.", plan_path
+    )
+    grant_path = tmp_path / "grant.json"
+    authority(grant_path, generated["digest"], ["CONTROL_ACTION_SUBMIT_REPAIR"])
+    assert service.apply_plan(plan_path, grant_path)["status"] == "submitted"
+    onedev.status_payload["executions"] = [
+        {
+            "request_id": "web-20260808-test",
+            "plan_digest": generated["digest"],
+            "stage": "done",
+            "status": "done",
+            "terminal_receipt": {
+                "schema": "diagit.onedev-terminal-receipt/v1",
+                "plan_digest": generated["digest"],
+                "state": "succeeded",
+                "receipt_ref": "artifact://subactor.dev/poa/test/receipt/r1",
+                "receipt_hash": "a" * 64,
+                "validator": {
+                    "identity": "validator-agent",
+                    "independent": True,
+                    "exact_head_sha": "b" * 40,
+                },
+                "eql": {
+                    "outcome": "satisfied",
+                    "evidence_ref": "evidence://onedev/subactor/core/readback",
+                },
+                "read_back": True,
+                "secret_material_included": False,
+            },
+        }
+    ]
+
+    monitored = service.monitor_onedev()
+
+    assert monitored["terminal_count"] == 1
+    assert monitored["pending_count"] == 0
+    assert monitored["terminal"][0]["status"] == "validated"
+    plan_state = service.projection.control_plan_state(generated["plan_id"])
+    assert plan_state is not None
+    assert plan_state[1] == "validated"
     service.close()
 
 
@@ -319,6 +395,83 @@ def test_repair_plans_are_derived_from_registered_findings(tmp_path: Path) -> No
     assert len(instruction) <= 2000
     assert plan.process_envelope.aql[0].model == "diagit-repair-delegation.pl.aql"
     service.close()
+
+
+def test_missing_inventory_repository_produces_one_deduplicated_bootstrap_ticket(
+    tmp_path: Path,
+) -> None:
+    inventory_path = tmp_path / "inventory.json"
+    inventory_path.write_text(
+        json.dumps(
+            {
+                "schema": "diagit.desired-repository-inventory/v1",
+                "inventory_id": "subactor.required",
+                "version": "1.0.0",
+                "organization": "subactor",
+                "coverage": "selected",
+                "repositories": [
+                    {
+                        "repository_id": "subactor/missing",
+                        "required": True,
+                        "lifecycle": "active",
+                        "visibility": "private",
+                        "default_branch": "main",
+                        "profile_ref": "profile://subactor/repository/private-v1",
+                        "desired_state_digest": "d" * 64,
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    onedev = FakeOneDev()
+    service = ControlService(tmp_path / "state", FakeGitHub(), onedev)
+    service.audit_organization("subactor", inventory_path)
+    first = service.generate_repair_plans_from_findings("subactor", tmp_path / "first")
+
+    assert first["plan_count"] == 1
+    assert first["finding_count"] == 1
+    bootstrap = first["plans"][0]
+    assert bootstrap["repository_id"] == "subactor/missing"
+    assert bootstrap["diagnostic_ids"] == ["DIAGIT-CTL-003"]
+    assert bootstrap["operation_id"] == "repository:bootstrap"
+    assert bootstrap["skill_id"] == "skill.repository.bootstrap.v1"
+    assert bootstrap["task_id"] == "0018_governed-repository-remediation"
+    assert bootstrap["grant_requirements"]["exact_base_sha"] is None
+    assert bootstrap["follow_up_operations"] == [
+        "repository:register-mirror",
+        "repository:profile-validate",
+        "repository:profile-apply",
+        "diagit:re-audit",
+    ]
+    plan_path = tmp_path / "first" / "subactor--missing.repair.json"
+    plan = load_plan(plan_path)
+    assert plan.actions[0].parameters["exact_base_sha"] == "absent"
+    grant_path = tmp_path / "grant.json"
+    authority(
+        grant_path,
+        bootstrap["digest"],
+        ["CONTROL_ACTION_SUBMIT_REPAIR"],
+    )
+    assert service.apply_plan(plan_path, grant_path)["status"] == "submitted"
+
+    service.audit_organization("subactor", inventory_path)
+    second = service.generate_repair_plans_from_findings("subactor", tmp_path / "second")
+
+    assert second["plan_count"] == 0
+    assert second["deduplicated_plan_count"] == 1
+    assert second["deduplicated_plans"][0]["plan_id"] == bootstrap["plan_id"]
+    assert len(onedev.submissions) == 1
+    service.close()
+
+    public_inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
+    public_inventory["repositories"][0]["visibility"] = "public"
+    inventory_path.write_text(json.dumps(public_inventory), encoding="utf-8")
+    blocked = ControlService(tmp_path / "blocked-state", FakeGitHub())
+    blocked.audit_organization("subactor", inventory_path)
+    with pytest.raises(ValueError, match="explicit private visibility"):
+        blocked.generate_repair_plans_from_findings("subactor", tmp_path / "blocked")
+    blocked.close()
 
 
 def test_submitted_repair_plan_is_deduplicated_across_new_audit_runs(
@@ -401,7 +554,10 @@ def test_local_repair_plan_set_filters_repository_and_diagnostic(
     assert result["plans"][0]["repository_id"] == "example/demo"
     plan = load_plan(tmp_path / "plans" / "example--demo.repair.json")
     instruction = plan.actions[0].parameters["instruction"]
-    assert plan.actions[0].parameters["task_id"] == "0003_python-domain-tickets"
+    assert plan.actions[0].parameters["task_id"] == "0018_governed-repository-remediation"
+    assert plan.actions[0].parameters["operation_id"] == "repository:repair"
+    assert result["plans"][0]["skill_id"] == "skill.repository.repair.v1"
+    assert result["plans"][0]["expected_terminal_receipt"]["status"] == "succeeded"
     assert "DIAGIT-LLM-001 OPENROUTER_APP_IDENTITY_MISSING" in instruction
     assert "default_app_name=demo" in instruction
     service.close()

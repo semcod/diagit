@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
 
+from diagit.desired_inventory import load_desired_inventory, reconcile_local_inventory
 from diagit.domain import finding
 from diagit.infrastructure.event_store import EventStore
 from diagit.infrastructure.git_probe import (
@@ -94,6 +95,12 @@ class AuditService:
             if stash_finding is not None:
                 snapshot.findings.append(stash_finding)
         snapshots.sort(key=lambda item: item.repository_id)
+        if command.inventories:
+            inventories = tuple(load_desired_inventory(path) for path in command.inventories)
+            organizations = [inventory.organization.lower() for inventory in inventories]
+            if len(organizations) != len(set(organizations)):
+                raise ValueError("only one desired inventory may govern an organization")
+            snapshots = reconcile_local_inventory(inventories, snapshots)
         events = [
             audit_pb2.AuditEvent(
                 stream_id=run_id,

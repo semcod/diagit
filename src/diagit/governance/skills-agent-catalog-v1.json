@@ -1,0 +1,163 @@
+{
+  "$schema": "https://wellmanifest.dev/schemas/skills/v1",
+  "schema": "wellmanifest.skill-catalog/v1",
+  "catalogId": "subactor.repository-remediation.v1",
+  "version": "1.0.0",
+  "entries": [
+    {
+      "skillId": "skill.repository.bootstrap.v1",
+      "definition": {
+        "repository": "subactor/skills-agent",
+        "revision": "497e96355c3dfcc5c75fd20c7b23ba7eb80d6153",
+        "path": "SKILLS/repository-bootstrap/skill.json",
+        "sha256": "9b630d4206cf427b274bf3fda8e2d6e23a76422699f7ee0729daf6b94b6b7ba3"
+      },
+      "safetyClass": "routine",
+      "diagnosticCodes": [
+        "EXPECTED_REPOSITORY_MISSING"
+      ]
+    },
+    {
+      "skillId": "skill.repository.register-mirror.v1",
+      "definition": {
+        "repository": "subactor/skills-agent",
+        "revision": "497e96355c3dfcc5c75fd20c7b23ba7eb80d6153",
+        "path": "SKILLS/repository-register-mirror/skill.json",
+        "sha256": "96e9f4a34400482644c9f54f1c92ab483f9512d6b79c69f52606375405ee2093"
+      },
+      "safetyClass": "routine",
+      "diagnosticCodes": [
+        "ONEDEV_NO_EXECUTION_ELIGIBLE_REPOSITORIES"
+      ]
+    },
+    {
+      "skillId": "skill.repository.profile-validate.v1",
+      "definition": {
+        "repository": "subactor/skills-agent",
+        "revision": "497e96355c3dfcc5c75fd20c7b23ba7eb80d6153",
+        "path": "SKILLS/repository-profile-validate/skill.json",
+        "sha256": "9a4fe09edbb25d82550fa4fcf5f3fc40797924eac7a51cfb78293e6691f74c16"
+      },
+      "safetyClass": "routine",
+      "diagnosticCodes": []
+    },
+    {
+      "skillId": "skill.repository.profile-apply.v1",
+      "definition": {
+        "repository": "subactor/skills-agent",
+        "revision": "497e96355c3dfcc5c75fd20c7b23ba7eb80d6153",
+        "path": "SKILLS/repository-profile-apply/skill.json",
+        "sha256": "4d5590e404ca4e2070f555e77b81c2dd1cb1675db8c3345b0e109450d2d34ad2"
+      },
+      "safetyClass": "routine",
+      "diagnosticCodes": [
+        "DEFAULT_BRANCH_NOT_MAIN",
+        "NO_CI_OR_LOCAL_VERIFY",
+        "NO_README"
+      ]
+    },
+    {
+      "skillId": "skill.repository.repair.v1",
+      "definition": {
+        "repository": "subactor/skills-agent",
+        "revision": "497e96355c3dfcc5c75fd20c7b23ba7eb80d6153",
+        "path": "SKILLS/repository-repair/skill.json",
+        "sha256": "623b78020828e977721ed5e25ce8eb2ba17316e481415cd6f2c6b9f42a86ae20"
+      },
+      "safetyClass": "routine",
+      "diagnosticCodes": [
+        "DETACHED_HEAD",
+        "BEHIND_UPSTREAM",
+        "UNMERGED_REMOTE_BRANCH",
+        "OPEN_PR_REQUIRES_VALIDATION",
+        "PR_CHECKS_FAILED",
+        "PR_MERGE_CONFLICT",
+        "PR_CHANGES_REQUESTED",
+        "OPENROUTER_APP_IDENTITY_MISSING"
+      ]
+    },
+    {
+      "skillId": "skill.repository.update.v1",
+      "definition": {
+        "repository": "subactor/skills-agent",
+        "revision": "497e96355c3dfcc5c75fd20c7b23ba7eb80d6153",
+        "path": "SKILLS/repository-update/skill.json",
+        "sha256": "6e1c89af186893d599c17276528d367b2af49f880554e5e3d74049a21e5478b3"
+      },
+      "safetyClass": "routine",
+      "diagnosticCodes": [
+        "PRIVATE_NODE_PACKAGE_PUBLISH_ENABLED",
+        "NODE_PUBLISH_REGISTRY_MISMATCH",
+        "NPM_PACKAGE_UNBOUNDED_FILES",
+        "PACKAGE_VERSION_UNTAGGED",
+        "PACKAGE_VERSION_TAG_NOT_AT_HEAD",
+        "PACKAGE_NOT_PUBLISHED",
+        "PACKAGE_REGISTRY_VERSION_BEHIND",
+        "PACKAGE_LOCAL_VERSION_BEHIND_REGISTRY"
+      ]
+    },
+    {
+      "skillId": "skill.repository.preserve-stash.v1",
+      "definition": {
+        "repository": "subactor/skills-agent",
+        "revision": "497e96355c3dfcc5c75fd20c7b23ba7eb80d6153",
+        "path": "SKILLS/preserve-stash-decision/skill.json",
+        "sha256": "0d1aa0625a6a544de8c11a93781eaf0232abaee8ef4a489873399fb85571777d"
+      },
+      "safetyClass": "stash",
+      "diagnosticCodes": [
+        "STASHED_CHANGES"
+      ]
+    },
+    {
+      "skillId": "skill.repository.select-license.v1",
+      "definition": {
+        "repository": "subactor/skills-agent",
+        "revision": "497e96355c3dfcc5c75fd20c7b23ba7eb80d6153",
+        "path": "SKILLS/select-license-decision/skill.json",
+        "sha256": "47d238436f90080f7fffdd22302daace9183518cadf80b2c20f6cea99a8274c0"
+      },
+      "safetyClass": "license",
+      "diagnosticCodes": [
+        "NO_LICENSE"
+      ]
+    },
+    {
+      "skillId": "skill.repository.secret-intake.v1",
+      "definition": {
+        "repository": "subactor/skills-agent",
+        "revision": "497e96355c3dfcc5c75fd20c7b23ba7eb80d6153",
+        "path": "SKILLS/route-secret-intake/skill.json",
+        "sha256": "4e469337b13aff744d1173b5f3eb267f504b2a22f60c6c214267fd3992247106"
+      },
+      "safetyClass": "secret",
+      "diagnosticCodes": []
+    },
+    {
+      "skillId": "skill.repository.resolve-ambiguity.v1",
+      "definition": {
+        "repository": "subactor/skills-agent",
+        "revision": "497e96355c3dfcc5c75fd20c7b23ba7eb80d6153",
+        "path": "SKILLS/resolve-ambiguous-change/skill.json",
+        "sha256": "efbe62a46d3ad412cd69f921990347930be5591a532093631ca8375fbeee5af1"
+      },
+      "safetyClass": "ambiguous",
+      "diagnosticCodes": [
+        "DIRTY_WORKTREE",
+        "AHEAD_OF_UPSTREAM"
+      ]
+    },
+    {
+      "skillId": "skill.repository.governed-remediation.v1",
+      "definition": {
+        "repository": "subactor/skills-agent",
+        "revision": "497e96355c3dfcc5c75fd20c7b23ba7eb80d6153",
+        "path": "SKILLS/govern-repository-remediation/skill.json",
+        "sha256": "a7541437c945aa58555f57d205fc33605fdb8cd1cc5c72c36561a6beda21ea7c"
+      },
+      "safetyClass": "routine",
+      "diagnosticCodes": []
+    }
+  ],
+  "defaultRoute": "block"
+}

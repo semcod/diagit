@@ -513,3 +513,18 @@ class Projection:
             "SELECT digest, status FROM control_plans WHERE plan_id=?", (plan_id,)
         ).fetchone()
         return (str(row["digest"]), str(row["status"])) if row else None
+
+    def submitted_control_plans(self) -> list[dict[str, Any]]:
+        rows = self.connection.execute(
+            """SELECT plan_id, digest, grant_id, plan_json
+            FROM control_plans WHERE status='submitted' ORDER BY generated_at, plan_id"""
+        ).fetchall()
+        return [
+            {
+                "plan_id": str(row["plan_id"]),
+                "digest": str(row["digest"]),
+                "grant_id": str(row["grant_id"] or ""),
+                "plan": json.loads(row["plan_json"]),
+            }
+            for row in rows
+        ]
