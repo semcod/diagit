@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "diagit"
-version = "0.11.0"
+version = "0.12.0"
 description = "Git fleet diagnostics and AQL-governed control plans with CQRS, event sourcing, protobuf, and URI processes."
 readme = "README.md"
 requires-python = ">=3.11"

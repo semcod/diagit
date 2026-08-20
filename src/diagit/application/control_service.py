@@ -73,6 +73,19 @@ def _desired_state_digest(
     )
 
 
+def _exact_desired_value(
+    findings: list[audit_pb2.Finding], key: str
+) -> str:
+    declared = {
+        str(item.evidence.get(key, ""))
+        for item in findings
+        if item.evidence.get(key)
+    }
+    if len(declared) != 1:
+        raise ValueError(f"repository bootstrap requires one exact desired-state {key}")
+    return declared.pop()
+
+
 def _exact_base_sha(
     snapshot: audit_pb2.RepositorySnapshot | audit_pb2.RemoteRepositorySnapshot,
 ) -> str:
@@ -364,6 +377,27 @@ class ControlService:
                         raise ValueError(
                             "repository bootstrap requires observed absence and explicit private visibility"
                         )
+                    desired_default_branch = _exact_desired_value(
+                        routed_findings, "default_branch"
+                    )
+                    if desired_default_branch != "main":
+                        raise ValueError(
+                            "repository bootstrap requires desired default branch main"
+                        )
+                    bootstrap_bindings = {
+                        "desired_visibility": "private",
+                        "desired_default_branch": desired_default_branch,
+                        "desired_profile_ref": _exact_desired_value(
+                            routed_findings, "profile_ref"
+                        ),
+                        "desired_inventory_digest": _exact_desired_value(
+                            routed_findings, "inventory_digest"
+                        ),
+                        "grant_single_use": "true",
+                        "secret_material_included": "false",
+                    }
+                else:
+                    bootstrap_bindings = {}
                 instruction_lines = [
                     f"Resolve current Diagit findings for {snapshot.repository_id}.",
                     "Preserve unrelated changes. Run the repository verification gate and return independent validator evidence.",
@@ -415,6 +449,7 @@ class ControlService:
                     "desired_state_digest": desired_state_digest,
                     "exact_base_sha": base_sha or "absent",
                     "skills_agent_revision": route.source_revision,
+                    **bootstrap_bindings,
                 }
                 plan = repair_plan(
                     repository_id=snapshot.repository_id,
@@ -845,6 +880,12 @@ class ControlService:
                 plan.digest,
                 str(grant["grant_id"]),
                 str(grant["approved_by"]),
+                {
+                    key: value
+                    for key, value in action.parameters.items()
+                    if key not in {"task_id", "instruction"}
+                },
+                grant,
             )
             return request_id, f"onedev://execution/{request_id}", "submitted"
         raise ValueError(f"unsupported control action: {action.kind}")

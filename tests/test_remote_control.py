@@ -6,7 +6,7 @@ import subprocess
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, TypedDict
 
 import pytest
 
@@ -79,9 +79,21 @@ class FakeGitHub:
         return "renamed"
 
 
+class Submission(TypedDict):
+    repository_id: str
+    task_id: str
+    instruction: str
+    process_envelope: dict[str, object]
+    plan_digest: str
+    grant_id: str
+    approved_by: str
+    governance_bindings: dict[str, str]
+    authority_grant: dict[str, object]
+
+
 class FakeOneDev:
     def __init__(self) -> None:
-        self.submissions: list[tuple[str, str, str, dict[str, object], str, str, str]] = []
+        self.submissions: list[Submission] = []
         self.status_payload: dict[str, object] = {
             "task_control_available": True,
             "tasks": [
@@ -107,17 +119,21 @@ class FakeOneDev:
         plan_digest: str,
         grant_id: str,
         approved_by: str,
+        governance_bindings: dict[str, str],
+        authority_grant: dict[str, object],
     ) -> str:
         self.submissions.append(
-            (
-                repository_id,
-                task_id,
-                instruction,
-                process_envelope,
-                plan_digest,
-                grant_id,
-                approved_by,
-            )
+            {
+                "repository_id": repository_id,
+                "task_id": task_id,
+                "instruction": instruction,
+                "process_envelope": process_envelope,
+                "plan_digest": plan_digest,
+                "grant_id": grant_id,
+                "approved_by": approved_by,
+                "governance_bindings": governance_bindings,
+                "authority_grant": authority_grant,
+            }
         )
         return "web-20260808-test"
 
@@ -272,10 +288,15 @@ def test_repair_plan_submits_to_onedev_lifecycle(tmp_path: Path) -> None:
     result = service.apply_plan(plan_path, grant_path)
     assert result["status"] == "submitted"
     submission = onedev.submissions[0]
-    assert submission[:3] == ("subactor/core", "repair-code", "Repair the diagnosed invariant.")
-    assert submission[3]["schema"] == "subactor.process-envelope.v2"
-    assert submission[4] == generated["digest"]
-    assert submission[5:] == ("grant-test", "human:test")
+    assert submission["repository_id"] == "subactor/core"
+    assert submission["task_id"] == "repair-code"
+    assert submission["instruction"] == "Repair the diagnosed invariant."
+    assert submission["process_envelope"]["schema"] == "subactor.process-envelope.v2"
+    assert submission["plan_digest"] == generated["digest"]
+    assert submission["grant_id"] == "grant-test"
+    assert submission["approved_by"] == "human:test"
+    assert submission["governance_bindings"] == {}
+    assert submission["authority_grant"]["plan_digest"] == generated["digest"]
     assert service.audit_onedev() == {
         "status": "ready",
         "repository_count": 2,
@@ -447,6 +468,12 @@ def test_missing_inventory_repository_produces_one_deduplicated_bootstrap_ticket
     plan_path = tmp_path / "first" / "subactor--missing.repair.json"
     plan = load_plan(plan_path)
     assert plan.actions[0].parameters["exact_base_sha"] == "absent"
+    assert plan.actions[0].parameters["desired_visibility"] == "private"
+    assert plan.actions[0].parameters["desired_default_branch"] == "main"
+    assert plan.actions[0].parameters["desired_profile_ref"] == (
+        "profile://subactor/repository/private-v1"
+    )
+    assert plan.actions[0].parameters["grant_single_use"] == "true"
     grant_path = tmp_path / "grant.json"
     authority(
         grant_path,
@@ -454,6 +481,14 @@ def test_missing_inventory_repository_produces_one_deduplicated_bootstrap_ticket
         ["CONTROL_ACTION_SUBMIT_REPAIR"],
     )
     assert service.apply_plan(plan_path, grant_path)["status"] == "submitted"
+    submission = onedev.submissions[0]
+    bindings = submission["governance_bindings"]
+    authority_grant = submission["authority_grant"]
+    assert bindings["desired_state_digest"] == "d" * 64
+    assert bindings["desired_visibility"] == "private"
+    assert bindings["exact_base_sha"] == "absent"
+    assert authority_grant["schema"] == AUTHORITY_SCHEMA
+    assert authority_grant["actions"] == ["CONTROL_ACTION_SUBMIT_REPAIR"]
 
     service.audit_organization("subactor", inventory_path)
     second = service.generate_repair_plans_from_findings("subactor", tmp_path / "second")

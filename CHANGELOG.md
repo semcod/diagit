@@ -8,6 +8,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Carry the complete redacted authority-grant metadata and a closed,
+  action-id-bound governance object to OneDev. Repository bootstrap now exposes
+  private visibility, `main`, desired profile and inventory digests as typed
+  fields instead of requiring an executor to interpret instruction prose.
+
 - Add versioned desired repository inventories for local and GitHub audits,
   with stable typed findings for missing, unmanaged, archived-but-required and
   policy-divergent repositories. Complete and selected coverage remain

@@ -37,10 +37,22 @@ def test_onedev_handoff_uses_form_data_and_file_backed_password(tmp_path: Path, 
         plan.digest,
         "grant-1",
         "human:founder",
+        {"operation_id": "repository:repair"},
+        {
+            "schema": "diagit.authority-grant/v1",
+            "grant_id": "grant-1",
+            "approved_by": "human:founder",
+            "organization": "subactor",
+            "plan_digest": plan.digest,
+            "expires_at": "2026-08-21T00:00:00+00:00",
+            "actions": ["CONTROL_ACTION_SUBMIT_REPAIR"],
+        },
     )
     assert request_id == "web-20260808-test"
     assert opener.request.full_url == "http://127.0.0.1:6612/tasks/execute"
     assert b"repository%3Asubactor%2Fcore=on" in opener.request.data
     assert b"Repair+invariant" in opener.request.data
     assert b"process_envelope=" in opener.request.data
+    assert b"governance_bindings=" in opener.request.data
+    assert b"authority_grant=" in opener.request.data
     assert plan.digest.encode() in opener.request.data
