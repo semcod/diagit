@@ -34,6 +34,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Keep green pull-request acceptance on the independent exact-head Validator
+  boundary instead of misrouting it as a governed OneDev repair operation.
 - Move the bounded GitHub organization, branch, pull-request, check and review
   audit from the shared GraphQL quota to paginated REST while preserving
   disconnected-history and fail-closed behavior.

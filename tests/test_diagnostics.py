@@ -51,6 +51,8 @@ def test_catalog_is_sorted_and_machine_readable() -> None:
     assert missing.diagnostic_id == "DIAGIT-CTL-003"
     assert missing.error_class == "state"
     assert missing.repair_uri == "diagit://onedev/{repository}/doctor-repair-validator"
+    green_pull = diagnostic("PR_GREEN_REQUIRES_MERGE")
+    assert green_pull.repair_uri == "diagit://validator/{repository}/exact-head-approval"
 
 
 def test_package_versions_are_consistent() -> None:
