@@ -25,6 +25,7 @@ dependencies = [
   "packaging>=24,<27",
   "protobuf>=6.33.5,<7",
   "subactor-credential-vault>=0.2.1,<0.3",
+  "wellmanifest-priority @ git+https://github.com/wellmanifest/priority.git@79817f204247769186f5e2cc916fc518d4430d71",
 ]
 
 [project.optional-dependencies]

@@ -32,6 +32,7 @@ from diagit.messages import (
     RepositoryReport,
 )
 from diagit.operator import OperatorService, detect_scope
+from diagit.priority_readings import build_priority_readings
 from diagit.shell import run_shell
 from diagit.uri import parse_process_uri
 
@@ -149,6 +150,12 @@ def _parser() -> argparse.ArgumentParser:
     findings.add_argument("--severity")
     findings.add_argument("--limit", type=int, default=100)
     findings.add_argument("--offset", type=int, default=0)
+    priority = subparsers.add_parser(
+        "priority", help="emit typed, non-authorizing Wellmanifest priority inputs"
+    )
+    priority_commands = priority.add_subparsers(dest="priority_command", required=True)
+    priority_readings = priority_commands.add_parser("readings")
+    priority_readings.add_argument("--document", type=Path, required=True)
     uri = subparsers.add_parser("uri")
     uri.add_argument("process_uri")
     subparsers.add_parser("rebuild")
@@ -280,6 +287,11 @@ def _dispatch(
         result = service.query(query)
         _warn_if_truncated(service, query, result)
         return result
+    if args.command == "priority":
+        document = json.loads(args.document.read_text(encoding="utf-8"))
+        if not isinstance(document, dict):
+            raise ValueError("priority document must be a JSON object")
+        return build_priority_readings(document, service)
     process = parse_process_uri(args.process_uri)
     if isinstance(process, (AuditFleet, RebuildProjection)):
         return service.execute(process)
