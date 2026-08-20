@@ -48,25 +48,33 @@ def _unavailable(role: str, reason: str) -> Advisory:
     return Advisory(role=role, status="advisory_unavailable", unavailable_reason=reason)
 
 
-def _route(function: str) -> tuple[str, str]:
+def _route(function: str) -> Any:
+    """The resolved SubLLM route for a function, credential included.
+
+    Returned whole rather than unpacked: `ResolvedRoute.litellm_kwargs()` also
+    carries `api_base`, `extra_headers` and per-provider request fields, and it
+    refuses the Cursor SDK transport that must not go through LiteLLM at all.
+    Rebuilding those by hand silently drops them for any provider that needs a
+    custom base URL.
+    """
     try:
         from subllm import MissingCredentialError, resolve
     except ImportError as error:  # optional dependency
         raise RuntimeError(f"subllm is not installed: {error}") from error
     try:
-        resolved = resolve(_APPLICATION, function)
+        return resolve(_APPLICATION, function)
     except MissingCredentialError as error:
         raise RuntimeError(f"no credential for a {function} route: {error}") from error
-    return resolved.litellm_model, resolved.api_key
 
 
 def _ask(function: str, system: str, user: str) -> tuple[str, str]:
-    model, api_key = _route(function)
+    route = _route(function)
     import litellm
 
+    # SubLLM owns provider transport, so the call is assembled there. Nothing
+    # about the credential is handled here beyond passing the route through.
     response = litellm.completion(
-        model=model,
-        api_key=api_key,
+        **route.litellm_kwargs(),
         messages=[
             {"role": "system", "content": system},
             {"role": "user", "content": user},
@@ -75,7 +83,7 @@ def _ask(function: str, system: str, user: str) -> tuple[str, str]:
         temperature=0,
         timeout=int(os.environ.get("DIAGIT_ADVISORY_TIMEOUT_SEC", "60")),
     )
-    return str(response.choices[0].message.content or "").strip(), model
+    return str(response.choices[0].message.content or "").strip(), route.litellm_model
 
 
 def _ask_json(function: str, system: str, user: str) -> tuple[dict[str, Any], str]:
