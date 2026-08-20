@@ -29,11 +29,21 @@ _ACTION_OPERATIONS = {
     audit_pb2.CONTROL_ACTION_RENAME_BRANCH_TO_MAIN: "github.branch.rename_main",
     audit_pb2.CONTROL_ACTION_ARCHIVE_BRANCH: "github.branch.archive",
     audit_pb2.CONTROL_ACTION_RESTORE_BRANCH: "github.branch.restore",
+    audit_pb2.CONTROL_ACTION_PRUNE_WORKTREE_REGISTRATION: "git.worktree.prune_registration",
 }
+_LOCAL_ACTIONS = frozenset({audit_pb2.CONTROL_ACTION_PRUNE_WORKTREE_REGISTRATION})
 
 
 class ControlPlanError(ValueError):
     pass
+
+
+def _authority_model(allowed: set[str]) -> str:
+    if allowed == {"onedev.repair.delegate"}:
+        return "diagit-repair-delegation.pl.aql"
+    if allowed and all(operation.startswith("git.") for operation in allowed):
+        return "diagit-local-git-governance.pl.aql"
+    return "diagit-github-governance.pl.aql"
 
 
 def _canonical(value: dict[str, Any]) -> bytes:
@@ -101,8 +111,17 @@ def _process_envelope(
                 human_approval=False,
             )
         )
-        expectation = "doctor_repair_validator_completed" if action.kind == audit_pb2.CONTROL_ACTION_SUBMIT_REPAIR else "remote_state_read_back_verified"
-        controls = ["onedev-agent:validator-agent"] if action.kind == audit_pb2.CONTROL_ACTION_SUBMIT_REPAIR else ["github:independent-read-back"]
+        if action.kind == audit_pb2.CONTROL_ACTION_SUBMIT_REPAIR:
+            expectation = "doctor_repair_validator_completed"
+            controls = ["onedev-agent:validator-agent"]
+        elif action.kind in _LOCAL_ACTIONS:
+            # The effect is local, so the read-back is local too: the forge
+            # knows nothing about a worktree registration.
+            expectation = "local_state_read_back_verified"
+            controls = ["git:independent-read-back"]
+        else:
+            expectation = "remote_state_read_back_verified"
+            controls = ["github:independent-read-back"]
         expectations.append(
             audit_pb2.EqlExpectation(
                 id=f"verify-{index}",
@@ -119,11 +138,7 @@ def _process_envelope(
         idempotency_key=plan_id,
         aql=[
             audit_pb2.AqlAuthority(
-                model=(
-                    "diagit-repair-delegation.pl.aql"
-                    if set(allowed) == {"onedev.repair.delegate"}
-                    else "diagit-github-governance.pl.aql"
-                ),
+                model=_authority_model(set(allowed)),
                 actor="bot:diagit",
                 allow=sorted(set(allowed)),
                 deny=[
@@ -470,6 +485,66 @@ def repair_plan(
                 reason=f"Delegate governed Doctor, Repair, and Validator lifecycle for {repository_id}.",
                 requested_by="human:founder",
             ),
+    )
+    validate_process_envelope(plan)
+    return finalize_plan(plan)
+
+
+def worktree_prune_plan(
+    *,
+    repository_id: str,
+    repository_path: str,
+    registrations: list[str],
+    source_run_id: str = "manual",
+) -> audit_pb2.ControlPlan:
+    """Plan the removal of worktree registrations whose directory is gone.
+
+    The registration names and their recorded gitdir targets are pinned into
+    the action. Execution re-reads them and refuses if the set no longer
+    matches exactly, which is the local equivalent of `expected_head`: a
+    worktree that came back, or a new one that appeared, invalidates the plan
+    rather than being swept up by it.
+    """
+    if "/" not in repository_id:
+        raise ControlPlanError("invalid repository identity")
+    if not registrations:
+        raise ControlPlanError("plan must prune at least one registration")
+    names = sorted(set(registrations))
+    if len(names) != len(registrations):
+        raise ControlPlanError("duplicate worktree registration in plan")
+    for name in names:
+        if not name or "/" in name or name in {".", ".."} or name.startswith("-"):
+            raise ControlPlanError(f"invalid worktree registration name: {name}")
+    parameters = {
+        "repository_path": repository_path,
+        "registrations": ",".join(names),
+        "expected_count": str(len(names)),
+    }
+    action = audit_pb2.ControlAction(
+        action_id=action_id("prune_worktree_registration", repository_id, parameters),
+        kind=audit_pb2.CONTROL_ACTION_PRUNE_WORKTREE_REGISTRATION,
+        repository_id=repository_id,
+        process_uri=f"diagit://repository/{repository_id}/repair/prune-worktree-registration",
+        parameters=parameters,
+    )
+    plan_id = "worktree-prune-" + action.action_id[:16]
+    plan = audit_pb2.ControlPlan(
+        schema=PLAN_SCHEMA,
+        plan_id=plan_id,
+        source_run_id=source_run_id,
+        organization=repository_id.split("/", 1)[0],
+        actions=[action],
+        authority_required=True,
+        independent_validation_required=True,
+        process_envelope=_process_envelope(
+            plan_id,
+            [action],
+            reason=(
+                f"Remove {len(names)} worktree registration(s) in {repository_id} "
+                "whose directory no longer exists."
+            ),
+            requested_by="human:founder",
+        ),
     )
     validate_process_envelope(plan)
     return finalize_plan(plan)

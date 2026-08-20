@@ -19,6 +19,7 @@ from diagit.control_dsl import (
     process_envelope_dict,
     repair_plan,
     restore_plan,
+    worktree_prune_plan,
     write_plan,
 )
 from diagit.desired_inventory import load_desired_inventory, reconcile_remote_inventory
@@ -26,8 +27,11 @@ from diagit.diagnostics import diagnostic
 from diagit.domain import finding
 from diagit.infrastructure.event_store import EventStore
 from diagit.infrastructure.github import GitHubProvider
+from diagit.infrastructure.local_git_control import LocalGitControl
 from diagit.infrastructure.onedev_control import OneDevControlProvider
 from diagit.infrastructure.projection import Projection
+from diagit.infrastructure.subllm_review import review_plan
+from diagit.infrastructure.worktree_probe import stale_registrations
 from diagit.skill_registry import SkillRoute, resolve_skill_route
 from diagit.v1 import audit_pb2
 
@@ -107,6 +111,7 @@ class ControlService:
         state_dir: Path,
         github: GitHubProvider,
         onedev: OneDevControlProvider | None = None,
+        local_git: LocalGitControl | None = None,
     ) -> None:
         state_dir = state_dir.expanduser().resolve()
         self.store = EventStore(state_dir / "events.pb")
@@ -114,6 +119,7 @@ class ControlService:
         self.projection.apply(self.store.events(after_sequence=self.projection.last_sequence))
         self.github = github
         self.onedev = onedev
+        self.local_git = local_git or LocalGitControl()
 
     def close(self) -> None:
         self.projection.close()
@@ -324,6 +330,81 @@ class ControlService:
         return self._generate_repair_plan_set(
             scope, run_id, selected, output_dir, codes=codes
         )
+
+    def generate_worktree_plans(
+        self,
+        output_dir: Path,
+        *,
+        organizations: list[str] | None = None,
+        repositories: list[str] | None = None,
+        advisory: bool = False,
+    ) -> dict[str, Any]:
+        """Plan the removal of dead worktree registrations found by the last audit.
+
+        One plan per repository. The registration names are re-derived from the
+        repository itself rather than from the finding, because the finding is
+        a snapshot and the plan must pin what is true now; execution then
+        refuses if even that has moved.
+        """
+        latest = self.projection.latest_fleet()
+        if latest is None:
+            raise ValueError("fleet has no completed local audit")
+        run_id, snapshots = latest
+        allowed = set(organizations or [])
+        patterns = repositories or []
+        output_dir = output_dir.expanduser().resolve()
+        output_dir.mkdir(parents=True, exist_ok=True)
+
+        generated: list[dict[str, Any]] = []
+        events: list[audit_pb2.AuditEvent] = []
+        for snapshot in sorted(snapshots, key=lambda item: item.repository_id):
+            if allowed and snapshot.repository_id.split("/", 1)[0] not in allowed:
+                continue
+            if patterns and not any(
+                fnmatch.fnmatchcase(snapshot.repository_id, pattern) for pattern in patterns
+            ):
+                continue
+            stale = [
+                item for item in snapshot.findings
+                if item.code == "WORKTREE_STALE_REGISTRATION"
+            ]
+            if not stale or not snapshot.path:
+                continue
+            repository = Path(snapshot.path)
+            names = sorted(entry.path.name for entry in stale_registrations(repository))
+            if not names:
+                continue
+            plan = worktree_prune_plan(
+                repository_id=snapshot.repository_id,
+                repository_path=str(repository),
+                registrations=names,
+                source_run_id=run_id,
+            )
+            plan_path = output_dir / f"{plan.plan_id}.json"
+            write_plan(plan, plan_path)
+            # apply_plan refuses a plan the event store never saw, so the
+            # generation has to be recorded, not just written to disk.
+            events.append(
+                audit_pb2.AuditEvent(
+                    stream_id=plan.plan_id,
+                    control_plan_generated=audit_pb2.ControlPlanGenerated(plan=plan),
+                )
+            )
+            record: dict[str, Any] = {
+                "repository_id": snapshot.repository_id,
+                "plan_id": plan.plan_id,
+                "digest": plan.digest,
+                "path": str(plan_path),
+                "registrations": names,
+            }
+            if advisory:
+                record["advisory"] = review_plan(
+                    process_envelope_dict(plan),
+                    [{"code": item.code, "evidence": dict(item.evidence)} for item in stale],
+                ).as_dict()
+            generated.append(record)
+        self._record(events)
+        return {"run_id": run_id, "plans": generated, "count": len(generated)}
 
     def _generate_repair_plan_set(
         self,
@@ -850,6 +931,16 @@ class ControlService:
                 tag,
             )
             return result, f"github://{action.repository_id}/branch/{branch}?state=present", "validated"
+        if action.kind == audit_pb2.CONTROL_ACTION_PRUNE_WORKTREE_REGISTRATION:
+            expected = [
+                name for name in action.parameters["registrations"].split(",") if name
+            ]
+            if len(expected) != int(action.parameters["expected_count"]):
+                raise ValueError("worktree prune plan declares an inconsistent count")
+            receipt, read_back = self.local_git.prune_worktree_registrations(
+                action.parameters["repository_path"], expected
+            )
+            return receipt, read_back, "validated"
         if action.kind == audit_pb2.CONTROL_ACTION_SUBMIT_REPAIR:
             if self.onedev is None:
                 raise RuntimeError("OneDev control adapter is not configured")

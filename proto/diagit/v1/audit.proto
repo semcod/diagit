@@ -120,6 +120,10 @@ enum ControlActionKind {
   CONTROL_ACTION_RENAME_BRANCH_TO_MAIN = 4;
   CONTROL_ACTION_ARCHIVE_BRANCH = 5;
   CONTROL_ACTION_RESTORE_BRANCH = 6;
+  // Remove worktree registrations whose administrative gitdir points at a
+  // directory that no longer exists. Local, and the only class where the
+  // effect cannot destroy work: the checkout is already gone.
+  CONTROL_ACTION_PRUNE_WORKTREE_REGISTRATION = 7;
 }
 
 message ControlAction {

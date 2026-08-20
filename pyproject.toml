@@ -29,6 +29,10 @@ dependencies = [
 
 [project.optional-dependencies]
 test = ["pytest>=8", "ruff>=0.12", "mypy>=1.11", "grpcio-tools>=1.66"]
+# Advisory SubLLM opinions are optional by design: every advisory path
+# degrades to "advisory_unavailable" when the package or a credential is
+# absent, so the audit and the control plane never depend on a model.
+advisory = ["subactor-subllm>=0.1", "litellm>=1.55"]
 
 [project.scripts]
 diagit = "diagit.cli:main"
@@ -57,6 +61,14 @@ strict = true
 module = ["google.protobuf.*", "diagit.v1.audit_pb2"]
 ignore_missing_imports = true
 ignore_errors = true
+
+# Advisory SubLLM support is the optional [advisory] extra. Neither module is
+# installed in the default environment or in CI, and both are imported lazily
+# inside a function that degrades to "advisory_unavailable", so an unresolved
+# stub here is expected rather than a defect.
+[[tool.mypy.overrides]]
+module = ["litellm", "litellm.*", "subllm", "subllm.*"]
+ignore_missing_imports = true
 
 [tool.costs]
 # AI Cost tracking configuration

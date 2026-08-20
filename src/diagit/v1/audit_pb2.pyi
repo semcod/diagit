@@ -27,6 +27,7 @@ class ControlActionKind(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     CONTROL_ACTION_RENAME_BRANCH_TO_MAIN: _ClassVar[ControlActionKind]
     CONTROL_ACTION_ARCHIVE_BRANCH: _ClassVar[ControlActionKind]
     CONTROL_ACTION_RESTORE_BRANCH: _ClassVar[ControlActionKind]
+    CONTROL_ACTION_PRUNE_WORKTREE_REGISTRATION: _ClassVar[ControlActionKind]
 SEVERITY_UNSPECIFIED: Severity
 SEVERITY_INFO: Severity
 SEVERITY_WARNING: Severity
@@ -39,6 +40,7 @@ CONTROL_ACTION_SUBMIT_REPAIR: ControlActionKind
 CONTROL_ACTION_RENAME_BRANCH_TO_MAIN: ControlActionKind
 CONTROL_ACTION_ARCHIVE_BRANCH: ControlActionKind
 CONTROL_ACTION_RESTORE_BRANCH: ControlActionKind
+CONTROL_ACTION_PRUNE_WORKTREE_REGISTRATION: ControlActionKind
 
 class Finding(_message.Message):
     __slots__ = ("code", "severity", "message", "fingerprint", "evidence", "diagnostic_id", "category", "error_class", "retryable")

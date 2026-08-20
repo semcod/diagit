@@ -10,6 +10,7 @@ from pathlib import Path
 
 from diagit.domain import derive_findings, finding
 from diagit.infrastructure.release_probe import derive_registry_findings, derive_release_findings
+from diagit.infrastructure.worktree_probe import derive_worktree_findings
 from diagit.v1 import audit_pb2
 
 _CREDENTIALS = re.compile(r"(?P<scheme>://)[^/@]+@")
@@ -512,4 +513,13 @@ def inspect_repository(
     if check_registries:
         snapshot.findings.extend(derive_registry_findings(repo))
     snapshot.findings.extend(_openrouter_findings(repo))
+    # The worktree set belongs to the repository, not to any one checkout, so
+    # only the primary reports it. A linked worktree would otherwise repeat
+    # every finding its siblings already carry.
+    if _is_primary_worktree(repo):
+        snapshot.findings.extend(derive_worktree_findings(repo))
     return snapshot
+
+
+def _is_primary_worktree(repo: Path) -> bool:
+    return (repo / ".git").is_dir()
