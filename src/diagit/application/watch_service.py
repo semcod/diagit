@@ -10,6 +10,7 @@ from typing import Any
 
 from diagit.application.control_service import ControlService
 from diagit.application.service import AuditService
+from diagit.desired_inventory import load_desired_inventory
 from diagit.messages import AuditFleet
 
 
@@ -27,6 +28,7 @@ class WatchRequest:
     check_registries: bool = False
     interval_seconds: float = 30.0
     max_cycles: int = 1
+    inventories: tuple[Path, ...] = ()
 
 
 class WatchService:
@@ -91,6 +93,7 @@ class WatchService:
                     excluded_repositories=request.excluded_repositories,
                     check_registries=request.check_registries,
                     layout=request.layout,
+                    inventories=request.inventories,
                 )
             )
             plans = self.control.generate_local_repair_plans_from_findings(
@@ -104,8 +107,19 @@ class WatchService:
 
         audits: list[dict[str, Any]] = []
         plan_sets: list[dict[str, Any]] = []
+        inventory_by_organization = {
+            inventory.organization.lower(): path
+            for path in request.inventories
+            for inventory in [load_desired_inventory(path)]
+        }
+        if len(inventory_by_organization) != len(request.inventories):
+            raise ValueError("only one desired inventory may govern an organization")
         for organization in request.organizations:
-            audits.append(self.control.audit_organization(organization))
+            audits.append(
+                self.control.audit_organization(
+                    organization, inventory_by_organization.get(organization.lower())
+                )
+            )
             plan_sets.append(
                 self.control.generate_repair_plans_from_findings(
                     organization,

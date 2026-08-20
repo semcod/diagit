@@ -232,7 +232,7 @@
       "error_class": "policy",
       "retryable": false,
       "message": "Green pull request must be merged instead of archived.",
-      "repair_uri": "diagit://onedev/{repository}/doctor-repair-validator"
+      "repair_uri": "diagit://validator/{repository}/exact-head-approval"
     },
     {
       "id": "DIAGIT-PR-011",
@@ -280,6 +280,33 @@
       "retryable": false,
       "message": "An explicit desired-state record requires a repository that is absent from the observed organization.",
       "repair_uri": "diagit://onedev/{repository}/doctor-repair-validator"
+    },
+    {
+      "id": "DIAGIT-CTL-004",
+      "code": "UNMANAGED_REPOSITORY",
+      "category": "control-plane",
+      "severity": "WARNING",
+      "error_class": "policy",
+      "retryable": false,
+      "message": "An observed repository is outside a complete desired repository inventory and requires an ownership decision."
+    },
+    {
+      "id": "DIAGIT-CTL-005",
+      "code": "EXPECTED_REPOSITORY_ARCHIVED",
+      "category": "control-plane",
+      "severity": "ERROR",
+      "error_class": "state",
+      "retryable": false,
+      "message": "A required active repository is archived in the observed organization."
+    },
+    {
+      "id": "DIAGIT-CTL-006",
+      "code": "EXPECTED_REPOSITORY_POLICY_DIVERGENT",
+      "category": "control-plane",
+      "severity": "ERROR",
+      "error_class": "policy",
+      "retryable": false,
+      "message": "An observed repository differs from its explicit desired repository policy."
     },
     {
       "id": "DIAGIT-LLM-001",

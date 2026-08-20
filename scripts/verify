@@ -68,6 +68,14 @@ for wheel_path in dist/diagit-${package_version}-*.whl; do
     echo "diagnostic registry schema is missing from $wheel_path" >&2
     exit 1
   fi
+  if ! unzip -Z1 "$wheel_path" | grep -q '^diagit/schemas/desired-repository-inventory\.v1\.schema\.json$'; then
+    echo "desired repository inventory schema is missing from $wheel_path" >&2
+    exit 1
+  fi
+  if ! unzip -Z1 "$wheel_path" | grep -q '^diagit/governance/skills-agent-adoption-v1\.json$'; then
+    echo "skills-agent adoption lock is missing from $wheel_path" >&2
+    exit 1
+  fi
   if ! unzip -Z1 "$wheel_path" | grep -q '^diagit/grammars/diagit-request\.v1\.gbnf$'; then
     echo "GBNF request grammar is missing from $wheel_path" >&2
     exit 1

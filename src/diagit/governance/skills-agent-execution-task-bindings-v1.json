@@ -1,0 +1,16 @@
+{
+  "schema": "skills-agent.governed-execution-task-bindings/v1",
+  "version": "1.0.0",
+  "catalogDigest": "b6e7d403aa433e91fadd78b495d2536aadcf3ce27cdce34e17cb38fed6badea0",
+  "selection": "exact-skill-first-ready-task",
+  "bindings": [
+    {"operationId": "repository:bootstrap", "skillId": "skill.repository.bootstrap.v1", "taskId": "0018_governed-repository-remediation"},
+    {"operationId": "repository:register-mirror", "skillId": "skill.repository.register-mirror.v1", "taskId": "0018_governed-repository-remediation"},
+    {"operationId": "repository:profile-validate", "skillId": "skill.repository.profile-validate.v1", "taskId": "0018_governed-repository-remediation"},
+    {"operationId": "repository:profile-apply", "skillId": "skill.repository.profile-apply.v1", "taskId": "0018_governed-repository-remediation"},
+    {"operationId": "repository:repair", "skillId": "skill.repository.repair.v1", "taskId": "0018_governed-repository-remediation"},
+    {"operationId": "repository:update", "skillId": "skill.repository.update.v1", "taskId": "0018_governed-repository-remediation"}
+  ],
+  "unknownOperation": "block",
+  "nonReadyTask": "block"
+}

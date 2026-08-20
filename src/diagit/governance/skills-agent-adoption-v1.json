@@ -1,0 +1,30 @@
+{
+  "schema": "diagit.skills-agent-adoption/v1",
+  "source": {
+    "repository": "subactor/skills-agent",
+    "revision": "d14c9238a82478aa6aa0032e2e763716b513a849",
+    "reviewState": "merged"
+  },
+  "artifacts": {
+    "catalog": {
+      "sourcePath": "SKILLS/catalog.json",
+      "localPath": "governance/skills-agent-catalog-v1.json",
+      "sha256": "4f4e03a8feb36641daee6791f9a807833d680c86dffb9a5dd8f45305cd5053dd"
+    },
+    "policy": {
+      "sourcePath": "config/repository-remediation-policy-v1.json",
+      "localPath": "governance/skills-agent-remediation-policy-v1.json",
+      "sha256": "dfdfc1ab6afbecf9d2f2393c7ec830690fbdfdd9f7f83c9c2d1fd1655d597061"
+    },
+    "priorityProfile": {
+      "sourcePath": "config/repository-priority-profile-v1.json",
+      "localPath": "governance/skills-agent-priority-profile-v1.json",
+      "sha256": "69c8350120e1ec56ba629c2253414eb13805c9ddbf26b3f6e54a1296d53acd8d"
+    },
+    "taskBindings": {
+      "sourcePath": "config/governed-execution-task-bindings-v1.json",
+      "localPath": "governance/skills-agent-execution-task-bindings-v1.json",
+      "sha256": "2b1dd5068a625ea9bb39d3cad276fe4306de09cafd7206190d5dd02d95c067cc"
+    }
+  }
+}

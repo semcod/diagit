@@ -17,12 +17,15 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["repository_id", "diagnostic_ids", "finding_count", "plan_id", "status"],
+        "required": ["repository_id", "diagnostic_ids", "finding_count", "plan_id", "operation_id", "skill_id", "task_id", "status"],
         "properties": {
           "repository_id": {"type": "string", "pattern": "^[^/]+/[^/]+$"},
           "diagnostic_ids": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
           "finding_count": {"type": "integer", "minimum": 1},
           "plan_id": {"type": "string", "minLength": 1},
+          "operation_id": {"type": "string", "pattern": "^repository:[a-z-]+$"},
+          "skill_id": {"type": "string", "pattern": "^skill\\.[a-z0-9.-]+\\.v[1-9][0-9]*$"},
+          "task_id": {"type": "string", "pattern": "^[0-9]{4}_[a-z0-9-]+$"},
           "status": {"enum": ["submitted", "validated"]}
         }
       }
@@ -32,14 +35,54 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["repository_id", "diagnostic_ids", "finding_count", "plan_id", "digest", "path"],
+        "required": ["repository_id", "diagnostic_ids", "finding_count", "plan_id", "operation_id", "skill_id", "task_id", "digest", "path", "follow_up_operations", "grant_requirements", "expected_terminal_receipt"],
         "properties": {
           "repository_id": {"type": "string", "pattern": "^[^/]+/[^/]+$"},
           "diagnostic_ids": {"type": "array", "items": {"type": "string", "pattern": "^DIAGIT-[A-Z]+-[0-9]{3}$"}},
           "finding_count": {"type": "integer", "minimum": 1},
           "plan_id": {"type": "string", "minLength": 1},
+          "operation_id": {"type": "string", "pattern": "^repository:[a-z-]+$"},
+          "skill_id": {"type": "string", "pattern": "^skill\\.[a-z0-9.-]+\\.v[1-9][0-9]*$"},
+          "task_id": {"type": "string", "pattern": "^[0-9]{4}_[a-z0-9-]+$"},
           "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
-          "path": {"type": "string", "pattern": "^[^/]+\\.repair\\.json$"}
+          "path": {"type": "string", "pattern": "^[^/]+\\.repair\\.json$"},
+          "follow_up_operations": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {"enum": ["repository:register-mirror", "repository:profile-validate", "repository:profile-apply", "diagit:re-audit"]}
+          },
+          "grant_requirements": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["external", "plan_digest", "operation_id", "finding_digest", "desired_state_digest", "exact_base_sha", "single_use"],
+            "properties": {
+              "external": {"const": true},
+              "plan_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+              "operation_id": {"type": "string", "pattern": "^repository:[a-z-]+$"},
+              "finding_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+              "desired_state_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+              "exact_base_sha": {"oneOf": [{"type": "string", "pattern": "^[0-9a-f]{40}$"}, {"type": "null"}]},
+              "single_use": {"const": true}
+            }
+          },
+          "expected_terminal_receipt": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["schema", "plan_digest", "operation_id", "target_repository", "status", "requires"],
+            "properties": {
+              "schema": {"const": "diagit.expected-terminal-receipt/v1"},
+              "plan_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+              "operation_id": {"type": "string", "pattern": "^repository:[a-z-]+$"},
+              "target_repository": {"type": "string", "pattern": "^[^/]+/[^/]+$"},
+              "status": {"const": "succeeded"},
+              "requires": {
+                "type": "array",
+                "minItems": 5,
+                "uniqueItems": true,
+                "items": {"enum": ["external-grant", "doctor-evidence", "repair-receipt", "independent-validator-exact-head", "eql-readback"]}
+              }
+            }
+          }
         }
       }
     }

@@ -111,6 +111,13 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="compare public package manifests with npm and PyPI",
     )
+    audit.add_argument(
+        "--inventory",
+        action="append",
+        type=Path,
+        dest="inventories",
+        help="versioned desired repository inventory; repeatable across organizations",
+    )
     watch = subparsers.add_parser(
         "watch", help="repeat audits and prepare deduplicated repair plans"
     )
@@ -122,6 +129,7 @@ def _parser() -> argparse.ArgumentParser:
     watch.add_argument("--repository", action="append", dest="repositories")
     watch.add_argument("--exclude-repository", action="append", dest="excluded_repositories")
     watch.add_argument("--check-registries", action="store_true")
+    watch.add_argument("--inventory", action="append", type=Path, dest="inventories")
     watch.add_argument("--code", action="append", dest="codes")
     watch.add_argument("--output-dir", type=Path, required=True)
     watch.add_argument("--interval-seconds", type=float, default=30.0)
@@ -153,6 +161,7 @@ def _parser() -> argparse.ArgumentParser:
     remote_commands = remote.add_subparsers(dest="remote_command", required=True)
     remote_audit = remote_commands.add_parser("audit")
     remote_audit.add_argument("--organization", required=True)
+    remote_audit.add_argument("--inventory", type=Path)
     remote_summary = remote_commands.add_parser("summary")
     remote_summary.add_argument("--organization", required=True)
     remote_findings = remote_commands.add_parser("findings")
@@ -212,7 +221,7 @@ def _parser() -> argparse.ArgumentParser:
         default=Path(os.environ.get("ONEDEV_AGENT_PASSWORD_FILE", "secrets/onedev-admin-password")),
     )
     onedev = subparsers.add_parser("onedev")
-    onedev.add_argument("action", choices=["status"])
+    onedev.add_argument("action", choices=["status", "monitor"])
     onedev.add_argument("--onedev-url", default=os.environ.get("ONEDEV_AGENT_URL", "http://127.0.0.1:6612"))
     onedev.add_argument("--onedev-user", default=os.environ.get("ONEDEV_AGENT_USER", "onedev-admin"))
     onedev.add_argument(
@@ -255,6 +264,7 @@ def _dispatch(
                 excluded_repositories=tuple(args.excluded_repositories or ()),
                 check_registries=args.check_registries,
                 layout=args.layout,
+                inventories=tuple(args.inventories or ()),
             )
         )
     if args.command == "rebuild":
@@ -307,7 +317,7 @@ def _control_dispatch(
 ) -> dict[str, Any] | list[dict[str, Any]]:
     if args.command == "remote":
         if args.remote_command == "audit":
-            return service.audit_organization(args.organization)
+            return service.audit_organization(args.organization, args.inventory)
         if args.remote_command == "summary":
             return service.organization_summary(args.organization)
         return service.organization_findings(
@@ -353,7 +363,7 @@ def _control_dispatch(
     if args.command == "apply":
         return service.apply_plan(args.plan, args.authority_file)
     if args.command == "onedev":
-        return service.audit_onedev()
+        return service.audit_onedev() if args.action == "status" else service.monitor_onedev()
     process = parse_process_uri(args.process_uri)
     if isinstance(process, AuditOrganization):
         return service.audit_organization(process.organization)
@@ -417,6 +427,7 @@ def main(argv: list[str] | None = None) -> int:
                     check_registries=args.check_registries,
                     interval_seconds=args.interval_seconds,
                     max_cycles=args.max_cycles,
+                    inventories=tuple(args.inventories or ()),
                 )
             )
         finally:

@@ -15,6 +15,7 @@ class AuditFleet:
     excluded_repositories: tuple[str, ...] = ()
     check_registries: bool = False
     layout: str = "auto"
+    inventories: tuple[Path, ...] = ()
 
 
 @dataclass(frozen=True)
