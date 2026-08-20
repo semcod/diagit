@@ -87,6 +87,23 @@ def discover_repositories(
             continue
         nested_directories.extend(_visible_directories(owner))
 
+    # An organization directory can itself be a repository. Treating that as
+    # "this is one repository, stop here" hides every repository inside it: in
+    # this fleet, `if-uri` and `wronai` each carry a .git of their own and
+    # between them shadowed 126 repositories that no audit ever saw.
+    #
+    # These are collected separately from `nested_directories` on purpose. The
+    # organization-vs-fleet decision below compares direct against nested
+    # counts, and folding these in would make an organization root look like a
+    # fleet root as soon as one of its repositories had a submodule.
+    shadowed_directories = [
+        child
+        for owner in direct_candidates
+        if not (allowed and owner.name not in allowed)
+        for child in _visible_directories(owner)
+        if _git_marker_status(child) is not False
+    ]
+
     selected_direct = [
         candidate
         for candidate in direct_candidates
@@ -123,7 +140,12 @@ def discover_repositories(
         if _repository_selected(candidate, root, repositories, excluded_repositories)
         and _git_marker_status(candidate) is not False
     ]
-    return sorted({*selected_nested, *selected_grouped})
+    selected_shadowed = [
+        candidate
+        for candidate in shadowed_directories
+        if _repository_selected(candidate, root, repositories, excluded_repositories)
+    ]
+    return sorted({*selected_nested, *selected_grouped, *selected_shadowed})
 
 
 def _visible_directories(parent: Path) -> list[Path]:
