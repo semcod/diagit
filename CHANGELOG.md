@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Add a bounded `diagit watch` mode for repeated local-fleet or GitHub
+  organization audits and per-cycle repair-plan preparation. Continuous mode
+  remains plan-only and requires a separate exact-digest authority grant before
+  OneDev can run Doctor, Repair and Validator.
+
+### Changed
+
+- Deduplicate stable repair actions that were already submitted or validated,
+  so repeated observation cannot enqueue the same repair again.
+
 ### Fixed
 
 - Move the bounded GitHub organization, branch, pull-request, check and review

@@ -375,6 +375,7 @@ class ControlService:
         output_dir = output_dir.expanduser().resolve()
         output_dir.mkdir(parents=True, exist_ok=True)
         generated: list[dict[str, Any]] = []
+        deduplicated: list[dict[str, Any]] = []
         events: list[audit_pb2.AuditEvent] = []
         for snapshot in sorted(snapshots, key=lambda item: item.repository_id):
             selected = [
@@ -388,7 +389,7 @@ class ControlService:
             counts = Counter(item.code for item in selected)
             definitions = [diagnostic(code) for code in sorted(counts)]
             instruction_lines = [
-                f"Resolve Diagit findings from audit {run_id} for {snapshot.repository_id}.",
+                f"Resolve current Diagit findings for {snapshot.repository_id}.",
                 "Preserve unrelated changes. Run the repository verification gate and return independent validator evidence.",
                 "Findings:",
             ]
@@ -419,6 +420,18 @@ class ControlService:
                 instruction=instruction,
                 source_run_id=run_id,
             )
+            known = self.projection.control_plan_state(plan.plan_id)
+            if known is not None and known[1] in {"submitted", "validated"}:
+                deduplicated.append(
+                    {
+                        "repository_id": snapshot.repository_id,
+                        "diagnostic_ids": [definition.diagnostic_id for definition in definitions],
+                        "finding_count": len(selected),
+                        "plan_id": plan.plan_id,
+                        "status": known[1],
+                    }
+                )
+                continue
             filename = snapshot.repository_id.replace("/", "--") + ".repair.json"
             plan_path = output_dir / filename
             write_plan(plan, plan_path)
@@ -445,7 +458,11 @@ class ControlService:
             "organization": scope,
             "source_run_id": run_id,
             "plan_count": len(generated),
-            "finding_count": sum(int(item["finding_count"]) for item in generated),
+            "finding_count": sum(
+                int(item["finding_count"]) for item in [*generated, *deduplicated]
+            ),
+            "deduplicated_plan_count": len(deduplicated),
+            "deduplicated_plans": deduplicated,
             "plans": generated,
         }
         manifest_path = output_dir / "manifest.json"

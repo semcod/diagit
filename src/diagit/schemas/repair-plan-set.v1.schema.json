@@ -11,6 +11,22 @@
     "source_run_id": {"type": "string", "minLength": 1},
     "plan_count": {"type": "integer", "minimum": 0},
     "finding_count": {"type": "integer", "minimum": 0},
+    "deduplicated_plan_count": {"type": "integer", "minimum": 0},
+    "deduplicated_plans": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["repository_id", "diagnostic_ids", "finding_count", "plan_id", "status"],
+        "properties": {
+          "repository_id": {"type": "string", "pattern": "^[^/]+/[^/]+$"},
+          "diagnostic_ids": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
+          "finding_count": {"type": "integer", "minimum": 1},
+          "plan_id": {"type": "string", "minLength": 1},
+          "status": {"enum": ["submitted", "validated"]}
+        }
+      }
+    },
     "plans": {
       "type": "array",
       "items": {
