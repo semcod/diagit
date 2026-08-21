@@ -679,6 +679,13 @@ def remote_findings(
             "merge_state_status": pull.merge_state_status,
             "check_state": pull.check_state or "MISSING",
             "review_decision": pull.review_decision or "NONE",
+            # A consumer ordering a backlog needs to know how long this has
+            # been waiting, and which ticket it belongs to. The branch name
+            # usually carries the ticket; when a tool names the branch after
+            # itself, only the title still does.
+            "created_at": pull.created_at,
+            "head_branch": pull.head_branch,
+            "title": pull.title[:160],
         }
         findings.append(
             finding(

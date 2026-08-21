@@ -47,6 +47,15 @@ CREATE TABLE IF NOT EXISTS control_plans (
   digest TEXT NOT NULL, status TEXT NOT NULL, plan_json TEXT NOT NULL,
   grant_id TEXT, receipts_json TEXT
 );
+CREATE TABLE IF NOT EXISTS worktrees (
+  repository_id TEXT NOT NULL, path TEXT NOT NULL, run_id TEXT NOT NULL,
+  branch TEXT NOT NULL, head_sha TEXT NOT NULL, present INTEGER NOT NULL,
+  dirty INTEGER NOT NULL, changed_files INTEGER NOT NULL, untracked_files INTEGER NOT NULL,
+  ahead INTEGER NOT NULL, behind INTEGER NOT NULL, last_commit_unix INTEGER NOT NULL,
+  writer INTEGER NOT NULL, ticket_ref TEXT NOT NULL, observed_at TEXT NOT NULL,
+  PRIMARY KEY (repository_id, path)
+);
+CREATE INDEX IF NOT EXISTS worktrees_activity_idx ON worktrees(dirty, last_commit_unix);
 CREATE TABLE IF NOT EXISTS forge_account_twins (
   provider TEXT NOT NULL, instance_id TEXT NOT NULL, observed_at TEXT NOT NULL,
   map_hash TEXT NOT NULL, complete INTEGER NOT NULL, repository_count INTEGER NOT NULL,
@@ -92,7 +101,7 @@ class Projection:
                 """DELETE FROM findings; DELETE FROM repositories; DELETE FROM runs;
                 DELETE FROM remote_repositories; DELETE FROM organization_runs;
                 DELETE FROM control_plans; DELETE FROM metadata;"""
-                "DELETE FROM forge_account_twins;"
+                "DELETE FROM forge_account_twins; DELETE FROM worktrees;"
             )
         return self.apply(events)
 
@@ -107,6 +116,32 @@ class Projection:
                     self.connection.execute(
                         "INSERT OR REPLACE INTO runs(run_id, root, started_at) VALUES (?, ?, ?)",
                         (value.run_id, value.root, occurred),
+                    )
+                elif kind == "worktree_observed":
+                    snapshot = event.worktree_observed.snapshot
+                    self.connection.execute(
+                        """INSERT OR REPLACE INTO worktrees
+                        (repository_id, path, run_id, branch, head_sha, present, dirty,
+                         changed_files, untracked_files, ahead, behind, last_commit_unix,
+                         writer, ticket_ref, observed_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                        (
+                            snapshot.repository_id,
+                            snapshot.path,
+                            event.worktree_observed.run_id,
+                            snapshot.branch,
+                            snapshot.head_sha,
+                            int(snapshot.present),
+                            int(snapshot.dirty),
+                            snapshot.changed_files,
+                            snapshot.untracked_files,
+                            snapshot.ahead,
+                            snapshot.behind,
+                            snapshot.last_commit_unix,
+                            int(snapshot.writer),
+                            snapshot.ticket_ref,
+                            occurred,
+                        ),
                     )
                 elif kind == "repository_audited":
                     value = event.repository_audited
@@ -262,6 +297,48 @@ class Projection:
             "SELECT snapshot_json FROM forge_account_twins ORDER BY provider, instance_id"
         ).fetchall()
         return [json.loads(row[0]) for row in rows]
+
+    def worktrees(
+        self,
+        repository_id: str | None = None,
+        dirty_only: bool = False,
+        limit: int = 200,
+        offset: int = 0,
+    ) -> list[dict[str, Any]]:
+        """Current working state per checkout, most recently touched first."""
+        clauses: list[str] = ["present = 1"]
+        parameters: list[Any] = []
+        if repository_id:
+            clauses.append("repository_id = ?")
+            parameters.append(repository_id)
+        if dirty_only:
+            clauses.append("(dirty = 1 OR ahead > 0)")
+        parameters.extend((max(1, min(limit, 1000)), max(0, offset)))
+        rows = self.connection.execute(
+            "SELECT repository_id, path, branch, head_sha, dirty, changed_files, "
+            "untracked_files, ahead, behind, last_commit_unix, writer, ticket_ref, observed_at "
+            f"FROM worktrees WHERE {' AND '.join(clauses)} "
+            "ORDER BY last_commit_unix DESC, repository_id, path LIMIT ? OFFSET ?",
+            parameters,
+        ).fetchall()
+        return [
+            {
+                "repository_id": row["repository_id"],
+                "path": row["path"],
+                "branch": row["branch"],
+                "head_sha": row["head_sha"],
+                "dirty": bool(row["dirty"]),
+                "changed_files": row["changed_files"],
+                "untracked_files": row["untracked_files"],
+                "ahead": row["ahead"],
+                "behind": row["behind"],
+                "last_commit_unix": row["last_commit_unix"],
+                "writer": bool(row["writer"]),
+                "ticket_ref": row["ticket_ref"],
+                "observed_at": row["observed_at"],
+            }
+            for row in rows
+        ]
 
     def summary(self) -> dict[str, Any]:
         run = self.connection.execute(

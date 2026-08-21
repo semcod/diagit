@@ -19,6 +19,26 @@ class AuditFleet:
 
 
 @dataclass(frozen=True)
+class ObserveWorktrees:
+    """Observe the working state of every linked checkout under a root."""
+
+    root: Path
+    workers: int = 8
+    organizations: tuple[str, ...] = ()
+    repositories: tuple[str, ...] = ()
+    excluded_repositories: tuple[str, ...] = ()
+    layout: str = "auto"
+
+
+@dataclass(frozen=True)
+class WorktreeReport:
+    repository_id: str | None = None
+    dirty_only: bool = False
+    limit: int = 200
+    offset: int = 0
+
+
+@dataclass(frozen=True)
 class RebuildProjection:
     pass
 

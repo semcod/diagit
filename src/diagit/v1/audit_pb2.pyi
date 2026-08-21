@@ -504,8 +504,60 @@ class ForgeAccountTwinObserved(_message.Message):
     snapshot: ForgeAccountTwin
     def __init__(self, snapshot: _Optional[_Union[ForgeAccountTwin, _Mapping]] = ...) -> None: ...
 
+class WorktreeSnapshot(_message.Message):
+    __slots__ = ("repository_id", "path", "branch", "head_sha", "present", "dirty", "changed_files", "untracked_files", "ahead", "behind", "last_commit_unix", "writer", "ticket_ref")
+    REPOSITORY_ID_FIELD_NUMBER: _ClassVar[int]
+    PATH_FIELD_NUMBER: _ClassVar[int]
+    BRANCH_FIELD_NUMBER: _ClassVar[int]
+    HEAD_SHA_FIELD_NUMBER: _ClassVar[int]
+    PRESENT_FIELD_NUMBER: _ClassVar[int]
+    DIRTY_FIELD_NUMBER: _ClassVar[int]
+    CHANGED_FILES_FIELD_NUMBER: _ClassVar[int]
+    UNTRACKED_FILES_FIELD_NUMBER: _ClassVar[int]
+    AHEAD_FIELD_NUMBER: _ClassVar[int]
+    BEHIND_FIELD_NUMBER: _ClassVar[int]
+    LAST_COMMIT_UNIX_FIELD_NUMBER: _ClassVar[int]
+    WRITER_FIELD_NUMBER: _ClassVar[int]
+    TICKET_REF_FIELD_NUMBER: _ClassVar[int]
+    repository_id: str
+    path: str
+    branch: str
+    head_sha: str
+    present: bool
+    dirty: bool
+    changed_files: int
+    untracked_files: int
+    ahead: int
+    behind: int
+    last_commit_unix: int
+    writer: bool
+    ticket_ref: str
+    def __init__(self, repository_id: _Optional[str] = ..., path: _Optional[str] = ..., branch: _Optional[str] = ..., head_sha: _Optional[str] = ..., present: _Optional[bool] = ..., dirty: _Optional[bool] = ..., changed_files: _Optional[int] = ..., untracked_files: _Optional[int] = ..., ahead: _Optional[int] = ..., behind: _Optional[int] = ..., last_commit_unix: _Optional[int] = ..., writer: _Optional[bool] = ..., ticket_ref: _Optional[str] = ...) -> None: ...
+
+class WorktreeObserved(_message.Message):
+    __slots__ = ("run_id", "snapshot")
+    RUN_ID_FIELD_NUMBER: _ClassVar[int]
+    SNAPSHOT_FIELD_NUMBER: _ClassVar[int]
+    run_id: str
+    snapshot: WorktreeSnapshot
+    def __init__(self, run_id: _Optional[str] = ..., snapshot: _Optional[_Union[WorktreeSnapshot, _Mapping]] = ...) -> None: ...
+
+class WorktreeRunCompleted(_message.Message):
+    __slots__ = ("run_id", "repository_count", "worktree_count", "dirty_count", "duration_ms")
+    RUN_ID_FIELD_NUMBER: _ClassVar[int]
+    REPOSITORY_COUNT_FIELD_NUMBER: _ClassVar[int]
+    WORKTREE_COUNT_FIELD_NUMBER: _ClassVar[int]
+    DIRTY_COUNT_FIELD_NUMBER: _ClassVar[int]
+    DURATION_MS_FIELD_NUMBER: _ClassVar[int]
+    run_id: str
+    repository_count: int
+    worktree_count: int
+    dirty_count: int
+    duration_ms: int
+    def __init__(self, run_id: _Optional[str] = ..., repository_count: _Optional[int] = ..., worktree_count: _Optional[int] = ..., dirty_count: _Optional[int] = ..., duration_ms: _Optional[int] = ...) -> None: ...
+
 class AuditEvent(_message.Message):
-    __slots__ = ("event_id", "stream_id", "sequence", "occurred_at", "schema_version", "previous_hash", "event_hash", "run_started", "repository_audited", "run_completed", "organization_run_started", "remote_repository_audited", "organization_run_completed", "control_plan_generated", "control_plan_applied", "onedev_control_audited", "forge_account_twin_observed")
+    __slots__ = ("event_id", "stream_id", "sequence", "occurred_at", "schema_version", "previous_hash", "event_hash", "run_started", "repository_audited", "run_completed", "organization_run_started", "remote_repository_audited", "organization_run_completed", "control_plan_generated", "control_plan_applied", "onedev_control_audited", "forge_account_twin_observed", "worktree_observed", "worktree_run_completed")
     EVENT_ID_FIELD_NUMBER: _ClassVar[int]
     STREAM_ID_FIELD_NUMBER: _ClassVar[int]
     SEQUENCE_FIELD_NUMBER: _ClassVar[int]
@@ -523,6 +575,8 @@ class AuditEvent(_message.Message):
     CONTROL_PLAN_APPLIED_FIELD_NUMBER: _ClassVar[int]
     ONEDEV_CONTROL_AUDITED_FIELD_NUMBER: _ClassVar[int]
     FORGE_ACCOUNT_TWIN_OBSERVED_FIELD_NUMBER: _ClassVar[int]
+    WORKTREE_OBSERVED_FIELD_NUMBER: _ClassVar[int]
+    WORKTREE_RUN_COMPLETED_FIELD_NUMBER: _ClassVar[int]
     event_id: str
     stream_id: str
     sequence: int
@@ -540,4 +594,6 @@ class AuditEvent(_message.Message):
     control_plan_applied: ControlPlanApplied
     onedev_control_audited: OneDevControlAudited
     forge_account_twin_observed: ForgeAccountTwinObserved
-    def __init__(self, event_id: _Optional[str] = ..., stream_id: _Optional[str] = ..., sequence: _Optional[int] = ..., occurred_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., schema_version: _Optional[int] = ..., previous_hash: _Optional[str] = ..., event_hash: _Optional[str] = ..., run_started: _Optional[_Union[AuditRunStarted, _Mapping]] = ..., repository_audited: _Optional[_Union[RepositoryAudited, _Mapping]] = ..., run_completed: _Optional[_Union[AuditRunCompleted, _Mapping]] = ..., organization_run_started: _Optional[_Union[OrganizationAuditStarted, _Mapping]] = ..., remote_repository_audited: _Optional[_Union[RemoteRepositoryAudited, _Mapping]] = ..., organization_run_completed: _Optional[_Union[OrganizationAuditCompleted, _Mapping]] = ..., control_plan_generated: _Optional[_Union[ControlPlanGenerated, _Mapping]] = ..., control_plan_applied: _Optional[_Union[ControlPlanApplied, _Mapping]] = ..., onedev_control_audited: _Optional[_Union[OneDevControlAudited, _Mapping]] = ..., forge_account_twin_observed: _Optional[_Union[ForgeAccountTwinObserved, _Mapping]] = ...) -> None: ...
+    worktree_observed: WorktreeObserved
+    worktree_run_completed: WorktreeRunCompleted
+    def __init__(self, event_id: _Optional[str] = ..., stream_id: _Optional[str] = ..., sequence: _Optional[int] = ..., occurred_at: _Optional[_Union[datetime.datetime, _timestamp_pb2.Timestamp, _Mapping]] = ..., schema_version: _Optional[int] = ..., previous_hash: _Optional[str] = ..., event_hash: _Optional[str] = ..., run_started: _Optional[_Union[AuditRunStarted, _Mapping]] = ..., repository_audited: _Optional[_Union[RepositoryAudited, _Mapping]] = ..., run_completed: _Optional[_Union[AuditRunCompleted, _Mapping]] = ..., organization_run_started: _Optional[_Union[OrganizationAuditStarted, _Mapping]] = ..., remote_repository_audited: _Optional[_Union[RemoteRepositoryAudited, _Mapping]] = ..., organization_run_completed: _Optional[_Union[OrganizationAuditCompleted, _Mapping]] = ..., control_plan_generated: _Optional[_Union[ControlPlanGenerated, _Mapping]] = ..., control_plan_applied: _Optional[_Union[ControlPlanApplied, _Mapping]] = ..., onedev_control_audited: _Optional[_Union[OneDevControlAudited, _Mapping]] = ..., forge_account_twin_observed: _Optional[_Union[ForgeAccountTwinObserved, _Mapping]] = ..., worktree_observed: _Optional[_Union[WorktreeObserved, _Mapping]] = ..., worktree_run_completed: _Optional[_Union[WorktreeRunCompleted, _Mapping]] = ...) -> None: ...
