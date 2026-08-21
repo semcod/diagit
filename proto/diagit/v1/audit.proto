@@ -271,6 +271,42 @@ message ForgeAccountTwinObserved {
   ForgeAccountTwin snapshot = 1;
 }
 
+// A single linked checkout of one repository. `RepositorySnapshot` observes the
+// repository; this observes each place work actually happens. The distinction
+// matters: a clean primary checkout says nothing about five uncommitted files
+// on a ticket branch in a sibling worktree.
+message WorktreeSnapshot {
+  string repository_id = 1;
+  string path = 2;
+  string branch = 3;
+  string head_sha = 4;
+  bool present = 5;
+  bool dirty = 6;
+  uint32 changed_files = 7;
+  uint32 untracked_files = 8;
+  sint32 ahead = 9;
+  sint32 behind = 10;
+  int64 last_commit_unix = 11;
+  // The checkout git resolves a bare `git -C <repo>` to: the primary checkout,
+  // or the one holding uncommitted work when the primary is clean.
+  bool writer = 12;
+  // Ticket identifier claimed by the branch name, empty when none is claimed.
+  string ticket_ref = 13;
+}
+
+message WorktreeObserved {
+  string run_id = 1;
+  WorktreeSnapshot snapshot = 2;
+}
+
+message WorktreeRunCompleted {
+  string run_id = 1;
+  uint32 repository_count = 2;
+  uint32 worktree_count = 3;
+  uint32 dirty_count = 4;
+  uint64 duration_ms = 5;
+}
+
 message AuditEvent {
   string event_id = 1;
   string stream_id = 2;
@@ -291,5 +327,7 @@ message AuditEvent {
     ControlPlanApplied control_plan_applied = 17;
     OneDevControlAudited onedev_control_audited = 18;
     ForgeAccountTwinObserved forge_account_twin_observed = 19;
+    WorktreeObserved worktree_observed = 20;
+    WorktreeRunCompleted worktree_run_completed = 21;
   }
 }

@@ -25,11 +25,13 @@ from diagit.messages import (
     AuditOrganization,
     Findings,
     FleetSummary,
+    ObserveWorktrees,
     OrganizationFindings,
     OrganizationSummary,
     RebuildProjection,
     RecommendForgeProvider,
     RepositoryReport,
+    WorktreeReport,
 )
 from diagit.operator import OperatorService, detect_scope
 from diagit.shell import run_shell
@@ -139,6 +141,17 @@ def _parser() -> argparse.ArgumentParser:
         default=1,
         help="number of cycles; 0 runs until interrupted",
     )
+    worktrees = subparsers.add_parser(
+        "worktrees", help="observe the working state of every linked checkout"
+    )
+    worktrees.add_argument("--root", type=Path, default=Path.home() / "github")
+    worktrees.add_argument(
+        "--layout", choices=("auto", "fleet", "organization"), default="auto"
+    )
+    worktrees.add_argument("--workers", type=int, default=min(32, (os.cpu_count() or 4) * 2))
+    worktrees.add_argument("--repository", action="append", dest="repositories")
+    worktrees.add_argument("--exclude-repository", action="append", dest="excluded_repositories")
+
     query = subparsers.add_parser("query")
     queries = query.add_subparsers(dest="query", required=True)
     queries.add_parser("summary")
@@ -149,6 +162,11 @@ def _parser() -> argparse.ArgumentParser:
     findings.add_argument("--severity")
     findings.add_argument("--limit", type=int, default=100)
     findings.add_argument("--offset", type=int, default=0)
+    worktree_query = queries.add_parser("worktrees")
+    worktree_query.add_argument("--repository")
+    worktree_query.add_argument("--dirty-only", action="store_true")
+    worktree_query.add_argument("--limit", type=int, default=200)
+    worktree_query.add_argument("--offset", type=int, default=0)
     uri = subparsers.add_parser("uri")
     uri.add_argument("process_uri")
     subparsers.add_parser("rebuild")
@@ -267,30 +285,47 @@ def _dispatch(
                 inventories=tuple(args.inventories or ()),
             )
         )
+    if args.command == "worktrees":
+        return service.execute(
+            ObserveWorktrees(
+                root=args.root,
+                workers=args.workers,
+                repositories=tuple(args.repositories or ()),
+                excluded_repositories=tuple(args.excluded_repositories or ()),
+                layout=args.layout,
+            )
+        )
     if args.command == "rebuild":
         return service.execute(RebuildProjection())
     if args.command == "query":
-        query: FleetSummary | RepositoryReport | Findings
+        query: FleetSummary | RepositoryReport | Findings | WorktreeReport
         if args.query == "summary":
             query = FleetSummary()
         elif args.query == "repo":
             query = RepositoryReport(args.repository_id)
+        elif args.query == "worktrees":
+            query = WorktreeReport(
+                repository_id=args.repository,
+                dirty_only=args.dirty_only,
+                limit=args.limit,
+                offset=args.offset,
+            )
         else:
             query = Findings(args.code, args.severity, args.limit, args.offset)
         result = service.query(query)
         _warn_if_truncated(service, query, result)
         return result
     process = parse_process_uri(args.process_uri)
-    if isinstance(process, (AuditFleet, RebuildProjection)):
+    if isinstance(process, (AuditFleet, RebuildProjection, ObserveWorktrees)):
         return service.execute(process)
-    if isinstance(process, (FleetSummary, RepositoryReport, Findings)):
+    if isinstance(process, (FleetSummary, RepositoryReport, Findings, WorktreeReport)):
         return service.query(process)
     raise ValueError("URI does not identify a local audit process")
 
 
 def _warn_if_truncated(
     service: AuditService,
-    query: FleetSummary | RepositoryReport | Findings,
+    query: FleetSummary | RepositoryReport | Findings | WorktreeReport,
     result: object,
 ) -> None:
     """Say so when the answer is a window rather than the whole set.
