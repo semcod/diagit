@@ -142,12 +142,18 @@ class ControlService:
                 )
             ]
         )
-        snapshots = self.github.audit_organization(organization)
+        inventory = load_desired_inventory(inventory_path) if inventory_path is not None else None
+        if inventory is not None and inventory.organization.lower() != organization.lower():
+            raise ValueError("desired inventory organization differs from audit organization")
+        if inventory is not None and inventory.coverage == "selected":
+            snapshots = self.github.audit_repositories(
+                organization,
+                tuple(item.repository_id for item in inventory.repositories),
+            )
+        else:
+            snapshots = self.github.audit_organization(organization)
         inventory_digest = ""
-        if inventory_path is not None:
-            inventory = load_desired_inventory(inventory_path)
-            if inventory.organization.lower() != organization.lower():
-                raise ValueError("desired inventory organization differs from audit organization")
+        if inventory is not None:
             snapshots = reconcile_remote_inventory(inventory, snapshots)
             inventory_digest = inventory.digest
         finding_count = sum(len(snapshot.findings) for snapshot in snapshots)

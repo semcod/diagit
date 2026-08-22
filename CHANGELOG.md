@@ -39,6 +39,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Bound `coverage=selected` remote audits to the repositories declared by the
+  desired inventory. Diagit still verifies organization visibility in one
+  bounded listing, but no longer spends GitHub API quota deeply scanning
+  unrelated repositories before reconciling the selected desired state.
 - Keep green pull-request acceptance on the independent exact-head Validator
   boundary instead of misrouting it as a governed OneDev repair operation.
 - Move the bounded GitHub organization, branch, pull-request, check and review
