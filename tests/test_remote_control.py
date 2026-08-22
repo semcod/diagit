@@ -976,6 +976,32 @@ def test_requested_changes_cannot_be_reported_as_green() -> None:
     assert "PR_GREEN_MERGEABLE" not in codes
 
 
+@pytest.mark.parametrize("configured_default", ["", "main"])
+def test_remote_repository_without_refs_is_reported_as_empty(
+    configured_default: str,
+) -> None:
+    snapshot = audit_pb2.RemoteRepositorySnapshot(
+        repository_id="subactor/process-identity",
+        default_branch=configured_default,
+        branches=[],
+    )
+
+    findings = remote_findings(snapshot)
+
+    assert [item.code for item in findings] == ["EMPTY_REPOSITORY"]
+    assert findings[0].evidence == {"ref_count": "0"}
+
+
+def test_remote_repository_with_main_ref_is_not_reported_as_empty() -> None:
+    snapshot = audit_pb2.RemoteRepositorySnapshot(
+        repository_id="subactor/core",
+        default_branch="main",
+        branches=[audit_pb2.BranchSnapshot(name="main", head_sha="a" * 40)],
+    )
+
+    assert "EMPTY_REPOSITORY" not in {item.code for item in remote_findings(snapshot)}
+
+
 def test_stale_draft_uses_bounded_age_rule() -> None:
     snapshot = audit_pb2.RemoteRepositorySnapshot(
         repository_id="subactor/core",

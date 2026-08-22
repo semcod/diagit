@@ -668,7 +668,13 @@ def remote_findings(
     snapshot: audit_pb2.RemoteRepositorySnapshot, *, now: datetime | None = None
 ) -> list[audit_pb2.Finding]:
     findings: list[audit_pb2.Finding] = []
-    if snapshot.default_branch != "main":
+    # GitHub keeps the configured default-branch name on a repository which
+    # has never received a ref.  The empty branch collection is the material
+    # observation; treating the configured name as a live branch made empty
+    # repositories disappear from remote audits.
+    if not snapshot.branches:
+        findings.append(finding("EMPTY_REPOSITORY", evidence={"ref_count": "0"}))
+    elif snapshot.default_branch != "main":
         findings.append(
             finding(
                 "DEFAULT_BRANCH_NOT_MAIN",
