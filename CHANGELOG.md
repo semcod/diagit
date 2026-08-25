@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Detect independent local checkouts sharing a normalized HTTPS/SSH `origin`
+  and canonical `owner/repository` path mismatches across fleet audits, while
+  collapsing registered linked worktrees by their common Git directory.
+
 - Carry the complete redacted authority-grant metadata and a closed,
   action-id-bound governance object to OneDev. Repository bootstrap now exposes
   private visibility, `main`, desired profile and inventory digests as typed

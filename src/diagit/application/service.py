@@ -13,8 +13,10 @@ from typing import Any
 from diagit.desired_inventory import load_desired_inventory, reconcile_local_inventory
 from diagit.domain import finding
 from diagit.infrastructure.event_store import EventStore
+from diagit.infrastructure.fleet_probe import apply_fleet_findings
 from diagit.infrastructure.git_probe import (
     GitProbeError,
+    checkout_metadata,
     discover_repositories,
     inspect_repository,
     repository_identifier,
@@ -36,9 +38,9 @@ from diagit.v1 import audit_pb2
 
 def _inspect_or_failure(
     path: Path, root: Path, check_registries: bool = False
-) -> audit_pb2.RepositorySnapshot:
+) -> tuple[audit_pb2.RepositorySnapshot, tuple[str, bool]]:
     try:
-        return inspect_repository(path, root, check_registries=check_registries)
+        snapshot = inspect_repository(path, root, check_registries=check_registries)
     except (GitProbeError, subprocess.SubprocessError, OSError, ValueError) as exc:
         snapshot = audit_pb2.RepositorySnapshot(
             repository_id=repository_identifier(path, root), path=str(path.absolute())
@@ -51,7 +53,7 @@ def _inspect_or_failure(
                 {"error_type": type(exc).__name__, "detail": str(exc)[:500]},
             )
         )
-        return snapshot
+    return snapshot, checkout_metadata(path)
 
 
 def _worktrees_or_empty(path: Path, root: Path) -> list[audit_pb2.WorktreeSnapshot]:
@@ -98,14 +100,17 @@ class AuditService:
             command.layout,
         )
         snapshots: list[audit_pb2.RepositorySnapshot] = []
+        checkout_metadata_by_path: dict[str, tuple[str, bool]] = {}
         with ThreadPoolExecutor(max_workers=max(1, command.workers)) as pool:
             futures = {
                 pool.submit(_inspect_or_failure, path, root, command.check_registries): path
                 for path in repositories
             }
             for completed, future in enumerate(as_completed(futures), start=1):
-                snapshot = future.result()
+                snapshot, metadata = future.result()
                 snapshots.append(snapshot)
+                if snapshot.path:
+                    checkout_metadata_by_path[snapshot.path] = metadata
                 if progress is not None:
                     progress(completed, len(repositories), snapshot.repository_id)
         stash_findings = shared_stash_findings(repositories)
@@ -113,6 +118,7 @@ class AuditService:
             stash_finding = stash_findings.get(Path(snapshot.path).absolute())
             if stash_finding is not None:
                 snapshot.findings.append(stash_finding)
+        apply_fleet_findings(snapshots, checkout_metadata_by_path)
         snapshots.sort(key=lambda item: item.repository_id)
         if command.inventories:
             inventories = tuple(load_desired_inventory(path) for path in command.inventories)

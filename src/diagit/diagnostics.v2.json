@@ -76,6 +76,24 @@
       "message": "Repository has entries in Git's shared stash storage that require review."
     },
     {
+      "id": "DIAGIT-GIT-009",
+      "code": "REMOTE_PATH_MISMATCH",
+      "category": "repository-layout",
+      "severity": "WARNING",
+      "error_class": "configuration",
+      "retryable": false,
+      "message": "Repository origin identity differs from its canonical local owner/repository path."
+    },
+    {
+      "id": "DIAGIT-GIT-010",
+      "code": "DUPLICATE_REMOTE_CHECKOUT",
+      "category": "repository-layout",
+      "severity": "WARNING",
+      "error_class": "state",
+      "retryable": false,
+      "message": "Multiple independent local checkouts reference the same normalized origin repository."
+    },
+    {
       "id": "DIAGIT-META-001",
       "code": "NO_README",
       "category": "repository-metadata",
