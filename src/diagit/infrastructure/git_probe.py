@@ -217,6 +217,16 @@ def _resolved_git_path(repo: Path, value: str) -> Path:
     return (path if path.is_absolute() else repo / path).resolve()
 
 
+def checkout_metadata(repo: Path) -> tuple[str, bool]:
+    """Return common Git storage and whether ``repo`` is a linked worktree."""
+    try:
+        common_raw = _git(repo, "rev-parse", "--git-common-dir", allow_failure=True)
+        common_directory = str(_resolved_git_path(repo, common_raw)) if common_raw else ""
+        return common_directory, (repo / ".git").is_file()
+    except OSError:
+        return "", False
+
+
 def shared_stash_findings(repositories: list[Path]) -> dict[Path, audit_pb2.Finding]:
     """Report repository-level stash state once across audited linked worktrees."""
     groups: dict[Path, list[tuple[Path, bool]]] = {}
