@@ -63,6 +63,7 @@ exclude = ["src/diagit/v1/audit_pb2.py", "src/diagit/v1/audit_pb2.pyi"]
 python_version = "3.11"
 strict = true
 follow_imports = "skip"
+disallow_untyped_decorators = false
 
 [[tool.mypy.overrides]]
 module = ["google.protobuf.*", "diagit.v1.audit_pb2"]

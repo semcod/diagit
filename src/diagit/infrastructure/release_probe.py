@@ -251,7 +251,7 @@ def _compare_versions(left: str, right: str) -> int:
         left_fallback = _version_key(left)
         right_fallback = _version_key(right)
         return (left_fallback > right_fallback) - (left_fallback < right_fallback)
-    return (left_version > right_version) - (left_version < right_version)
+    return int((left_version > right_version) - (left_version < right_version))
 
 
 def derive_registry_findings(repo: Path) -> list[audit_pb2.Finding]:
