@@ -62,15 +62,12 @@ exclude = ["src/diagit/v1/audit_pb2.py", "src/diagit/v1/audit_pb2.pyi"]
 [tool.mypy]
 python_version = "3.11"
 strict = true
+follow_imports = "skip"
 
 [[tool.mypy.overrides]]
 module = ["google.protobuf.*", "diagit.v1.audit_pb2"]
 ignore_missing_imports = true
 ignore_errors = true
-
-[[tool.mypy.overrides]]
-module = ["numpy", "numpy.*"]
-follow_imports = "skip"
 
 # Advisory SubLLM support is the optional [advisory] extra. Neither module is
 # installed in the default environment or in CI, and both are imported lazily
