@@ -44,9 +44,15 @@ where = ["src"]
 [tool.setuptools.package-data]
 diagit = ["py.typed", "diagnostics.v*.json", "aql/*.aql", "grammars/*.gbnf", "schemas/*.json", "governance/*.json"]
 
+[tool.wellmanifest]
+standard = "0.18.9"
+revision = "6faa72b387f8198516c7fb01c5545d112bc0e7cf"
+gate = "project/governance-check.sh"
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
+addopts = "-p wellmanifest_governance"
 
 [tool.ruff]
 line-length = 110

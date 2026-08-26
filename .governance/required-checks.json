@@ -1,0 +1,19 @@
+{
+  "schema": "new-project.required-checks/v1",
+  "version": 1,
+  "repository": "subactor/diagit",
+  "requiredChecks": [
+    {
+      "name": "governance / remote lifecycle",
+      "workflowFile": ".github/workflows/new-project-governance.yml"
+    },
+    {
+      "name": "verify",
+      "workflowFile": ".github/workflows/verify.yml"
+    },
+    {
+      "name": "governance / enforce",
+      "workflowFile": ".github/workflows/new-project-governance.yml"
+    }
+  ]
+}

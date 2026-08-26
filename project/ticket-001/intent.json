@@ -1,0 +1,93 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-001",
+  "summary": "Adopt autonomy control-plane standards",
+  "workstream": "integration",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    ".governance/manifest.json",
+    ".governance/manifest.lock.json",
+    ".governance/required-checks.json",
+    ".governance/subactor-adoption.json",
+    "TODO.md",
+    "project.bat",
+    "project.sh",
+    "project/TICKETS.md",
+    "project/governance-check.sh",
+    "project/ticket-001/**",
+    "pyproject.toml"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "2ceac7dd23b8bf105bff2bfae011851257602989",
+    "targetBranch": "main",
+    "outcome": "Adopt immutable governance and a drift-checked autonomy standardization receipt.",
+    "nonGoals": [
+      "Do not grant runtime authority or bypass independent Validator review."
+    ],
+    "complexity": "L",
+    "estimatedMinutes": 30,
+    "standardAdoption": {
+      "sourceRepository": "wellmanifest/new-project",
+      "fromRevision": null,
+      "toRevision": "6faa72b387f8198516c7fb01c5545d112bc0e7cf"
+    },
+    "budgets": {
+      "maxImplementationFiles": 15,
+      "maxAffectedComponents": 5,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Use the published new-project package for governance and a Subactor-owned inventory receipt for exact ADOPT pins.",
+      "components": [
+        {
+          "name": "governance-adoption",
+          "paths": [
+            ".governance/manifest.json",
+            ".governance/manifest.lock.json",
+            ".governance/required-checks.json",
+            ".governance/subactor-adoption.json",
+            "TODO.md",
+            "project.bat",
+            "project.sh",
+            "project/TICKETS.md",
+            "project/governance-check.sh",
+            "project/ticket-001/**",
+            "pyproject.toml"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Before merge revert this ticket; after merge publish a corrective governed adoption rather than weakening the gate."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "bash project/governance-check.sh"
+        ],
+        "evidence": "Governance report exits zero."
+      }
+    ]
+  }
+}

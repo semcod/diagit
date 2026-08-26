@@ -1,0 +1,7 @@
+{
+  "schema": "subactor.standardization-receipt/v1",
+  "repository": "subactor/diagit",
+  "role": "fleet-observer-and-plan-source",
+  "placement": {"home": "subactor", "shape": "runtime_service"},
+  "adopt": ["wellmanifest/autonomy", "wellmanifest/git-lifecycle", "wellmanifest/logs", "wellmanifest/modularity", "wellmanifest/new-project", "wellmanifest/poa", "wellmanifest/policy-dsl", "wellmanifest/ticket-lifecycle", "wellmanifest/twin-lifecycle"]
+}

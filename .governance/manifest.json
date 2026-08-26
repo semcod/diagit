@@ -1,0 +1,236 @@
+{
+  "$schema": "./manifest.schema.json",
+  "approvalEvidence": {
+    "requiredBindings": [
+      "repository",
+      "pullRequest",
+      "headSha",
+      "ticket",
+      "actor"
+    ],
+    "reviewVerificationMethod": "github-api-allowlist",
+    "schema": "new-project.approval-evidence/v1",
+    "signedAttestationPredicateType": "https://wellmanifest.com/attestations/validator/v1"
+  },
+  "coordination": {
+    "integration": {
+      "requiredForPaths": [
+        "package.json",
+        "pyproject.toml",
+        "go.mod",
+        "Cargo.toml",
+        "pom.xml",
+        "operations/**",
+        "events/**",
+        "error/**",
+        "models/**",
+        "proto/**"
+      ],
+      "workstream": "integration"
+    },
+    "maxActiveTicketsPerWorkstream": 1,
+    "mode": "workstreams",
+    "rejectActiveScopeOverlap": true,
+    "workstreams": {
+      "application": {
+        "ownedPaths": [
+          "src/**",
+          "app/**",
+          "lib/**",
+          "test/**",
+          "tests/**"
+        ]
+      },
+      "governance": {
+        "ownedPaths": [
+          ".governance/**",
+          "AGENTS.md",
+          "README.md",
+          "TODO.md",
+          "CHANGELOG.md",
+          ".env.example",
+          "goal.yaml",
+          "project.sh",
+          "project.bat",
+          "project/**",
+          "scripts/runtime.sh"
+        ]
+      },
+      "infrastructure": {
+        "ownedPaths": [
+          "Dockerfile*",
+          "compose*.yml",
+          "compose*.yaml",
+          "infra/**",
+          ".github/**"
+        ]
+      },
+      "integration": {
+        "ownedPaths": [
+          ".governance/manifest.json",
+          ".governance/manifest.lock.json",
+          ".governance/required-checks.json",
+          ".governance/subactor-adoption.json",
+          "Cargo.toml",
+          "VERSION",
+          "docs/**",
+          "error/**",
+          "events/**",
+          "go.mod",
+          "models/**",
+          "operations/**",
+          "package.json",
+          "pom.xml",
+          "project.bat",
+          "project.sh",
+          "project/governance-check.sh",
+          "proto/**",
+          "pyproject.toml"
+        ]
+      },
+      "interfaces": {
+        "ownedPaths": [
+          "api/**",
+          "sdk/**",
+          "clients/**"
+        ]
+      }
+    }
+  },
+  "delivery": {
+    "allowedComplexityClasses": [
+      "XS",
+      "S",
+      "M",
+      "L"
+    ],
+    "checkpointMinutes": 25,
+    "dependencyManifestPaths": [
+      "package.json",
+      "pyproject.toml",
+      "go.mod",
+      "Cargo.toml",
+      "pom.xml"
+    ],
+    "maxActiveMinutes": 30,
+    "maxAffectedComponents": 5,
+    "maxImplementationFiles": 15,
+    "maxPublicInterfaceChanges": 3,
+    "maxRuntimeDependencies": 3,
+    "profiles": {
+      "L": {
+        "maxAffectedComponents": 5,
+        "maxImplementationFiles": 15,
+        "maxPublicInterfaceChanges": 3,
+        "maxRuntimeDependencies": 3
+      },
+      "M": {
+        "maxAffectedComponents": 3,
+        "maxImplementationFiles": 9,
+        "maxPublicInterfaceChanges": 2,
+        "maxRuntimeDependencies": 2
+      },
+      "S": {
+        "maxAffectedComponents": 2,
+        "maxImplementationFiles": 5,
+        "maxPublicInterfaceChanges": 1,
+        "maxRuntimeDependencies": 1
+      },
+      "XS": {
+        "maxAffectedComponents": 1,
+        "maxImplementationFiles": 2,
+        "maxPublicInterfaceChanges": 0,
+        "maxRuntimeDependencies": 0
+      }
+    },
+    "publicInterfacePaths": [
+      "api/**",
+      "sdk/**",
+      "src/public/**"
+    ],
+    "requiredForImplementation": true,
+    "targetBranches": [
+      "main"
+    ]
+  },
+  "docker": {
+    "composeFiles": [
+      "compose.yml",
+      "compose.yaml",
+      "docker-compose.yml",
+      "docker-compose.yaml",
+      "compose.e2e.yml"
+    ],
+    "dockerfiles": [
+      "Dockerfile",
+      "Dockerfile.e2e"
+    ],
+    "required": false
+  },
+  "domainContracts": {
+    "mode": "none"
+  },
+  "governancePaths": [
+    "TODO.md",
+    "project/TICKETS.md",
+    "project/ticket-*/**",
+    "config/artifact-registry.json"
+  ],
+  "repository": {
+    "componentRoots": [],
+    "mode": "standalone"
+  },
+  "requiredFiles": [
+    "README.md",
+    "VERSION",
+    "CHANGELOG.md",
+    "TODO.md",
+    "AGENTS.md",
+    "project/TICKETS.md",
+    "project/new-ticket.sh",
+    "project/readme.sh"
+  ],
+  "schema": "new-project.governance/v2",
+  "stacks": [],
+  "standard": {
+    "id": "wellmanifest/new-project",
+    "version": "0.18.9"
+  },
+  "ticket": {
+    "activeStatuses": [
+      "IN_PROGRESS"
+    ],
+    "closedStatuses": [
+      "DONE",
+      "CANCELLED"
+    ],
+    "directoryPattern": "^ticket-[0-9]{3}$",
+    "implementationStates": [
+      "EDIT",
+      "VALIDATION",
+      "PUBLICATION"
+    ],
+    "intentFile": "intent.json",
+    "nonActiveStatuses": [
+      "BACKLOG",
+      "PLAN",
+      "BLOCKED"
+    ],
+    "requiredAgentFiles": [
+      "ai-*.md",
+      "ai-*-logs.txt"
+    ],
+    "requiredFiles": [
+      "README.md",
+      "preprompt.md",
+      "changelog.md",
+      "intent.json"
+    ],
+    "root": "project"
+  },
+  "trustedApprovalSources": [
+    "github-review",
+    "github-app-review",
+    "signed-attestation"
+  ]
+}
