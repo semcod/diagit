@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Register stable diagnostics for governed skill conformance, adoption,
+  repository-profile and responsibility-boundary review, ticket-currency
+  audits, and protected secret intake.
+
 - Detect independent local checkouts sharing a normalized HTTPS/SSH `origin`
   and canonical `owner/repository` path mismatches across fleet audits, while
   collapsing registered linked worktrees by their common Git directory.
