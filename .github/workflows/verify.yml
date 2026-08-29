@@ -32,7 +32,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, Node 24
         with:
           repository: wellmanifest/dsl
-          ref: 94fe47e4440f45f1295476af2b1bbda6296a0152
+          ref: 8b5ef587a0eda2d16b6f979b991f66c7b3590fbe
           # Keep the validator under a directory ignored by its manifest
           # discovery. The validator release contains its own profile manifest;
           # discovering that dependency as if it belonged to Diagit would bind
