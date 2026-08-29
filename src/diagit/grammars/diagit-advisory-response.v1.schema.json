@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "diagit://advisory-response/v1",
+  "title": "Diagit advisory response",
+  "type": "object",
+  "required": ["role", "status", "summary"],
+  "additionalProperties": false,
+  "properties": {
+    "role": {
+      "type": "string",
+      "minLength": 1
+    },
+    "status": {
+      "enum": ["advisory", "advisory_unavailable"]
+    },
+    "summary": {
+      "type": "string"
+    },
+    "model": {
+      "type": "string"
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["kind", "detail"],
+        "additionalProperties": false,
+        "properties": {
+          "kind": {"type": "string", "minLength": 1},
+          "detail": {"type": "string"}
+        }
+      }
+    },
+    "unavailable_reason": {
+      "type": "string"
+    }
+  }
+}
