@@ -11,7 +11,13 @@
     {
       "kind": "repository",
       "id": "github:subactor/diagit",
-      "responsibilities": ["semantics", "validation", "compatibility", "runtime", "security"]
+      "responsibilities": [
+        "semantics",
+        "validation",
+        "compatibility",
+        "runtime",
+        "security"
+      ]
     }
   ],
   "source": {
@@ -25,6 +31,7 @@
   "ownedPaths": [
     "dsl-manifest.json",
     "src/diagit/grammars/diagit-request.v1.gbnf",
+    "src/diagit/grammars/diagit-advisory-response.v1.schema.json",
     "src/diagit/dsl.py",
     "src/diagit/api.py",
     "src/diagit/shell.py",
@@ -50,37 +57,151 @@
     "docs/CRITICAL/DIAGIT-EVENT-INTEGRITY.md"
   ],
   "artifacts": [
-    {"path": "src/diagit/grammars/diagit-request.v1.gbnf", "role": "normative-source", "digest": "sha256:633755cb2649c31cf97b306e9c9012fbd28889fff9e78e119dbea02f5c8ca0de"},
-    {"path": "src/diagit/dsl.py", "role": "parser-contract", "digest": "sha256:6009384b6cc28e202f8df3cbb644b7f7204de02c7ad14e95b4bddc345206e622"},
-    {"path": "src/diagit/api.py", "role": "serializer-contract", "digest": "sha256:1f3efc12936b995cd2896e4ba5296afd113b804fa317da997fd3c3eb2cbcc234"},
-    {"path": "src/diagit/shell.py", "role": "parser-contract", "digest": "sha256:6003f2cd5b8be72754d6b0988b83d1f186c4929770e6789063b034e555c6e83e"},
-    {"path": "src/diagit/cli.py", "role": "parser-contract", "digest": "sha256:7102e5c4e2d7b8ac0d8633fd1f5e27e9912f43954c081e7b9fbf434b51aa8f22"},
-    {"path": "src/diagit/schemas/diagnostic-registry.v2.schema.json", "role": "schema", "digest": "sha256:c845f2da826a275af9a5a1bc5f0c43af55fff145a105075e91335897f4072099"},
-    {"path": "src/diagit/schemas/repair-plan-set.v1.schema.json", "role": "schema", "digest": "sha256:d01f1f4684516e21453bdb10e95037537cb34e8168caea43b20f21e7fa9794a8"},
-    {"path": "src/diagit/schemas/desired-repository-inventory.v1.schema.json", "role": "schema", "digest": "sha256:d0926e5b1181825a375436a534651553333d8d5ebe713f42c5afd35c1fe35ef9"},
-    {"path": "proto/diagit/v1/audit.proto", "role": "schema", "digest": "sha256:799aefb2c3152fff4df2ef087898f01568f0b97af7cef1d6ce01092982136b07"},
-    {"path": "src/diagit/infrastructure/event_store.py", "role": "serializer-contract", "digest": "sha256:df11aed4a33c494054b051ac06bc10b01a6e4ff952570745f7635c9c90c7fed3"},
-    {"path": "scripts/verify-dsl", "role": "profile", "digest": "sha256:aab654cd3a7f5a4dbadfac77d3ec812593933644b5c910bec8c3d9072d0e0251"},
-    {"path": "scripts/dsl_findings.py", "role": "profile", "digest": "sha256:ebea278ce2979ae4f0176b75f0b0c2bc8fb25b068317fc357212e23b82fd2577"},
-    {"path": "examples/dsl/summary.valid.dsl", "role": "example", "digest": "sha256:818eef78ff08764ba45687b9e6a4f8949258bc7ab3f23b3514a1196b69d921da"},
-    {"path": "examples/dsl/lowercase.invalid.dsl", "role": "example", "digest": "sha256:20af296ab89a953599f759724acc023d1321ab52fede548cd16462776678300e"},
-    {"path": "docs/DSL_ARCHITECTURE.md", "role": "documentation", "digest": "sha256:eaf5a33bd853148baa7fcbdfa5d07fdba99c6337b7255dd01d81ccd46f60d7e4"},
-    {"path": "docs/AUDIT.md", "role": "documentation", "digest": "sha256:7580351b8a350361859e6d745096cc623c6f6c818c94a066d396c6b2e56156b2"},
-    {"path": "docs/REBUILD.md", "role": "documentation", "digest": "sha256:c0e1c0d210f8fbfc5023b00767291bba5594e8e108afe5e73882a8a9efef902b"},
-    {"path": "docs/SUMMARY.md", "role": "documentation", "digest": "sha256:0c8d659270ce33028060c2afca85e3db62f1d335a11b5a8f51169a8dc1aa703f"},
-    {"path": "docs/FINDINGS.md", "role": "documentation", "digest": "sha256:b95889595bfb5800de718185eb8655cc1bc1abde60cc28221aca2795c338780a"},
-    {"path": "docs/REPOSITORY.md", "role": "documentation", "digest": "sha256:24d7ff0c9f6992494559095d13d7c370aad9360fa0e86cc05336e5104d861274"},
-    {"path": "docs/ERROR/DIAGIT-REQUEST-INVALID.md", "role": "documentation", "digest": "sha256:cc3cca4497c8f9004d50e1f589e27019003ed7c312d6a773ec29e27fe827f6a4"},
-    {"path": "docs/ERROR/DIAGIT-NOT-FOUND.md", "role": "documentation", "digest": "sha256:3b50af5ea99784a998b8f1d77edb561729719a848e5c506401219c5089d0c24b"},
-    {"path": "docs/CRITICAL/DIAGIT-ROOT-ESCAPE.md", "role": "documentation", "digest": "sha256:e35d5b914787242ba26458f4360b15a61525afafdd3df44b53a318d18f0e5096"},
-    {"path": "docs/CRITICAL/DIAGIT-EVENT-INTEGRITY.md", "role": "documentation", "digest": "sha256:572dc6015009acca630b1b6bca4ef0228eab0d521fc38c2411df9726841354d0"}
+    {
+      "path": "src/diagit/grammars/diagit-request.v1.gbnf",
+      "role": "normative-source",
+      "digest": "sha256:633755cb2649c31cf97b306e9c9012fbd28889fff9e78e119dbea02f5c8ca0de"
+    },
+    {
+      "path": "src/diagit/grammars/diagit-advisory-response.v1.schema.json",
+      "role": "normative-source",
+      "digest": "sha256:97816563fb69b70e30ba2ecf558e9ec881b309a5ffe1d698634e18fb9109cd8f"
+    },
+    {
+      "path": "src/diagit/dsl.py",
+      "role": "parser-contract",
+      "digest": "sha256:6009384b6cc28e202f8df3cbb644b7f7204de02c7ad14e95b4bddc345206e622"
+    },
+    {
+      "path": "src/diagit/api.py",
+      "role": "serializer-contract",
+      "digest": "sha256:1f3efc12936b995cd2896e4ba5296afd113b804fa317da997fd3c3eb2cbcc234"
+    },
+    {
+      "path": "src/diagit/shell.py",
+      "role": "parser-contract",
+      "digest": "sha256:6003f2cd5b8be72754d6b0988b83d1f186c4929770e6789063b034e555c6e83e"
+    },
+    {
+      "path": "src/diagit/cli.py",
+      "role": "parser-contract",
+      "digest": "sha256:7102e5c4e2d7b8ac0d8633fd1f5e27e9912f43954c081e7b9fbf434b51aa8f22"
+    },
+    {
+      "path": "src/diagit/schemas/diagnostic-registry.v2.schema.json",
+      "role": "schema",
+      "digest": "sha256:c845f2da826a275af9a5a1bc5f0c43af55fff145a105075e91335897f4072099"
+    },
+    {
+      "path": "src/diagit/schemas/repair-plan-set.v1.schema.json",
+      "role": "schema",
+      "digest": "sha256:d01f1f4684516e21453bdb10e95037537cb34e8168caea43b20f21e7fa9794a8"
+    },
+    {
+      "path": "src/diagit/schemas/desired-repository-inventory.v1.schema.json",
+      "role": "schema",
+      "digest": "sha256:d0926e5b1181825a375436a534651553333d8d5ebe713f42c5afd35c1fe35ef9"
+    },
+    {
+      "path": "proto/diagit/v1/audit.proto",
+      "role": "schema",
+      "digest": "sha256:799aefb2c3152fff4df2ef087898f01568f0b97af7cef1d6ce01092982136b07"
+    },
+    {
+      "path": "src/diagit/infrastructure/event_store.py",
+      "role": "serializer-contract",
+      "digest": "sha256:df11aed4a33c494054b051ac06bc10b01a6e4ff952570745f7635c9c90c7fed3"
+    },
+    {
+      "path": "scripts/verify-dsl",
+      "role": "profile",
+      "digest": "sha256:aab654cd3a7f5a4dbadfac77d3ec812593933644b5c910bec8c3d9072d0e0251"
+    },
+    {
+      "path": "scripts/dsl_findings.py",
+      "role": "profile",
+      "digest": "sha256:ebea278ce2979ae4f0176b75f0b0c2bc8fb25b068317fc357212e23b82fd2577"
+    },
+    {
+      "path": "examples/dsl/summary.valid.dsl",
+      "role": "example",
+      "digest": "sha256:818eef78ff08764ba45687b9e6a4f8949258bc7ab3f23b3514a1196b69d921da"
+    },
+    {
+      "path": "examples/dsl/lowercase.invalid.dsl",
+      "role": "example",
+      "digest": "sha256:20af296ab89a953599f759724acc023d1321ab52fede548cd16462776678300e"
+    },
+    {
+      "path": "docs/DSL_ARCHITECTURE.md",
+      "role": "documentation",
+      "digest": "sha256:eaf5a33bd853148baa7fcbdfa5d07fdba99c6337b7255dd01d81ccd46f60d7e4"
+    },
+    {
+      "path": "docs/AUDIT.md",
+      "role": "documentation",
+      "digest": "sha256:7580351b8a350361859e6d745096cc623c6f6c818c94a066d396c6b2e56156b2"
+    },
+    {
+      "path": "docs/REBUILD.md",
+      "role": "documentation",
+      "digest": "sha256:c0e1c0d210f8fbfc5023b00767291bba5594e8e108afe5e73882a8a9efef902b"
+    },
+    {
+      "path": "docs/SUMMARY.md",
+      "role": "documentation",
+      "digest": "sha256:0c8d659270ce33028060c2afca85e3db62f1d335a11b5a8f51169a8dc1aa703f"
+    },
+    {
+      "path": "docs/FINDINGS.md",
+      "role": "documentation",
+      "digest": "sha256:b95889595bfb5800de718185eb8655cc1bc1abde60cc28221aca2795c338780a"
+    },
+    {
+      "path": "docs/REPOSITORY.md",
+      "role": "documentation",
+      "digest": "sha256:24d7ff0c9f6992494559095d13d7c370aad9360fa0e86cc05336e5104d861274"
+    },
+    {
+      "path": "docs/ERROR/DIAGIT-REQUEST-INVALID.md",
+      "role": "documentation",
+      "digest": "sha256:cc3cca4497c8f9004d50e1f589e27019003ed7c312d6a773ec29e27fe827f6a4"
+    },
+    {
+      "path": "docs/ERROR/DIAGIT-NOT-FOUND.md",
+      "role": "documentation",
+      "digest": "sha256:3b50af5ea99784a998b8f1d77edb561729719a848e5c506401219c5089d0c24b"
+    },
+    {
+      "path": "docs/CRITICAL/DIAGIT-ROOT-ESCAPE.md",
+      "role": "documentation",
+      "digest": "sha256:e35d5b914787242ba26458f4360b15a61525afafdd3df44b53a318d18f0e5096"
+    },
+    {
+      "path": "docs/CRITICAL/DIAGIT-EVENT-INTEGRITY.md",
+      "role": "documentation",
+      "digest": "sha256:572dc6015009acca630b1b6bca4ef0228eab0d521fc38c2411df9726841354d0"
+    }
   ],
   "namespaces": [
-    {"prefix": "diagit", "uri": "diagit://fleet/"}
+    {
+      "prefix": "diagit",
+      "uri": "diagit://fleet/"
+    }
   ],
   "projections": [
-    {"name": "cqrs-message", "mediaType": "application/vnd.subactor.diagit.message+json", "direction": "from-canonical", "lossless": true},
-    {"name": "rest-binding", "mediaType": "application/json", "direction": "bidirectional", "lossless": true}
+    {
+      "name": "cqrs-message",
+      "mediaType": "application/vnd.subactor.diagit.message+json",
+      "direction": "from-canonical",
+      "lossless": true
+    },
+    {
+      "name": "rest-binding",
+      "mediaType": "application/json",
+      "direction": "bidirectional",
+      "lossless": true
+    }
   ],
   "lifecycle": {
     "compatibility": "semver",
@@ -95,11 +216,16 @@
     "authoritySchema": "diagit://authority/local-runtime/v1"
   },
   "llm": {
-    "mode": "input",
-    "requestSchemas": ["src/diagit/grammars/diagit-request.v1.gbnf"],
-    "responseSchemas": [],
+    "mode": "bidirectional",
+    "requestSchemas": [
+      "src/diagit/grammars/diagit-request.v1.gbnf"
+    ],
+    "responseSchemas": [
+      "src/diagit/grammars/diagit-advisory-response.v1.schema.json"
+    ],
     "naturalLanguage": "forbidden",
     "sourceSchema": null,
+    "decisionProtocol": "dsl-input-output",
     "modelAuthority": "propose-only",
     "strict": true
   },
@@ -108,15 +234,34 @@
     "commandRoot": "docs",
     "errorRoot": "docs/ERROR",
     "criticalRoot": "docs/CRITICAL",
-    "commands": ["AUDIT", "REBUILD", "SUMMARY", "FINDINGS", "REPOSITORY"],
-    "errorCodes": ["DIAGIT-REQUEST-INVALID", "DIAGIT-NOT-FOUND"],
-    "criticalCodes": ["DIAGIT-ROOT-ESCAPE", "DIAGIT-EVENT-INTEGRITY"]
+    "commands": [
+      "AUDIT",
+      "REBUILD",
+      "SUMMARY",
+      "FINDINGS",
+      "REPOSITORY"
+    ],
+    "errorCodes": [
+      "DIAGIT-REQUEST-INVALID",
+      "DIAGIT-NOT-FOUND"
+    ],
+    "criticalCodes": [
+      "DIAGIT-ROOT-ESCAPE",
+      "DIAGIT-EVENT-INTEGRITY"
+    ]
   },
   "findingPolicy": {
     "schema": "wellmanifest.dsl/findings/v1",
-    "requiredProducers": ["subactor.diagit.security-tests"],
-    "securityProducers": ["subactor.diagit.security-tests"],
-    "blockingSeverities": ["error", "critical"],
+    "requiredProducers": [
+      "subactor.diagit.security-tests"
+    ],
+    "securityProducers": [
+      "subactor.diagit.security-tests"
+    ],
+    "blockingSeverities": [
+      "error",
+      "critical"
+    ],
     "requireEvaluable": true,
     "blockUnresolvedSecurity": true
   },
@@ -128,10 +273,22 @@
     "runtimeIsolation": true
   },
   "conformance": {
-    "levels": ["manifest", "contract", "runtime", "llm-boundary"],
-    "commands": ["scripts/verify-dsl", "scripts/verify"],
-    "validExamples": ["examples/dsl/summary.valid.dsl"],
-    "invalidExamples": ["examples/dsl/lowercase.invalid.dsl"]
+    "levels": [
+      "manifest",
+      "contract",
+      "runtime",
+      "llm-boundary"
+    ],
+    "commands": [
+      "scripts/verify-dsl",
+      "scripts/verify"
+    ],
+    "validExamples": [
+      "examples/dsl/summary.valid.dsl"
+    ],
+    "invalidExamples": [
+      "examples/dsl/lowercase.invalid.dsl"
+    ]
   },
   "mappings": [
     {
