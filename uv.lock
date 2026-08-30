@@ -81,12 +81,13 @@ wheels = [
 
 [[package]]
 name = "diagit"
-version = "0.10.1"
+version = "0.10.2"
 source = { editable = "." }
 dependencies = [
     { name = "packaging" },
     { name = "protobuf" },
     { name = "subactor-credential-vault" },
+    { name = "wellmanifest-priority" },
 ]
 
 [package.optional-dependencies]
@@ -106,6 +107,7 @@ requires-dist = [
     { name = "pytest", marker = "extra == 'test'", specifier = ">=8" },
     { name = "ruff", marker = "extra == 'test'", specifier = ">=0.12" },
     { name = "subactor-credential-vault", specifier = ">=0.2.1,<0.3" },
+    { name = "wellmanifest-priority", git = "https://github.com/wellmanifest/priority.git?rev=79817f204247769186f5e2cc916fc518d4430d71" },
 ]
 provides-extras = ["test"]
 
@@ -517,3 +519,8 @@ sdist = { url = "https://files.pythonhosted.org/packages/f6/cc/6253133b5bb138fc3
 wheels = [
     { url = "https://files.pythonhosted.org/packages/49/d3/b8441a820a491ddfc024b0b0cf0393375b75ea13866d9c66727e54c2fc80/typing_extensions-4.16.0-py3-none-any.whl", hash = "sha256:481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8", size = 45571, upload-time = "2026-07-02T08:40:04.659Z" },
 ]
+
+[[package]]
+name = "wellmanifest-priority"
+version = "0.1.0.dev0"
+source = { git = "https://github.com/wellmanifest/priority.git?rev=79817f204247769186f5e2cc916fc518d4430d71#79817f204247769186f5e2cc916fc518d4430d71" }

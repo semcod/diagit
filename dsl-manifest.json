@@ -54,7 +54,8 @@
     "docs/ERROR/DIAGIT-REQUEST-INVALID.md",
     "docs/ERROR/DIAGIT-NOT-FOUND.md",
     "docs/CRITICAL/DIAGIT-ROOT-ESCAPE.md",
-    "docs/CRITICAL/DIAGIT-EVENT-INTEGRITY.md"
+    "docs/CRITICAL/DIAGIT-EVENT-INTEGRITY.md",
+    "src/diagit/priority_readings.py"
   ],
   "artifacts": [
     {
@@ -85,7 +86,7 @@
     {
       "path": "src/diagit/cli.py",
       "role": "parser-contract",
-      "digest": "sha256:7102e5c4e2d7b8ac0d8633fd1f5e27e9912f43954c081e7b9fbf434b51aa8f22"
+      "digest": "sha256:1966b1f1d54567bac97eb1dfca7d1a8a18ce76995a3acfd1c4d7c252cfa8330c"
     },
     {
       "path": "src/diagit/schemas/diagnostic-registry.v2.schema.json",
@@ -181,6 +182,11 @@
       "path": "docs/CRITICAL/DIAGIT-EVENT-INTEGRITY.md",
       "role": "documentation",
       "digest": "sha256:572dc6015009acca630b1b6bca4ef0228eab0d521fc38c2411df9726841354d0"
+    },
+    {
+      "path": "src/diagit/priority_readings.py",
+      "role": "serializer-contract",
+      "digest": "sha256:02931da009d581b75f119d6a47252b372e1b2c37b015514c7e22c8617790892d"
     }
   ],
   "namespaces": [

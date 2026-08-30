@@ -34,6 +34,7 @@ diagit audit --root ~/github/semcod --repository todo2code
 diagit audit --root ~/github/semcod --layout organization
 diagit query summary
 diagit query findings --severity SEVERITY_CRITICAL
+diagit priority readings --document /path/to/organization.v1.json
 diagit query repo subactor/core
 diagit diagnostics list
 diagit diagnostics show DIRTY_WORKTREE
@@ -211,6 +212,19 @@ The four severities have consistent operational meaning: `INFO` records useful
 state, `WARNING` requires planned attention, `ERROR` blocks the requested
 invariant, and `CRITICAL` means the audit or control boundary itself is not
 trustworthy or available.
+
+## Priority readings
+
+Diagit adopts `wellmanifest.priority/readings/v1` as a signal producer only.
+`diagit priority readings` reads a valid priority JSON document, resolves only
+allowlisted local `diagit://fleet/query/findings` producers against the latest
+completed projection, paginates every findings query, and emits a document-
+digest-bound readings envelope on stdout. Signals owned by Queue Agent or other
+producers remain absent, so their declared `hold` policy applies.
+
+The command never evaluates priorities, selects work, executes producer text,
+or grants execution authority. Queue Agent remains the planned single ranking
+adapter and Core remains responsible for readiness and execution gates.
 
 Remote pull requests are classified independently of the generic
 `OPEN_PULL_REQUEST` finding. The registry distinguishes green mergeable PRs,
