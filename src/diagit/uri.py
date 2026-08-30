@@ -11,11 +11,13 @@ from diagit.messages import (
     AuditOrganization,
     Findings,
     FleetSummary,
+    ObserveWorktrees,
     OrganizationFindings,
     OrganizationSummary,
     RebuildProjection,
     RecommendForgeProvider,
     RepositoryReport,
+    WorktreeReport,
 )
 
 Process = (
@@ -29,6 +31,8 @@ Process = (
     | Findings
     | AuditForgeAccounts
     | RecommendForgeProvider
+    | ObserveWorktrees
+    | WorktreeReport
 )
 
 
@@ -52,6 +56,27 @@ def parse_process_uri(uri: str) -> Process:
         if layout not in {"auto", "fleet", "organization"}:
             raise InvalidProcessUri("audit layout must be auto, fleet, or organization")
         return AuditFleet(root=root, workers=workers, layout=layout)
+    if parsed.netloc == "fleet" and parts == ("worktrees",):
+        if set(query) - {"root", "workers", "layout", "repositories"}:
+            raise InvalidProcessUri("unsupported worktree observation query parameter")
+        root = Path(query.get("root", [str(Path.home() / "github")])[0])
+        workers = int(query.get("workers", ["8"])[0])
+        layout = query.get("layout", ["auto"])[0]
+        if layout not in {"auto", "fleet", "organization"}:
+            raise InvalidProcessUri("worktree layout must be auto, fleet, or organization")
+        repositories = tuple(filter(None, query.get("repositories", [""])[0].split(",")))
+        return ObserveWorktrees(
+            root=root, workers=workers, layout=layout, repositories=repositories
+        )
+    if parsed.netloc == "fleet" and parts == ("query", "worktrees"):
+        if set(query) - {"repository", "dirty_only", "limit", "offset"}:
+            raise InvalidProcessUri("unsupported worktree report query parameter")
+        return WorktreeReport(
+            repository_id=query.get("repository", [None])[0],
+            dirty_only=query.get("dirty_only", ["false"])[0].lower() in {"1", "true", "yes"},
+            limit=int(query.get("limit", ["200"])[0]),
+            offset=int(query.get("offset", ["0"])[0]),
+        )
     if parsed.netloc == "fleet" and parts == ("query", "summary") and not query:
         return FleetSummary()
     if parsed.netloc == "fleet" and parts == ("query", "findings"):

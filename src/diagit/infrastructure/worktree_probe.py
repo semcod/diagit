@@ -393,3 +393,88 @@ def derive_worktree_findings(repo: Path) -> list[audit_pb2.Finding]:
                 )
             )
     return findings
+
+
+def _counts(path: Path) -> tuple[int, int]:
+    """Changed and untracked file counts for one checkout."""
+    code, text = _git(path, "status", "--porcelain=v1", "--untracked-files=all")
+    if code != 0:
+        return 0, 0
+    changed = untracked = 0
+    for line in text.splitlines():
+        if not line:
+            continue
+        if line.startswith("??"):
+            untracked += 1
+        else:
+            changed += 1
+    return changed, untracked
+
+
+def _divergence(path: Path, branch: str, default_ref: str | None) -> tuple[int, int]:
+    """Commits this branch holds beyond, and lacks from, its comparison ref.
+
+    The upstream is asked first: a branch that was pushed is measured against
+    what the remote actually has. A ticket branch that has never been pushed
+    has no upstream, and comparing it to the default branch is what makes
+    "seven commits nobody has seen" visible at all.
+    """
+    if not branch:
+        return 0, 0
+    reference = _out(path, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}")
+    if not reference:
+        reference = default_ref or ""
+    if not reference:
+        return 0, 0
+    counts = _out(path, "rev-list", "--left-right", "--count", f"{reference}...{branch}")
+    parts = counts.split()
+    if len(parts) != 2:
+        return 0, 0
+    try:
+        behind, ahead = int(parts[0]), int(parts[1])
+    except ValueError:
+        return 0, 0
+    return ahead, behind
+
+
+def _last_commit_unix(path: Path) -> int:
+    text = _out(path, "log", "-1", "--format=%ct")
+    try:
+        return int(text.strip())
+    except ValueError:
+        return 0
+
+
+def _ticket_ref(branch: str) -> str:
+    """The ticket a branch name claims, normalised, or empty."""
+    match = _TICKET_BRANCH.search(branch or "")
+    return f"ticket-{int(match.group('number')):03d}" if match else ""
+
+
+def observe_worktrees(repo: Path, repository_id: str) -> list[audit_pb2.WorktreeSnapshot]:
+    """Per-checkout working state: where work sits, committed or not.
+
+    `derive_worktree_findings` answers "is this set of checkouts damaged".
+    This answers "what is happening in them", which is a different question
+    and has no severity — a dirty checkout is work in progress, not a fault.
+    """
+    default_ref = _default_ref(repo)
+    snapshots: list[audit_pb2.WorktreeSnapshot] = []
+    for item in entries(repo, default_ref):
+        snapshot = audit_pb2.WorktreeSnapshot(
+            repository_id=repository_id,
+            path=str(item.path),
+            branch=item.branch,
+            head_sha=item.head,
+            present=item.present,
+            dirty=item.dirty,
+            writer=item.writer,
+            ticket_ref=_ticket_ref(item.branch),
+        )
+        if item.present:
+            snapshot.changed_files, snapshot.untracked_files = _counts(item.path)
+            snapshot.ahead, snapshot.behind = _divergence(item.path, item.branch, default_ref)
+            snapshot.last_commit_unix = _last_commit_unix(item.path)
+        snapshots.append(snapshot)
+    snapshots.sort(key=lambda item: (item.repository_id, item.path))
+    return snapshots

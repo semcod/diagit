@@ -76,6 +76,24 @@
       "message": "Repository has entries in Git's shared stash storage that require review."
     },
     {
+      "id": "DIAGIT-GIT-009",
+      "code": "REMOTE_PATH_MISMATCH",
+      "category": "repository-layout",
+      "severity": "WARNING",
+      "error_class": "configuration",
+      "retryable": false,
+      "message": "Repository origin identity differs from its canonical local owner/repository path."
+    },
+    {
+      "id": "DIAGIT-GIT-010",
+      "code": "DUPLICATE_REMOTE_CHECKOUT",
+      "category": "repository-layout",
+      "severity": "WARNING",
+      "error_class": "state",
+      "retryable": false,
+      "message": "Multiple independent local checkouts reference the same normalized origin repository."
+    },
+    {
       "id": "DIAGIT-META-001",
       "code": "NO_README",
       "category": "repository-metadata",
@@ -398,6 +416,60 @@
       "error_class": "availability",
       "retryable": true,
       "message": "The public package registry could not be queried."
+    },
+    {
+      "id": "DIAGIT-SKILL-001",
+      "code": "STANDARD_CONFORMANCE_AUDIT_REQUIRED",
+      "category": "skill-governance",
+      "severity": "WARNING",
+      "error_class": "policy",
+      "retryable": false,
+      "message": "The adopted standard and its governed artifacts require a conformance audit."
+    },
+    {
+      "id": "DIAGIT-SKILL-002",
+      "code": "ADOPTION_CONFORMANCE_VALIDATION_REQUIRED",
+      "category": "skill-governance",
+      "severity": "WARNING",
+      "error_class": "integrity",
+      "retryable": false,
+      "message": "An adopted governance artifact requires exact-revision conformance validation."
+    },
+    {
+      "id": "DIAGIT-SKILL-003",
+      "code": "REPOSITORY_PROFILE_VALIDATION_REQUIRED",
+      "category": "skill-governance",
+      "severity": "WARNING",
+      "error_class": "configuration",
+      "retryable": false,
+      "message": "A repository profile requires validation against the governed profile contract."
+    },
+    {
+      "id": "DIAGIT-SKILL-004",
+      "code": "REPOSITORY_RESPONSIBILITY_BOUNDARY_REVIEW_REQUIRED",
+      "category": "skill-governance",
+      "severity": "WARNING",
+      "error_class": "policy",
+      "retryable": false,
+      "message": "A repository responsibility boundary requires an explicit governance review."
+    },
+    {
+      "id": "DIAGIT-SKILL-005",
+      "code": "RESOLUTION_TICKET_CURRENCY_AUDIT_REQUIRED",
+      "category": "skill-governance",
+      "severity": "WARNING",
+      "error_class": "state",
+      "retryable": false,
+      "message": "Resolution evidence requires an audit against the current ticket state."
+    },
+    {
+      "id": "DIAGIT-SKILL-006",
+      "code": "SECRET_INTAKE_REQUIRED",
+      "category": "security",
+      "severity": "ERROR",
+      "error_class": "security",
+      "retryable": false,
+      "message": "A governed operation requires secret intake through an authorized human boundary."
     },
     {
       "id": "DIAGIT-WORKTREE-001",

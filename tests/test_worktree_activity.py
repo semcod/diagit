@@ -1,0 +1,106 @@
+"""Per-checkout working state: the observation, not the fault."""
+
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from diagit.infrastructure.worktree_probe import observe_worktrees
+from diagit.messages import ObserveWorktrees, WorktreeReport
+from diagit.uri import InvalidProcessUri, parse_process_uri
+from diagit.v1 import audit_pb2
+
+
+def git(repo: Path, *args: str) -> str:
+    result = subprocess.run(
+        ("git", "-C", str(repo), *args), check=True, capture_output=True, text=True
+    )
+    return result.stdout.strip()
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    root = tmp_path / "demo"
+    root.mkdir()
+    git(root, "init", "-b", "main")
+    git(root, "config", "user.name", "Test")
+    git(root, "config", "user.email", "test@example.invalid")
+    (root / "file.txt").write_text("one\n", encoding="utf-8")
+    git(root, "add", ".")
+    git(root, "commit", "-m", "initial")
+    return root
+
+
+def by_branch(repo: Path) -> dict[str, audit_pb2.WorktreeSnapshot]:
+    return {item.branch: item for item in observe_worktrees(repo, "demo/demo")}
+
+
+def test_primary_checkout_is_observed(repo: Path) -> None:
+    observed = observe_worktrees(repo, "demo/demo")
+    assert [item.branch for item in observed] == ["main"]
+    assert observed[0].repository_id == "demo/demo"
+    assert observed[0].present is True
+    assert observed[0].dirty is False
+
+
+def test_uncommitted_work_is_counted_not_flagged(repo: Path) -> None:
+    (repo / "file.txt").write_text("two\n", encoding="utf-8")
+    (repo / "new.txt").write_text("fresh\n", encoding="utf-8")
+    observed = observe_worktrees(repo, "demo/demo")[0]
+    assert observed.dirty is True
+    assert observed.changed_files == 1
+    assert observed.untracked_files == 1
+
+
+def test_unpushed_commits_are_visible_against_the_default_branch(
+    repo: Path, tmp_path: Path
+) -> None:
+    """A ticket branch that was never pushed has no upstream to compare with."""
+    checkout = tmp_path / "wt-ticket"
+    git(repo, "worktree", "add", "-b", "ticket/010-thing", str(checkout), "main")
+    (checkout / "file.txt").write_text("changed\n", encoding="utf-8")
+    git(checkout, "commit", "-am", "work")
+    observed = by_branch(repo)["ticket/010-thing"]
+    assert observed.ahead == 1
+    assert observed.behind == 0
+    assert observed.dirty is False
+
+
+def test_branch_name_claims_a_ticket(repo: Path, tmp_path: Path) -> None:
+    checkout = tmp_path / "wt-ticket"
+    git(repo, "worktree", "add", "-b", "ticket/7-short", str(checkout), "main")
+    assert by_branch(repo)["ticket/7-short"].ticket_ref == "ticket-007"
+    assert by_branch(repo)["main"].ticket_ref == ""
+
+
+def test_absent_checkout_is_reported_without_probing_it(repo: Path, tmp_path: Path) -> None:
+    """A registration pointing at a deleted directory must not raise."""
+    checkout = tmp_path / "wt-gone"
+    git(repo, "worktree", "add", "-b", "ticket/011-gone", str(checkout), "main")
+    for item in sorted(checkout.rglob("*"), reverse=True):
+        item.unlink() if item.is_file() else item.rmdir()
+    checkout.rmdir()
+    observed = by_branch(repo)["ticket/011-gone"]
+    assert observed.present is False
+    assert observed.last_commit_unix == 0
+
+
+def test_uri_routes_the_observation_command() -> None:
+    process = parse_process_uri("diagit://fleet/worktrees?root=/tmp/x&layout=organization")
+    assert isinstance(process, ObserveWorktrees)
+    assert process.layout == "organization"
+    assert process.root == Path("/tmp/x")
+
+
+def test_uri_routes_the_read_model() -> None:
+    process = parse_process_uri("diagit://fleet/query/worktrees?dirty_only=true&limit=5")
+    assert isinstance(process, WorktreeReport)
+    assert process.dirty_only is True
+    assert process.limit == 5
+
+
+def test_uri_refuses_an_unknown_parameter() -> None:
+    with pytest.raises(InvalidProcessUri):
+        parse_process_uri("diagit://fleet/worktrees?root=/tmp/x&depth=2")

@@ -98,6 +98,17 @@ Git worktree. The repository identity stays `owner/repository`, matching the
 GitHub remote, so control plans and OneDev handoff keep a two-segment ID.
 `--layout organization` still means only direct worktrees of that root.
 
+Fleet audits normalize common HTTPS, SSH, and SCP-like `origin` URLs and add
+two cross-repository layout findings:
+
+| Code | Meaning |
+| :--- | :--- |
+| `REMOTE_PATH_MISMATCH` | The `owner/repository` from `origin` differs from the canonical local path. |
+| `DUPLICATE_REMOTE_CHECKOUT` | Multiple independent local checkouts reference the same normalized `origin`. |
+
+Registered linked worktrees are collapsed by their common Git directory and
+do not produce either finding merely because their checkout path differs.
+
 `diagit watch` is the bounded near-real-time mode. It repeats a local or GitHub
 audit, writes one cycle directory, and prepares only repair plans backed by
 registered delegable diagnostics. `--max-cycles 0` runs until interrupted;

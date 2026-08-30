@@ -20,7 +20,7 @@
           "code": {"type": "string", "pattern": "^[A-Z][A-Z0-9_]+$"},
           "category": {"type": "string", "pattern": "^[a-z][a-z0-9-]+$"},
           "severity": {"enum": ["INFO", "WARNING", "ERROR", "CRITICAL"]},
-          "error_class": {"enum": ["state", "configuration", "integrity", "availability", "policy"]},
+          "error_class": {"enum": ["state", "configuration", "integrity", "availability", "policy", "security"]},
           "retryable": {"type": "boolean"},
           "message": {"type": "string", "minLength": 1},
           "repair_uri": {"type": "string", "pattern": "^diagit://"}

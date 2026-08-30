@@ -29,6 +29,10 @@ class GitHubError(RuntimeError):
 class GitHubProvider(Protocol):
     def audit_organization(self, organization: str) -> list[audit_pb2.RemoteRepositorySnapshot]: ...
 
+    def audit_repositories(
+        self, organization: str, repository_ids: Sequence[str]
+    ) -> list[audit_pb2.RemoteRepositorySnapshot]: ...
+
     def close_pull_request(self, repository_id: str, number: int, expected_head: str) -> str: ...
 
     def delete_branch(self, repository_id: str, branch: str, expected_head: str) -> str: ...
@@ -348,7 +352,7 @@ class GitHubCliProvider:
             ),
         )
 
-    def audit_organization(self, organization: str) -> list[audit_pb2.RemoteRepositorySnapshot]:
+    def _organization_repositories(self, organization: str) -> list[dict[str, object]]:
         if not _OWNER.fullmatch(organization):
             raise GitHubError(f"invalid organization: {organization}")
         repositories_endpoint = (
@@ -364,6 +368,11 @@ class GitHubCliProvider:
             )
         ):
             raise GitHubError("organization exceeds the bounded 100-repository audit window")
+        return repositories
+
+    def _audit_repository_rows(
+        self, organization: str, repositories: Sequence[dict[str, object]]
+    ) -> list[audit_pb2.RemoteRepositorySnapshot]:
         snapshots: list[audit_pb2.RemoteRepositorySnapshot] = []
         for row in repositories:
             repository_name = row.get("name")
@@ -422,6 +431,28 @@ class GitHubCliProvider:
             snapshot.findings.extend(remote_findings(snapshot))
             snapshots.append(snapshot)
         return snapshots
+
+    def audit_organization(self, organization: str) -> list[audit_pb2.RemoteRepositorySnapshot]:
+        return self._audit_repository_rows(
+            organization, self._organization_repositories(organization)
+        )
+
+    def audit_repositories(
+        self, organization: str, repository_ids: Sequence[str]
+    ) -> list[audit_pb2.RemoteRepositorySnapshot]:
+        requested: set[str] = set()
+        for repository_id in repository_ids:
+            owner, repository = _identity(repository_id)
+            if owner.lower() != organization.lower():
+                raise GitHubError(
+                    f"repository owner differs from audit organization: {repository_id}"
+                )
+            requested.add(repository)
+        if len(requested) > _PAGE_SIZE:
+            raise GitHubError("selected audit exceeds the bounded 100-repository window")
+        repositories = self._organization_repositories(organization)
+        selected = [row for row in repositories if row.get("name") in requested]
+        return self._audit_repository_rows(organization, selected)
 
     def close_pull_request(self, repository_id: str, number: int, expected_head: str) -> str:
         owner, repository = _identity(repository_id)
@@ -637,7 +668,13 @@ def remote_findings(
     snapshot: audit_pb2.RemoteRepositorySnapshot, *, now: datetime | None = None
 ) -> list[audit_pb2.Finding]:
     findings: list[audit_pb2.Finding] = []
-    if snapshot.default_branch != "main":
+    # GitHub keeps the configured default-branch name on a repository which
+    # has never received a ref.  The empty branch collection is the material
+    # observation; treating the configured name as a live branch made empty
+    # repositories disappear from remote audits.
+    if not snapshot.branches:
+        findings.append(finding("EMPTY_REPOSITORY", evidence={"ref_count": "0"}))
+    elif snapshot.default_branch != "main":
         findings.append(
             finding(
                 "DEFAULT_BRANCH_NOT_MAIN",
@@ -679,6 +716,13 @@ def remote_findings(
             "merge_state_status": pull.merge_state_status,
             "check_state": pull.check_state or "MISSING",
             "review_decision": pull.review_decision or "NONE",
+            # A consumer ordering a backlog needs to know how long this has
+            # been waiting, and which ticket it belongs to. The branch name
+            # usually carries the ticket; when a tool names the branch after
+            # itself, only the title still does.
+            "created_at": pull.created_at,
+            "head_branch": pull.head_branch,
+            "title": pull.title[:160],
         }
         findings.append(
             finding(

@@ -43,6 +43,16 @@ class FakeGitHub:
         snapshot.findings.extend(remote_findings(snapshot))
         return [snapshot]
 
+    def audit_repositories(
+        self, organization: str, repository_ids: Sequence[str]
+    ) -> list[audit_pb2.RemoteRepositorySnapshot]:
+        requested = set(repository_ids)
+        return [
+            snapshot
+            for snapshot in self.audit_organization(organization)
+            if snapshot.repository_id in requested
+        ]
+
     def close_pull_request(self, repository_id: str, number: int, expected_head: str) -> str:
         self.closed.append((repository_id, number, expected_head))
         return "closed"
@@ -657,6 +667,34 @@ def test_remote_audit_paginates_branches_and_keeps_disconnected_history(
     assert all("graphql" not in args for args, _ in calls)
 
 
+def test_selected_remote_audit_only_observes_declared_repositories() -> None:
+    calls: list[str] = []
+
+    class SelectedGitHub(GitHubCliProvider):
+        def _run(self, args: Sequence[str], *, allow_failure: bool = False) -> str:
+            endpoint = next((arg for arg in args if "page=" in arg), "")
+            calls.append(endpoint)
+            if endpoint.startswith("orgs/subactor/repos"):
+                return json.dumps(
+                    [
+                        {"name": "core", "archived": False, "default_branch": "main"},
+                        {"name": "ignored", "archived": False, "default_branch": "main"},
+                    ]
+                )
+            if endpoint.startswith("repos/subactor/core/branches"):
+                return json.dumps([{"name": "main", "commit": {"sha": "a" * 40}}])
+            if endpoint.startswith("repos/subactor/core/pulls"):
+                return "[]"
+            raise AssertionError(args)
+
+    snapshots = SelectedGitHub().audit_repositories(
+        "subactor", ("subactor/core", "subactor/missing")
+    )
+
+    assert [snapshot.repository_id for snapshot in snapshots] == ["subactor/core"]
+    assert not any("subactor/ignored" in endpoint for endpoint in calls)
+
+
 def test_remote_audit_captures_pull_request_review_decision() -> None:
     calls: list[Sequence[str]] = []
 
@@ -936,6 +974,32 @@ def test_requested_changes_cannot_be_reported_as_green() -> None:
 
     assert "PR_CHANGES_REQUESTED" in codes
     assert "PR_GREEN_MERGEABLE" not in codes
+
+
+@pytest.mark.parametrize("configured_default", ["", "main"])
+def test_remote_repository_without_refs_is_reported_as_empty(
+    configured_default: str,
+) -> None:
+    snapshot = audit_pb2.RemoteRepositorySnapshot(
+        repository_id="subactor/process-identity",
+        default_branch=configured_default,
+        branches=[],
+    )
+
+    findings = remote_findings(snapshot)
+
+    assert [item.code for item in findings] == ["EMPTY_REPOSITORY"]
+    assert findings[0].evidence == {"ref_count": "0"}
+
+
+def test_remote_repository_with_main_ref_is_not_reported_as_empty() -> None:
+    snapshot = audit_pb2.RemoteRepositorySnapshot(
+        repository_id="subactor/core",
+        default_branch="main",
+        branches=[audit_pb2.BranchSnapshot(name="main", head_sha="a" * 40)],
+    )
+
+    assert "EMPTY_REPOSITORY" not in {item.code for item in remote_findings(snapshot)}
 
 
 def test_stale_draft_uses_bounded_age_rule() -> None:

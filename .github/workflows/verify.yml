@@ -23,7 +23,7 @@ concurrency:
 jobs:
   verify:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJson(vars.VERIFY_RUNNER_LABELS || '["ubuntu-latest"]') }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, Node 24
@@ -32,7 +32,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1, Node 24
         with:
           repository: wellmanifest/dsl
-          ref: 94fe47e4440f45f1295476af2b1bbda6296a0152
+          ref: 8b5ef587a0eda2d16b6f979b991f66c7b3590fbe
           # Keep the validator under a directory ignored by its manifest
           # discovery. The validator release contains its own profile manifest;
           # discovering that dependency as if it belonged to Diagit would bind
@@ -40,14 +40,18 @@ jobs:
           path: vendor/wellmanifest-dsl
           persist-credentials: false
 
+      # The self-hosted runner is offline: setup-python cannot resolve or
+      # download a toolcache version there. Use its system interpreter when
+      # the override variable routes this job away from hosted runners.
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0, Node 24
+        if: vars.VERIFY_RUNNER_LABELS == ''
         with:
           # Matches tool.mypy.python_version, so strict typing is checked
           # against the version the configuration actually targets.
           python-version: "3.11"
 
       - name: Install the package with its test extra
-        run: python -m pip install --upgrade pip && python -m pip install -e ".[test]"
+        run: python3 -m venv .venv && .venv/bin/python -m pip install --upgrade pip && .venv/bin/python -m pip install -e ".[test]"
 
       - name: Verify
         run: sh scripts/verify

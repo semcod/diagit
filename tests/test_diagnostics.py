@@ -13,7 +13,7 @@ from diagit.v1 import audit_pb2
 
 def test_registry_has_unique_stable_ids_and_packaged_schema() -> None:
     definitions = registry()
-    assert len(definitions) == 48
+    assert len(definitions) == 56
     assert len({item.diagnostic_id for item in definitions.values()}) == len(definitions)
     assert files("diagit").joinpath("diagnostics.v1.json").is_file()
     assert files("diagit").joinpath("diagnostics.v2.json").is_file()
@@ -25,6 +25,10 @@ def test_registry_has_unique_stable_ids_and_packaged_schema() -> None:
         files("diagit").joinpath("schemas/diagnostic-registry.v2.schema.json").read_text()
     )
     assert current_schema["$id"] == "diagit://schema/diagnostic-registry/v2"
+    error_classes = current_schema["properties"]["diagnostics"]["items"]["properties"][
+        "error_class"
+    ]["enum"]
+    assert "security" in error_classes
     plan_set_schema = json.loads(
         files("diagit").joinpath("schemas/repair-plan-set.v1.schema.json").read_text()
     )
@@ -53,6 +57,16 @@ def test_catalog_is_sorted_and_machine_readable() -> None:
     assert missing.repair_uri == "diagit://onedev/{repository}/doctor-repair-validator"
     green_pull = diagnostic("PR_GREEN_REQUIRES_MERGE")
     assert green_pull.repair_uri == "diagit://validator/{repository}/exact-head-approval"
+    assert diagnostic("STANDARD_CONFORMANCE_AUDIT_REQUIRED").error_class == "policy"
+    assert diagnostic("ADOPTION_CONFORMANCE_VALIDATION_REQUIRED").error_class == "integrity"
+    assert diagnostic("REPOSITORY_PROFILE_VALIDATION_REQUIRED").error_class == "configuration"
+    assert (
+        diagnostic("REPOSITORY_RESPONSIBILITY_BOUNDARY_REVIEW_REQUIRED").error_class
+        == "policy"
+    )
+    assert diagnostic("RESOLUTION_TICKET_CURRENCY_AUDIT_REQUIRED").error_class == "state"
+    assert diagnostic("SECRET_INTAKE_REQUIRED").error_class == "security"
+    assert diagnostic("SECRET_INTAKE_REQUIRED").repair_uri == ""
 
 
 def test_package_versions_are_consistent() -> None:
