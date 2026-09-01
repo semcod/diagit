@@ -107,9 +107,9 @@ def test_missing_registration_is_a_paginated_read_only_report(
         assert result["worktree_count"] == 2
 
         default_rows = service.query(WorktreeReport(limit=10))
-        missing_rows = service.query(WorktreeReport(limit=10, presence="missing"))
-        first_page = service.query(WorktreeReport(limit=1, presence="all"))
-        second_page = service.query(WorktreeReport(limit=1, offset=1, presence="all"))
+        missing_rows = service.query(WorktreeReport(limit=10, present="missing"))
+        first_page = service.query(WorktreeReport(limit=1, present="all"))
+        second_page = service.query(WorktreeReport(limit=1, offset=1, present="all"))
         assert isinstance(default_rows, list)
         assert isinstance(missing_rows, list)
         assert isinstance(first_page, list)
@@ -123,10 +123,10 @@ def test_missing_registration_is_a_paginated_read_only_report(
         paged = first_page + second_page
         assert len(paged) == 2
         assert {row["path"] for row in paged} == {str(repository), str(checkout)}
-        assert service.projection.worktrees_total(presence="present") == 1
-        assert service.projection.worktrees_total(presence="missing") == 1
-        assert service.projection.worktrees_total(presence="all") == 2
-        assert service.query(WorktreeReport(dirty_only=True, presence="missing")) == []
+        assert service.projection.worktrees_total(present="present") == 1
+        assert service.projection.worktrees_total(present="missing") == 1
+        assert service.projection.worktrees_total(present="all") == 2
+        assert service.query(WorktreeReport(dirty_only=True, present="missing")) == []
     finally:
         service.close()
 
@@ -226,29 +226,29 @@ def test_uri_routes_the_read_model() -> None:
     assert isinstance(process, WorktreeReport)
     assert process.dirty_only is True
     assert process.limit == 5
-    assert process.presence == "present"
+    assert process.present == "present"
 
     missing = parse_process_uri(
-        "diagit://fleet/query/worktrees?presence=missing&limit=5&offset=10"
+        "diagit://fleet/query/worktrees?present=missing&limit=5&offset=10"
     )
-    assert missing == WorktreeReport(limit=5, offset=10, presence="missing")
-    assert parse_process_uri("diagit://fleet/query/worktrees?presence=all") == WorktreeReport(
-        presence="all"
+    assert missing == WorktreeReport(limit=5, offset=10, present="missing")
+    assert parse_process_uri("diagit://fleet/query/worktrees?present=all") == WorktreeReport(
+        present="all"
     )
 
 
-def test_worktree_presence_filter_is_closed_across_message_uri_and_cli() -> None:
+def test_worktree_present_filter_is_closed_across_message_uri_and_cli() -> None:
     with pytest.raises(ValueError, match="present, missing, or all"):
-        WorktreeReport(presence="gone")
+        WorktreeReport(present="gone")
     with pytest.raises(InvalidProcessUri, match="present, missing, or all"):
-        parse_process_uri("diagit://fleet/query/worktrees?presence=gone")
+        parse_process_uri("diagit://fleet/query/worktrees?present=gone")
 
     default = _parser().parse_args(["query", "worktrees"])
-    missing = _parser().parse_args(["query", "worktrees", "--presence", "missing"])
-    assert default.presence == "present"
-    assert missing.presence == "missing"
+    missing = _parser().parse_args(["query", "worktrees", "--present", "missing"])
+    assert default.present == "present"
+    assert missing.present == "missing"
     with pytest.raises(SystemExit):
-        _parser().parse_args(["query", "worktrees", "--presence", "gone"])
+        _parser().parse_args(["query", "worktrees", "--present", "gone"])
 
 
 def test_uri_refuses_an_unknown_parameter() -> None:

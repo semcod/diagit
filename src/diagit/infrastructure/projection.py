@@ -326,20 +326,20 @@ class Projection:
         dirty_only: bool = False,
         limit: int = 200,
         offset: int = 0,
-        presence: str = "present",
+        present: str = "present",
     ) -> list[dict[str, Any]]:
         """Current working state per checkout, most recently touched first."""
         if not 1 <= limit <= 1000:
             raise ValueError("worktrees limit must be between 1 and 1000")
         if offset < 0:
             raise ValueError("worktrees offset must not be negative")
-        if presence not in {"present", "missing", "all"}:
-            raise ValueError("worktree presence must be present, missing, or all")
+        if present not in {"present", "missing", "all"}:
+            raise ValueError("worktree present filter must be present, missing, or all")
         clauses: list[str] = []
         parameters: list[Any] = []
-        if presence != "all":
+        if present != "all":
             clauses.append("present = ?")
-            parameters.append(int(presence == "present"))
+            parameters.append(int(present == "present"))
         if repository_id:
             clauses.append("repository_id = ?")
             parameters.append(repository_id)
@@ -377,16 +377,16 @@ class Projection:
         self,
         repository_id: str | None = None,
         dirty_only: bool = False,
-        presence: str = "present",
+        present: str = "present",
     ) -> int:
         """Count the complete filtered checkout set, independent of pagination."""
-        if presence not in {"present", "missing", "all"}:
-            raise ValueError("worktree presence must be present, missing, or all")
+        if present not in {"present", "missing", "all"}:
+            raise ValueError("worktree present filter must be present, missing, or all")
         clauses: list[str] = []
         parameters: list[Any] = []
-        if presence != "all":
+        if present != "all":
             clauses.append("present = ?")
-            parameters.append(int(presence == "present"))
+            parameters.append(int(present == "present"))
         if repository_id:
             clauses.append("repository_id = ?")
             parameters.append(repository_id)

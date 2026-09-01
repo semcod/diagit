@@ -173,7 +173,7 @@ def _parser() -> argparse.ArgumentParser:
     worktree_query.add_argument("--repository")
     worktree_query.add_argument("--dirty-only", action="store_true")
     worktree_query.add_argument(
-        "--presence", choices=("present", "missing", "all"), default="present"
+        "--present", choices=("present", "missing", "all"), default="present"
     )
     worktree_query.add_argument("--limit", type=int, default=200)
     worktree_query.add_argument("--offset", type=int, default=0)
@@ -319,7 +319,7 @@ def _dispatch(
                 dirty_only=args.dirty_only,
                 limit=args.limit,
                 offset=args.offset,
-                presence=args.presence,
+                present=args.present,
             )
         else:
             query = Findings(args.code, args.severity, args.limit, args.offset)

@@ -324,6 +324,6 @@ class AuditService:
                 query.dirty_only,
                 query.limit,
                 query.offset,
-                query.presence,
+                query.present,
             )
         return self.projection.repository(query.repository_id)

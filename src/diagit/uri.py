@@ -69,17 +69,17 @@ def parse_process_uri(uri: str) -> Process:
             root=root, workers=workers, layout=layout, repositories=repositories
         )
     if parsed.netloc == "fleet" and parts == ("query", "worktrees"):
-        if set(query) - {"repository", "dirty_only", "presence", "limit", "offset"}:
+        if set(query) - {"repository", "dirty_only", "present", "limit", "offset"}:
             raise InvalidProcessUri("unsupported worktree report query parameter")
-        presence = query.get("presence", ["present"])[0]
-        if presence not in {"present", "missing", "all"}:
-            raise InvalidProcessUri("worktree presence must be present, missing, or all")
+        present = query.get("present", ["present"])[0]
+        if present not in {"present", "missing", "all"}:
+            raise InvalidProcessUri("worktree present filter must be present, missing, or all")
         return WorktreeReport(
             repository_id=query.get("repository", [None])[0],
             dirty_only=query.get("dirty_only", ["false"])[0].lower() in {"1", "true", "yes"},
             limit=int(query.get("limit", ["200"])[0]),
             offset=int(query.get("offset", ["0"])[0]),
-            presence=presence,
+            present=present,
         )
     if parsed.netloc == "fleet" and parts == ("query", "summary") and not query:
         return FleetSummary()

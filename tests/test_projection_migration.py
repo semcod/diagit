@@ -130,7 +130,7 @@ def test_existing_worktree_alias_rows_migrate_to_one_physical_path(
         assert len(migrated) == 1
         assert migrated[0]["repository_id"] == "example/demo"
         assert migrated[0]["present"] is True
-        assert projection.worktrees(presence="missing") == [
+        assert projection.worktrees(present="missing") == [
             {
                 "repository_id": "example/demo",
                 "path": "/fleet/example/missing",
@@ -148,7 +148,7 @@ def test_existing_worktree_alias_rows_migrate_to_one_physical_path(
                 "observed_at": "2026-01-01T00:00:00Z",
             }
         ]
-        assert projection.worktrees_total(presence="all") == 2
+        assert projection.worktrees_total(present="all") == 2
 
         snapshot = audit_pb2.WorktreeSnapshot(
             repository_id="canonical/demo",
@@ -171,8 +171,8 @@ def test_existing_worktree_alias_rows_migrate_to_one_physical_path(
         assert len(current) == 1
         assert current[0]["repository_id"] == "canonical/demo"
         assert current[0]["head_sha"] == "def456"
-        all_rows = projection.worktrees(limit=1, presence="all") + projection.worktrees(
-            limit=1, offset=1, presence="all"
+        all_rows = projection.worktrees(limit=1, present="all") + projection.worktrees(
+            limit=1, offset=1, present="all"
         )
         assert len(all_rows) == 2
         assert {row["path"] for row in all_rows} == {
