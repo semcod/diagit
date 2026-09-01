@@ -326,14 +326,20 @@ class Projection:
         dirty_only: bool = False,
         limit: int = 200,
         offset: int = 0,
+        presence: str = "present",
     ) -> list[dict[str, Any]]:
         """Current working state per checkout, most recently touched first."""
         if not 1 <= limit <= 1000:
             raise ValueError("worktrees limit must be between 1 and 1000")
         if offset < 0:
             raise ValueError("worktrees offset must not be negative")
-        clauses: list[str] = ["present = 1"]
+        if presence not in {"present", "missing", "all"}:
+            raise ValueError("worktree presence must be present, missing, or all")
+        clauses: list[str] = []
         parameters: list[Any] = []
+        if presence != "all":
+            clauses.append("present = ?")
+            parameters.append(int(presence == "present"))
         if repository_id:
             clauses.append("repository_id = ?")
             parameters.append(repository_id)
@@ -341,9 +347,9 @@ class Projection:
             clauses.append("(dirty = 1 OR ahead > 0)")
         parameters.extend((limit, offset))
         rows = self.connection.execute(
-            "SELECT repository_id, path, branch, head_sha, dirty, changed_files, "
+            "SELECT repository_id, path, branch, head_sha, present, dirty, changed_files, "
             "untracked_files, ahead, behind, last_commit_unix, writer, ticket_ref, observed_at "
-            f"FROM worktrees WHERE {' AND '.join(clauses)} "
+            f"FROM worktrees WHERE {' AND '.join(clauses) if clauses else '1 = 1'} "
             "ORDER BY last_commit_unix DESC, repository_id, path LIMIT ? OFFSET ?",
             parameters,
         ).fetchall()
@@ -353,6 +359,7 @@ class Projection:
                 "path": row["path"],
                 "branch": row["branch"],
                 "head_sha": row["head_sha"],
+                "present": bool(row["present"]),
                 "dirty": bool(row["dirty"]),
                 "changed_files": row["changed_files"],
                 "untracked_files": row["untracked_files"],
@@ -370,17 +377,23 @@ class Projection:
         self,
         repository_id: str | None = None,
         dirty_only: bool = False,
+        presence: str = "present",
     ) -> int:
         """Count the complete filtered checkout set, independent of pagination."""
-        clauses: list[str] = ["present = 1"]
+        if presence not in {"present", "missing", "all"}:
+            raise ValueError("worktree presence must be present, missing, or all")
+        clauses: list[str] = []
         parameters: list[Any] = []
+        if presence != "all":
+            clauses.append("present = ?")
+            parameters.append(int(presence == "present"))
         if repository_id:
             clauses.append("repository_id = ?")
             parameters.append(repository_id)
         if dirty_only:
             clauses.append("(dirty = 1 OR ahead > 0)")
         row = self.connection.execute(
-            f"SELECT COUNT(*) FROM worktrees WHERE {' AND '.join(clauses)}",
+            f"SELECT COUNT(*) FROM worktrees WHERE {' AND '.join(clauses) if clauses else '1 = 1'}",
             parameters,
         ).fetchone()
         return int(row[0])

@@ -36,6 +36,11 @@ class WorktreeReport:
     dirty_only: bool = False
     limit: int = 200
     offset: int = 0
+    presence: str = "present"
+
+    def __post_init__(self) -> None:
+        if self.presence not in {"present", "missing", "all"}:
+            raise ValueError("worktree presence must be present, missing, or all")
 
 
 @dataclass(frozen=True)

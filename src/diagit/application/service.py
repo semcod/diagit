@@ -320,6 +320,10 @@ class AuditService:
             return self.projection.findings(query.code, query.severity, query.limit, query.offset)
         if isinstance(query, WorktreeReport):
             return self.projection.worktrees(
-                query.repository_id, query.dirty_only, query.limit, query.offset
+                query.repository_id,
+                query.dirty_only,
+                query.limit,
+                query.offset,
+                query.presence,
             )
         return self.projection.repository(query.repository_id)
