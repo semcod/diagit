@@ -7,6 +7,7 @@ import time
 import uuid
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -35,6 +36,72 @@ from diagit.messages import (
 )
 from diagit.v1 import audit_pb2
 
+_ALIAS_GROUP_EVIDENCE_LIMIT = 64
+_ALIASES_PER_GROUP_EVIDENCE_LIMIT = 12
+
+
+@dataclass(frozen=True)
+class _WorktreeDiscovery:
+    path: Path
+    repository_id: str
+    aliases: tuple[tuple[str, str], ...]
+
+
+def _canonical_worktree_discoveries(
+    repositories: list[Path], root: Path
+) -> list[_WorktreeDiscovery]:
+    """Collapse discovery aliases that share one physical Git repository.
+
+    A fleet can expose both a primary checkout and historical linked-worktree
+    roots. Probing each discovered path repeats the complete registered
+    worktree set. Prefer the primary checkout; if it is outside the selected
+    roots, use the lexicographically stable repository ID and path.
+    """
+    groups: dict[tuple[str, str], list[tuple[Path, str, bool]]] = {}
+    for repository in repositories:
+        path = repository.absolute()
+        common_directory, linked_worktree = checkout_metadata(path)
+        identity = (
+            ("common-directory", common_directory)
+            if common_directory
+            else ("checkout-path", str(path))
+        )
+        groups.setdefault(identity, []).append(
+            (path, repository_identifier(path, root), linked_worktree)
+        )
+
+    discoveries: list[_WorktreeDiscovery] = []
+    for candidates in groups.values():
+        ordered = sorted(candidates, key=lambda item: (item[2], item[1], str(item[0])))
+        canonical_path, canonical_id, _ = ordered[0]
+        aliases = tuple((repository_id, str(path)) for path, repository_id, _ in ordered[1:])
+        discoveries.append(_WorktreeDiscovery(canonical_path, canonical_id, aliases))
+    return sorted(discoveries, key=lambda item: (item.repository_id, str(item.path)))
+
+
+def _discovery_alias_evidence(
+    discoveries: list[_WorktreeDiscovery],
+) -> tuple[list[dict[str, Any]], int, int, bool]:
+    alias_groups = [discovery for discovery in discoveries if discovery.aliases]
+    total_aliases = sum(len(discovery.aliases) for discovery in alias_groups)
+    evidence: list[dict[str, Any]] = []
+    truncated = len(alias_groups) > _ALIAS_GROUP_EVIDENCE_LIMIT
+    for discovery in alias_groups[:_ALIAS_GROUP_EVIDENCE_LIMIT]:
+        aliases = discovery.aliases[:_ALIASES_PER_GROUP_EVIDENCE_LIMIT]
+        truncated = truncated or len(aliases) < len(discovery.aliases)
+        evidence.append(
+            {
+                "canonical_repository_id": discovery.repository_id,
+                "canonical_path": str(discovery.path),
+                "alias_count": len(discovery.aliases),
+                "aliases": [
+                    {"repository_id": repository_id, "path": path}
+                    for repository_id, path in aliases
+                ],
+            }
+        )
+    return evidence, len(alias_groups), total_aliases, truncated
+
 
 def _inspect_or_failure(
     path: Path, root: Path, check_registries: bool = False
@@ -56,10 +123,12 @@ def _inspect_or_failure(
     return snapshot, checkout_metadata(path)
 
 
-def _worktrees_or_empty(path: Path, root: Path) -> list[audit_pb2.WorktreeSnapshot]:
+def _worktrees_or_empty(
+    path: Path, repository_id: str
+) -> list[audit_pb2.WorktreeSnapshot]:
     """A repository that cannot be read must not silence the rest of the fleet."""
     try:
-        return observe_worktrees(path, repository_identifier(path, root))
+        return observe_worktrees(path, repository_id)
     except (WorktreeProbeError, subprocess.SubprocessError, OSError, ValueError):
         return []
 
@@ -171,6 +240,10 @@ class AuditService:
             command.excluded_repositories,
             command.layout,
         )
+        discoveries = _canonical_worktree_discoveries(repositories, root)
+        alias_evidence, alias_group_count, alias_count, aliases_truncated = (
+            _discovery_alias_evidence(discoveries)
+        )
         events: list[audit_pb2.AuditEvent] = [
             audit_pb2.AuditEvent(
                 stream_id=run_id,
@@ -180,15 +253,27 @@ class AuditService:
         snapshots: list[audit_pb2.WorktreeSnapshot] = []
         with ThreadPoolExecutor(max_workers=max(1, command.workers)) as pool:
             futures = {
-                pool.submit(_worktrees_or_empty, path, root): path for path in repositories
+                pool.submit(
+                    _worktrees_or_empty, discovery.path, discovery.repository_id
+                ): discovery
+                for discovery in discoveries
             }
             for completed, future in enumerate(as_completed(futures), start=1):
                 observed = future.result()
                 snapshots.extend(observed)
                 if progress is not None:
-                    identifier = observed[0].repository_id if observed else str(futures[future])
-                    progress(completed, len(repositories), identifier)
-        snapshots.sort(key=lambda item: (item.repository_id, item.path))
+                    discovery = futures[future]
+                    progress(completed, len(discoveries), discovery.repository_id)
+        # A checkout path is globally unique on the observed host. This final
+        # guard protects the event stream even when one discovery candidate
+        # becomes unreadable between metadata grouping and its probe.
+        snapshots_by_path: dict[str, audit_pb2.WorktreeSnapshot] = {}
+        for snapshot in sorted(snapshots, key=lambda item: (item.repository_id, item.path)):
+            identity = str(Path(snapshot.path).expanduser().resolve())
+            snapshots_by_path.setdefault(identity, snapshot)
+        snapshots = sorted(
+            snapshots_by_path.values(), key=lambda item: (item.repository_id, item.path)
+        )
         events.extend(
             audit_pb2.AuditEvent(
                 stream_id=run_id,
@@ -203,7 +288,7 @@ class AuditService:
                 stream_id=run_id,
                 worktree_run_completed=audit_pb2.WorktreeRunCompleted(
                     run_id=run_id,
-                    repository_count=len(repositories),
+                    repository_count=len(discoveries),
                     worktree_count=len(snapshots),
                     dirty_count=dirty_count,
                     duration_ms=duration_ms,
@@ -215,9 +300,14 @@ class AuditService:
             "status": "complete",
             "run_id": run_id,
             "root": str(root),
-            "repository_count": len(repositories),
+            "repository_count": len(discoveries),
+            "discovered_repository_count": len(repositories),
             "worktree_count": len(snapshots),
             "dirty_count": dirty_count,
+            "discovery_alias_group_count": alias_group_count,
+            "discovery_alias_count": alias_count,
+            "discovery_aliases": alias_evidence,
+            "discovery_alias_evidence_truncated": aliases_truncated,
             "duration_ms": duration_ms,
         }
 

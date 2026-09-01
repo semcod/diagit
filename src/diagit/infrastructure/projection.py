@@ -85,6 +85,28 @@ class Projection:
         for name, declaration in migrations.items():
             if name not in columns:
                 self.connection.execute(f"ALTER TABLE findings ADD COLUMN {name} {declaration}")
+        # Older ObserveWorktrees runs could project one physical checkout under
+        # several discovery aliases. Keep the newest observation and use the
+        # repository ID as a deterministic tie-breaker, then make
+        # the physical checkout path the projection identity for future runs.
+        self.connection.execute(
+            """DELETE FROM worktrees AS stale
+            WHERE EXISTS (
+                SELECT 1 FROM worktrees AS preferred
+                WHERE preferred.path = stale.path
+                  AND (
+                    preferred.observed_at > stale.observed_at
+                    OR (preferred.observed_at = stale.observed_at
+                        AND preferred.repository_id < stale.repository_id)
+                    OR (preferred.observed_at = stale.observed_at
+                        AND preferred.repository_id = stale.repository_id
+                        AND preferred.run_id > stale.run_id)
+                  )
+            )"""
+        )
+        self.connection.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS worktrees_path_identity_idx ON worktrees(path)"
+        )
         self.connection.commit()
 
     @property
@@ -306,6 +328,10 @@ class Projection:
         offset: int = 0,
     ) -> list[dict[str, Any]]:
         """Current working state per checkout, most recently touched first."""
+        if not 1 <= limit <= 1000:
+            raise ValueError("worktrees limit must be between 1 and 1000")
+        if offset < 0:
+            raise ValueError("worktrees offset must not be negative")
         clauses: list[str] = ["present = 1"]
         parameters: list[Any] = []
         if repository_id:
@@ -313,7 +339,7 @@ class Projection:
             parameters.append(repository_id)
         if dirty_only:
             clauses.append("(dirty = 1 OR ahead > 0)")
-        parameters.extend((max(1, min(limit, 1000)), max(0, offset)))
+        parameters.extend((limit, offset))
         rows = self.connection.execute(
             "SELECT repository_id, path, branch, head_sha, dirty, changed_files, "
             "untracked_files, ahead, behind, last_commit_unix, writer, ticket_ref, observed_at "
@@ -339,6 +365,25 @@ class Projection:
             }
             for row in rows
         ]
+
+    def worktrees_total(
+        self,
+        repository_id: str | None = None,
+        dirty_only: bool = False,
+    ) -> int:
+        """Count the complete filtered checkout set, independent of pagination."""
+        clauses: list[str] = ["present = 1"]
+        parameters: list[Any] = []
+        if repository_id:
+            clauses.append("repository_id = ?")
+            parameters.append(repository_id)
+        if dirty_only:
+            clauses.append("(dirty = 1 OR ahead > 0)")
+        row = self.connection.execute(
+            f"SELECT COUNT(*) FROM worktrees WHERE {' AND '.join(clauses)}",
+            parameters,
+        ).fetchone()
+        return int(row[0])
 
     def summary(self) -> dict[str, Any]:
         run = self.connection.execute(

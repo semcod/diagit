@@ -7,8 +7,9 @@ from pathlib import Path
 
 import pytest
 
+from diagit.application.service import AuditService
 from diagit.infrastructure.worktree_probe import observe_worktrees
-from diagit.messages import ObserveWorktrees, WorktreeReport
+from diagit.messages import ObserveWorktrees, RebuildProjection, WorktreeReport
 from diagit.uri import InvalidProcessUri, parse_process_uri
 from diagit.v1 import audit_pb2
 
@@ -85,6 +86,86 @@ def test_absent_checkout_is_reported_without_probing_it(repo: Path, tmp_path: Pa
     observed = by_branch(repo)["ticket/011-gone"]
     assert observed.present is False
     assert observed.last_commit_unix == 0
+
+
+def test_observation_deduplicates_multiple_discovery_roots_before_projection(
+    fleet: Path, tmp_path: Path
+) -> None:
+    repository = fleet / "example" / "demo"
+    linked_paths = (
+        fleet / "legacy-one" / "demo-linked-a",
+        fleet / "legacy-two" / "demo-linked-b",
+    )
+    for index, linked in enumerate(linked_paths, start=1):
+        linked.parent.mkdir()
+        git(
+            repository,
+            "worktree",
+            "add",
+            "-b",
+            f"ticket/10{index}-linked",
+            str(linked),
+            "main",
+        )
+
+    progress: list[tuple[int, int, str]] = []
+    service = AuditService(tmp_path / "state")
+    try:
+        result = service.execute(
+            ObserveWorktrees(fleet, workers=3, layout="fleet"),
+            lambda completed, total, identity: progress.append(
+                (completed, total, identity)
+            ),
+        )
+
+        assert result["discovered_repository_count"] == 3
+        assert result["repository_count"] == 1
+        assert result["worktree_count"] == 3
+        assert result["discovery_alias_group_count"] == 1
+        assert result["discovery_alias_count"] == 2
+        assert result["discovery_alias_evidence_truncated"] is False
+        assert result["discovery_aliases"] == [
+            {
+                "canonical_repository_id": "example/demo",
+                "canonical_path": str(repository),
+                "alias_count": 2,
+                "aliases": [
+                    {
+                        "repository_id": "legacy-one/demo-linked-a",
+                        "path": str(linked_paths[0]),
+                    },
+                    {
+                        "repository_id": "legacy-two/demo-linked-b",
+                        "path": str(linked_paths[1]),
+                    },
+                ],
+            }
+        ]
+        assert progress == [(1, 1, "example/demo")]
+
+        first_query = WorktreeReport(limit=2)
+        first = service.query(first_query)
+        second = service.query(WorktreeReport(limit=2, offset=2))
+        assert isinstance(first, list) and isinstance(second, list)
+        assert len(first) == 2
+        assert len(second) == 1
+        rows = first + second
+        assert {item["repository_id"] for item in rows} == {"example/demo"}
+        assert {item["path"] for item in rows} == {
+            str(repository),
+            *(str(path) for path in linked_paths),
+        }
+        assert service.projection.worktrees_total() == 3
+
+        rebuilt = service.execute(RebuildProjection())
+        assert rebuilt == {"status": "rebuilt", "event_count": 5}
+        assert service.query(WorktreeReport(limit=3)) == rows
+        with pytest.raises(ValueError, match="between 1 and 1000"):
+            service.query(WorktreeReport(limit=1001))
+        with pytest.raises(ValueError, match="must not be negative"):
+            service.query(WorktreeReport(offset=-1))
+    finally:
+        service.close()
 
 
 def test_uri_routes_the_observation_command() -> None:
