@@ -3,7 +3,7 @@
   "schema": "wellmanifest.docs/document/v1",
   "id": "governance-adoption",
   "kind": "information",
-  "version": 1,
+  "version": 2,
   "title": "Published governance adoption in Diagit",
   "status": "proposed",
   "owner": "subactor/diagit",
@@ -43,7 +43,7 @@ The existing scripts/verify remains the product gate. Run it with an installed D
 <!-- docs:section evidence -->
 ## Validation
 
-Local validation of the adoption working tree on the exact base above passed on 2026-09-10: GOV-PASS, 169 pytest tests, mypy over 57 files, DSL validate/changes/gate, wheel build and all existing wheel-content assertions. Wheel version is 0.12.1. Ruff also passed with --no-respect-gitignore: its default traversal in this hidden linked checkout reported no Python files because the primary checkout ignores .worktrees. The explicit run covered src and tests.
+Local validation of the adoption working tree on the exact base above passed on 2026-09-10: GOV-PASS, 169 pytest tests, mypy over 57 files, DSL validate/changes/gate, wheel build and all existing wheel-content assertions. Wheel version is 0.12.1. The first PR47 run on nvidia-subactor passed Ruff and mypy but exposed an unignored CI dependency checkout. The exact /vendor/wellmanifest-dsl/ exclusion prevents downloaded external source from being misclassified as candidate implementation; tracked DSL contracts remain checked. Ruff also passed with --no-respect-gitignore: its default traversal in this hidden linked checkout reported no Python files because the primary checkout ignores .worktrees. The explicit run covered src and tests.
 
 <!-- docs:section limitations -->
 ## Limits

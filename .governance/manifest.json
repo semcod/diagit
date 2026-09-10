@@ -101,7 +101,8 @@
           "project.bat",
           "project/governance-check.sh",
           ".governance/dsl-manifest.json",
-          ".governance/docs.json"
+          ".governance/docs.json",
+          ".gitignore"
         ]
       },
       "interfaces": {

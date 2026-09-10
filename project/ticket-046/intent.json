@@ -108,7 +108,8 @@
     "wellmanifest_governance.py",
     "worktree-guard.yaml",
     ".governance/dsl-manifest.json",
-    ".governance/docs.json"
+    ".governance/docs.json",
+    ".gitignore"
   ],
   "forbiddenPaths": [
     "src/**",
@@ -141,7 +142,7 @@
     },
     "architecture": {
       "status": "accepted",
-      "decision": "Use the authenticated standard generator and its standard-adoption contract to distinguish managed package files from target-owned packaging and documentation. The baseline has no ownership manifest; this initial adoption explicitly assigns the three governance entrypoints to integration because packaging invokes them. Existing scripts/verify remains the product gate. The initial ownership map also assigns the adopted-standard DSL binding to integration; no protected pre-existing ownership map exists on the accepted base.",
+      "decision": "Use the authenticated standard generator and its standard-adoption contract to distinguish managed package files from target-owned packaging and documentation. The baseline has no ownership manifest; this initial adoption explicitly assigns the three governance entrypoints to integration because packaging invokes them. Existing scripts/verify remains the product gate. The initial ownership map also assigns the adopted-standard DSL binding to integration; no protected pre-existing ownership map exists on the accepted base. Include the CI dependency checkout exclusion in the initial integration ownership map; otherwise pytest governance incorrectly treats downloaded validator sources as candidate implementation.",
       "components": [
         {
           "name": "governance-adoption",
@@ -250,7 +251,8 @@
             "wellmanifest_governance.py",
             "worktree-guard.yaml",
             ".governance/dsl-manifest.json",
-            ".governance/docs.json"
+            ".governance/docs.json",
+            ".gitignore"
           ]
         }
       ],
