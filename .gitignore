@@ -23,3 +23,6 @@ worktrees/
 /.subactor/receipts/
 /.subactor/cache/
 /.subactor/snapshots/
+
+# Immutable external DSL validator checked out by CI
+/vendor/wellmanifest-dsl/

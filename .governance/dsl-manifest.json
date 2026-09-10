@@ -1,0 +1,266 @@
+{
+  "$schema": "https://wellmanifest.dev/schemas/dsl-manifest/v1",
+  "schema": "wellmanifest.dsl/manifest/v1",
+  "id": "subactor.diagit.governance-adoption",
+  "name": "Diagit adoption of Wellmanifest governance",
+  "version": "0.1.0",
+  "status": "stable",
+  "purpose": "Bind adopted governance schemas and validators to their published Wellmanifest source without changing the Diagit request DSL",
+  "domain": "repository-governance",
+  "owners": [
+    {
+      "kind": "repository",
+      "id": "github:wellmanifest/new-project",
+      "responsibilities": [
+        "semantics",
+        "compatibility",
+        "security"
+      ]
+    },
+    {
+      "kind": "repository",
+      "id": "github:subactor/diagit",
+      "responsibilities": [
+        "validation",
+        "runtime"
+      ]
+    }
+  ],
+  "source": {
+    "repository": "https://github.com/wellmanifest/new-project",
+    "revision": "d31beca68b9964c6af493a44974b247626294b65",
+    "path": ".governance/manifest.schema.json",
+    "declaredVersion": "0.20.20",
+    "canonical": "json-ast",
+    "mediaType": "application/schema+json",
+    "selectors": []
+  },
+  "ownedPaths": [
+    ".governance/dsl-manifest.json",
+    ".governance/adoption-bindings.schema.json",
+    ".governance/agent-hosts.schema.json",
+    ".governance/approval-evidence.schema.json",
+    ".governance/branch-intent-reconciliation.schema.json",
+    ".governance/change-evaluation.schema.json",
+    ".governance/change-lease.schema.json",
+    ".governance/decision-record.schema.json",
+    ".governance/diagnostics.schema.json",
+    ".governance/intent.schema.json",
+    ".governance/lock.schema.json",
+    ".governance/manifest.schema.json",
+    ".governance/remediation-intent.schema.json",
+    ".governance/required-checks.schema.json",
+    ".governance/standard-adoption.schema.json",
+    ".governance/terminal-receipt-registry.schema.json",
+    ".governance/ticket-activity.schema.json",
+    ".governance/ticket-allocation-receipt.schema.json",
+    ".governance/ticket-allocation-request.schema.json",
+    ".governance/ticket-allocation.schema.json",
+    ".governance/work-classification.schema.json",
+    ".governance/work-continuity.schema.json",
+    ".governance/worktrees.schema.json",
+    ".governance/governance_check.py",
+    ".governance/decision_record.py"
+  ],
+  "artifacts": [
+    {
+      "path": ".governance/adoption-bindings.schema.json",
+      "role": "schema",
+      "digest": "sha256:0fbad765ca67924b7b3340dcad09f262b62c979740a291da7dacd8e48d28241c"
+    },
+    {
+      "path": ".governance/agent-hosts.schema.json",
+      "role": "schema",
+      "digest": "sha256:46a3e39eb35f5ad34363a5aa1394cc0db2304f48ee8d816c80615dc565c3c360"
+    },
+    {
+      "path": ".governance/approval-evidence.schema.json",
+      "role": "schema",
+      "digest": "sha256:e0f79eb7bdb534ec17e1a94a56b06a371df14b6f6b9f34db6cf4f8ee059718d5"
+    },
+    {
+      "path": ".governance/branch-intent-reconciliation.schema.json",
+      "role": "schema",
+      "digest": "sha256:8d770fc7c81884844c3218cc1f18c11ed9c9f7851f2769e040eec676e8ea8006"
+    },
+    {
+      "path": ".governance/change-evaluation.schema.json",
+      "role": "schema",
+      "digest": "sha256:69af6aa537dd3957d9cdc6ff19edb1ac8c8710f798e5255219422547d84fa2d3"
+    },
+    {
+      "path": ".governance/change-lease.schema.json",
+      "role": "schema",
+      "digest": "sha256:f9b8eabf4d66ced63fbb1c5d8ae733f88bcf64016c8f9cf101eb4a17533406c6"
+    },
+    {
+      "path": ".governance/decision-record.schema.json",
+      "role": "schema",
+      "digest": "sha256:9300b57ee9c1823adb1b2ddbf0eb86827b270c5ca030a91d69eefbf042e034a9"
+    },
+    {
+      "path": ".governance/diagnostics.schema.json",
+      "role": "schema",
+      "digest": "sha256:5c28e6a54319d106c234e63e1f65933533b5bfd5cdf6509a17b28362b56f86e1"
+    },
+    {
+      "path": ".governance/intent.schema.json",
+      "role": "schema",
+      "digest": "sha256:7baa32440e3ae5bf1ada32359154b35038134ba2dee4dbf25d9435a12f62ab0c"
+    },
+    {
+      "path": ".governance/lock.schema.json",
+      "role": "schema",
+      "digest": "sha256:ad80c98f800a4a3310870336dcdaf0aa689cc4988f71084d25d76bea2df1242f"
+    },
+    {
+      "path": ".governance/manifest.schema.json",
+      "role": "normative-source",
+      "digest": "sha256:5aa2ccd3f6898834d4e39a78342448145490be56aa132e16ac7c9d64acef8f73"
+    },
+    {
+      "path": ".governance/remediation-intent.schema.json",
+      "role": "schema",
+      "digest": "sha256:844f834775174b4c0e10f4530f5ac66f918a6f315428d3d70c884b688832d29e"
+    },
+    {
+      "path": ".governance/required-checks.schema.json",
+      "role": "schema",
+      "digest": "sha256:465f004d0e30f21e60e59c8b7860cc33db059e383e272e3caa267df7f24437f5"
+    },
+    {
+      "path": ".governance/standard-adoption.schema.json",
+      "role": "schema",
+      "digest": "sha256:d9c58e86d11ebd23174ed8a5c209c13ae96bd4cd34b7866ac8c61a66de19bc9b"
+    },
+    {
+      "path": ".governance/terminal-receipt-registry.schema.json",
+      "role": "schema",
+      "digest": "sha256:799dac322e708421a1ff2dbb00408a47cd05f7021c87920d1d37a1e70fe671f9"
+    },
+    {
+      "path": ".governance/ticket-activity.schema.json",
+      "role": "schema",
+      "digest": "sha256:9a763b32fa43bb1eb1a008e9f6da832ad7d5315cb3bb7f6f7e9831da2e97cc6d"
+    },
+    {
+      "path": ".governance/ticket-allocation-receipt.schema.json",
+      "role": "schema",
+      "digest": "sha256:e3827eca95cdb833345964f0705a5aa8dc84c54cc369778bfb8b611419b191b2"
+    },
+    {
+      "path": ".governance/ticket-allocation-request.schema.json",
+      "role": "schema",
+      "digest": "sha256:b3796ee4670bf78ab088f7a691edafe9630db2aa7a57663c12705ebc8c83df05"
+    },
+    {
+      "path": ".governance/ticket-allocation.schema.json",
+      "role": "schema",
+      "digest": "sha256:bf05d64066f902a19f3d1d5359105c22b77c6538e27f29903f28c9b7a503fe13"
+    },
+    {
+      "path": ".governance/work-classification.schema.json",
+      "role": "schema",
+      "digest": "sha256:f5c2b518238543589e4f8d3805cc6455e19d6919643644aaeae034abf472a467"
+    },
+    {
+      "path": ".governance/work-continuity.schema.json",
+      "role": "schema",
+      "digest": "sha256:5134e6884ddaa4fb3a0ffd200d281afb0f3b868b06f71d65e3da6b42f6fe0830"
+    },
+    {
+      "path": ".governance/worktrees.schema.json",
+      "role": "schema",
+      "digest": "sha256:bb5989c19ee33d9beafa34576ef568ef70384a664ccf763ac2e29dde3a464756"
+    },
+    {
+      "path": ".governance/governance_check.py",
+      "role": "parser-contract",
+      "digest": "sha256:8a12285fbb806678784725fe52d6f4bc52f4d5899ddb1af8078063e098d86acc"
+    },
+    {
+      "path": ".governance/decision_record.py",
+      "role": "parser-contract",
+      "digest": "sha256:ffbdf4f8d1184e210b5dc824c7b889e56523ebd6351b323b14e7ff23abb063f5"
+    }
+  ],
+  "namespaces": [
+    {
+      "prefix": "wellmanifest",
+      "uri": "https://wellmanifest.dev/"
+    }
+  ],
+  "projections": [],
+  "lifecycle": {
+    "compatibility": "semver",
+    "stability": "stable",
+    "breaking": "major",
+    "additive": "minor",
+    "fix": "patch"
+  },
+  "semantics": {
+    "effectModel": "declarative-policy",
+    "unknownPolicy": "reject",
+    "authoritySchema": null
+  },
+  "llm": {
+    "mode": "none",
+    "requestSchemas": [],
+    "responseSchemas": [],
+    "naturalLanguage": "forbidden",
+    "sourceSchema": null,
+    "decisionProtocol": "none",
+    "modelAuthority": "none",
+    "strict": true
+  },
+  "documentation": {
+    "vocabularyKind": "documents",
+    "commandRoot": "docs",
+    "errorRoot": "docs/ERROR",
+    "criticalRoot": "docs/CRITICAL",
+    "commands": [],
+    "errorCodes": [],
+    "criticalCodes": []
+  },
+  "findingPolicy": {
+    "schema": "wellmanifest.dsl/findings/v1",
+    "requiredProducers": [
+      "wellmanifest.dsl-check"
+    ],
+    "securityProducers": [
+      "wellmanifest.dsl-check"
+    ],
+    "blockingSeverities": [
+      "critical"
+    ],
+    "requireEvaluable": true,
+    "blockUnresolvedSecurity": true
+  },
+  "publicationPolicy": {
+    "declaredTier": "review",
+    "deterministic": true,
+    "independentReview": true,
+    "externalAuthority": false,
+    "runtimeIsolation": false
+  },
+  "conformance": {
+    "levels": [
+      "manifest",
+      "contract"
+    ],
+    "commands": [
+      "project/governance-check.sh",
+      "scripts/verify"
+    ],
+    "validExamples": [],
+    "invalidExamples": []
+  },
+  "mappings": [
+    {
+      "standard": "wellmanifest/new-project",
+      "version": "0.20.20",
+      "relation": "compatible-with",
+      "uri": "https://github.com/wellmanifest/new-project/tree/d31beca68b9964c6af493a44974b247626294b65"
+    }
+  ]
+}

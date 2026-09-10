@@ -45,7 +45,13 @@ where = ["src"]
 [tool.setuptools.package-data]
 diagit = ["py.typed", "diagnostics.v*.json", "aql/*.aql", "grammars/*.gbnf", "schemas/*.json", "governance/*.json"]
 
+[tool.wellmanifest]
+standard = "0.20.20"
+revision = "d31beca68b9964c6af493a44974b247626294b65"
+gate = "project/governance-check.sh"
+
 [tool.pytest.ini_options]
+addopts = "-p wellmanifest_governance"
 testpaths = ["tests"]
 pythonpath = ["src"]
 
