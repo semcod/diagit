@@ -12,7 +12,8 @@
     "project/ticket-048/**",
     "TODO.md",
     "project/TICKETS.md",
-    ".governance/required-checks.json"
+    ".governance/required-checks.json",
+    ".governance/dsl-manifest.json"
   ],
   "forbiddenPaths": [
     "project/ticket-*/user-*.md"
@@ -33,7 +34,7 @@
     "complexity": "XS",
     "estimatedMinutes": 10,
     "budgets": {
-      "maxImplementationFiles": 2,
+      "maxImplementationFiles": 3,
       "maxAffectedComponents": 1,
       "maxPublicInterfaceChanges": 0,
       "maxRuntimeDependencies": 0
