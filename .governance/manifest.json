@@ -70,7 +70,8 @@
           "project/new-ticket.sh",
           "project/governance-check.*",
           "project/TICKETS.md",
-          "project/ticket-*/**"
+          "project/ticket-*/**",
+          "dsl-manifest.json"
         ]
       },
       "infrastructure": {

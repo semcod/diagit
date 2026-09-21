@@ -1,5 +1,10 @@
 # Tickets
 
 <!-- AUTO:TICKET_INDEX:START -->
-- [ticket-046: Current governance adoption](ticket-046/README.md)
+| Ticket ID | Spec | Preprompt | Human input | Agent plans | Agent logs | Changelog |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **ticket-044** | [`README.md`](./ticket-044/README.md) | - | - | - | - | - |
+| **ticket-045** | [`README.md`](./ticket-045/README.md) | - | - | - | - | - |
+| **ticket-046** | [`README.md`](./ticket-046/README.md) | - | - | - | - | - |
+| **ticket-048** | [`README.md`](./ticket-048/README.md) | - | - | - | - | - |
 <!-- AUTO:TICKET_INDEX:END -->

@@ -1,0 +1,73 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-049",
+  "summary": "chore: assign dsl-manifest.json ownership to governance workstream",
+  "workstream": "integration",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P2",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-049/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    ".governance/manifest.json"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "5b0d424db13eadf61bd26a6e6a190c56011a2151",
+    "targetBranch": "main",
+    "outcome": "Root dsl-manifest.json is assigned to the governance workstream so digest resyncs can land under ordinary maintenance tickets.",
+    "nonGoals": [
+      "Restructure workstream ownership",
+      "Change governance tool code",
+      "Modify DSL semantics"
+    ],
+    "complexity": "XS",
+    "estimatedMinutes": 10,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Add root dsl-manifest.json to governance ownedPaths; the file records digests of governance-owned scripts and schemas.",
+      "components": [
+        {
+          "name": "workstream-map",
+          "paths": [
+            ".governance/manifest.json"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Remove the ownedPaths entry; no runtime behavior changes."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "./project/governance-check.sh"
+        ],
+        "evidence": "governance gate accepts dsl-manifest.json under governance scope"
+      }
+    ]
+  }
+}
