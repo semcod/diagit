@@ -1,0 +1,73 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-048",
+  "summary": "chore: sync required-checks repository ref to semcod",
+  "workstream": "integration",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P2",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-048/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    ".governance/required-checks.json"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "aadec2cd90fa4b855a2155127c183a097f8a7c6f",
+    "targetBranch": "main",
+    "outcome": "required-checks declaration repository ref updated to semcod/diagit after GitHub transfer; workflow job names unchanged.",
+    "nonGoals": [
+      "Rename package or runtime identifiers",
+      "Modify workflow job names",
+      "Transfer additional repositories"
+    ],
+    "complexity": "XS",
+    "estimatedMinutes": 10,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Regenerate required-checks declaration from repository workflows; repository field derives from origin remote.",
+      "components": [
+        {
+          "name": "required-checks",
+          "paths": [
+            ".governance/required-checks.json"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Restore the previous declaration; the field is declarative metadata only."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python3 .governance/generate_required_checks.py ."
+        ],
+        "evidence": "derived declaration agrees with the checked-in file"
+      }
+    ]
+  }
+}

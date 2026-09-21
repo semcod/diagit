@@ -1,5 +1,7 @@
 {
-  "repository": "subactor/diagit",
+  "schema": "new-project.required-checks/v1",
+  "version": 1,
+  "repository": "semcod/diagit",
   "requiredChecks": [
     {
       "name": "governance / remote lifecycle",
@@ -13,7 +15,5 @@
       "name": "verify",
       "workflowFile": ".github/workflows/verify.yml"
     }
-  ],
-  "schema": "new-project.required-checks/v1",
-  "version": 1
+  ]
 }
