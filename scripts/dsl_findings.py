@@ -48,7 +48,7 @@ def main() -> int:
             "adapter": "scripts/dsl_findings.py",
         },
         "subject": {
-            "repository": "https://github.com/subactor/diagit",
+            "repository": "https://github.com/semcod/diagit",
             "revision": revision if len(revision) == 40 else "0" * 40,
             "manifest": "dsl-manifest.json",
         },

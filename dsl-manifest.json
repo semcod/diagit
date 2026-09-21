@@ -10,7 +10,7 @@
   "owners": [
     {
       "kind": "repository",
-      "id": "github:subactor/diagit",
+      "id": "github:semcod/diagit",
       "responsibilities": [
         "semantics",
         "validation",
@@ -21,7 +21,7 @@
     }
   ],
   "source": {
-    "repository": "https://github.com/subactor/diagit",
+    "repository": "https://github.com/semcod/diagit",
     "path": "src/diagit/grammars/diagit-request.v1.gbnf",
     "declaredVersion": "1",
     "canonical": "text",
@@ -121,7 +121,7 @@
     {
       "path": "scripts/dsl_findings.py",
       "role": "profile",
-      "digest": "sha256:ebea278ce2979ae4f0176b75f0b0c2bc8fb25b068317fc357212e23b82fd2577"
+      "digest": "sha256:632697b770248264350a4c9f904020115ad263e85c5916a53f620a28f3f98f09"
     },
     {
       "path": "examples/dsl/summary.valid.dsl",
