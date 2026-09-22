@@ -579,6 +579,8 @@ def main(argv: list[str] | None = None) -> int:
                 findings_check = audit_service.query(Findings(code=None, severity="SEVERITY_ERROR", limit=1, offset=0))
             finally:
                 audit_service.close()
-        if any(isinstance(f, dict) and f.get("severity") == "SEVERITY_ERROR" for f in findings_check):
+        if findings_check is not None and any(
+            isinstance(f, dict) and f.get("severity") == "SEVERITY_ERROR" for f in findings_check
+        ):
             return 1
     return 1 if isinstance(result, dict) and result.get("status") == "failed" else 0
