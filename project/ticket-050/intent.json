@@ -13,7 +13,8 @@
     "TODO.md",
     "project/TICKETS.md",
     "src/diagit/cli.py",
-    "tests/test_audit_cli.py"
+    "tests/test_audit_cli.py",
+    "dsl-manifest.json"
   ],
   "forbiddenPaths": [
     "project/ticket-*/user-*.md"
