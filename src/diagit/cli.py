@@ -121,6 +121,21 @@ def _parser() -> argparse.ArgumentParser:
         dest="inventories",
         help="versioned desired repository inventory; repeatable across organizations",
     )
+    audit.add_argument(
+        "--findings",
+        action="store_true",
+        help="include discovered findings in the JSON audit output",
+    )
+    audit.add_argument(
+        "--severity",
+        choices=("SEVERITY_ERROR", "SEVERITY_WARNING", "SEVERITY_INFO"),
+        help="filter attached findings by severity level",
+    )
+    audit.add_argument(
+        "--fail-on-error",
+        action="store_true",
+        help="exit with status 1 if any SEVERITY_ERROR findings are discovered",
+    )
     watch = subparsers.add_parser(
         "watch", help="repeat audits and prepare deduplicated repair plans"
     )
@@ -283,7 +298,7 @@ def _dispatch(
     service: AuditService, args: argparse.Namespace
 ) -> dict[str, Any] | list[dict[str, Any]] | None:
     if args.command == "audit":
-        return service.execute(
+        audit_result = service.execute(
             AuditFleet(
                 root=args.root,
                 workers=args.workers,
@@ -295,6 +310,11 @@ def _dispatch(
                 inventories=tuple(args.inventories or ()),
             )
         )
+        if getattr(args, "findings", False) or getattr(args, "severity", None) is not None:
+            findings_data = service.query(Findings(code=None, severity=args.severity, limit=1000, offset=0))
+            if isinstance(audit_result, dict):
+                audit_result["findings"] = findings_data
+        return audit_result
     if args.command == "worktrees":
         return service.execute(
             ObserveWorktrees(
@@ -551,4 +571,16 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"status": "not_found"}, sort_keys=True))
         return 4
     print(json.dumps(result, indent=2, sort_keys=True))
+    if getattr(args, "fail_on_error", False):
+        findings_check = result.get("findings") if isinstance(result, dict) else None
+        if findings_check is None:
+            audit_service = AuditService(args.state_dir)
+            try:
+                findings_check = audit_service.query(Findings(code=None, severity="SEVERITY_ERROR", limit=1, offset=0))
+            finally:
+                audit_service.close()
+        if findings_check is not None and any(
+            isinstance(f, dict) and f.get("severity") == "SEVERITY_ERROR" for f in findings_check
+        ):
+            return 1
     return 1 if isinstance(result, dict) and result.get("status") == "failed" else 0
