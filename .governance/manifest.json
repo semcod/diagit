@@ -207,7 +207,8 @@
     "project/TICKETS.md",
     "project/ticket-*/**",
     ".governance/standard-adoption.json",
-    "config/artifact-registry.json"
+    "config/artifact-registry.json",
+    "dsl-manifest.json"
   ],
   "repository": {
     "componentRoots": [],
