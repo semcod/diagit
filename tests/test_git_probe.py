@@ -195,7 +195,7 @@ def test_openrouter_consumer_requires_env_identity_and_runtime_fallback(fleet: P
     source = repo / "client.ts"
     source.write_text(
         'const endpoint = "https://openrouter.ai/api/v1";\n'
-        'const token = process.env.OPENROUTER_API_KEY;\n'
+        'const token = process.env["OPENROUTER_API_KEY"];\n'
         'fetch(endpoint, {headers: {Authorization: `Bearer ${token}`}});\n',
         encoding="utf-8",
     )
@@ -473,3 +473,45 @@ def test_an_organization_root_is_still_detected_when_a_repository_has_a_nested_c
 
     discovered = {path.name for path in discover_repositories(organization)}
     assert discovered == {"alpha", "beta", "gamma"}, discovered
+
+
+def test_has_local_verify_detects_standard_entry_points(tmp_path: Path) -> None:
+    from diagit.infrastructure.git_probe import _has_local_verify
+
+    # 1. project/governance-check.sh
+    gov_repo = tmp_path / "gov_repo"
+    gov_repo.mkdir()
+    (gov_repo / "project").mkdir()
+    (gov_repo / "project" / "governance-check.sh").write_text("#!/bin/sh\nexit 0\n")
+    assert _has_local_verify(gov_repo)
+
+    # 2. Cargo.toml
+    rust_repo = tmp_path / "rust_repo"
+    rust_repo.mkdir()
+    (rust_repo / "Cargo.toml").write_text('[package]\nname = "test"\n')
+    assert _has_local_verify(rust_repo)
+
+    # 3. go.mod
+    go_repo = tmp_path / "go_repo"
+    go_repo.mkdir()
+    (go_repo / "go.mod").write_text("module example.com/test\n")
+    assert _has_local_verify(go_repo)
+
+    # 4. pyproject.toml with tool.pytest
+    py_repo = tmp_path / "py_repo"
+    py_repo.mkdir()
+    (py_repo / "pyproject.toml").write_text("[tool.pytest.ini_options]\ntestpaths = ['tests']\n")
+    assert _has_local_verify(py_repo)
+
+    # 5. tests directory
+    tests_repo = tmp_path / "tests_repo"
+    tests_repo.mkdir()
+    (tests_repo / "tests").mkdir()
+    (tests_repo / "tests" / "test_example.py").write_text("def test_ok(): pass\n")
+    assert _has_local_verify(tests_repo)
+
+    # 6. Empty repo has no verify
+    empty_repo = tmp_path / "empty_repo"
+    empty_repo.mkdir()
+    assert not _has_local_verify(empty_repo)
+

@@ -265,13 +265,24 @@ def shared_stash_findings(repositories: list[Path]) -> dict[Path, audit_pb2.Find
 
 
 def _has_local_verify(repo: Path) -> bool:
-    if (repo / "scripts" / "verify").exists() or (repo / "scripts" / "verify.sh").exists():
+    if (
+        (repo / "scripts" / "verify").exists()
+        or (repo / "scripts" / "verify.sh").exists()
+        or (repo / "scripts" / "validate.sh").exists()
+        or (repo / "scripts" / "validate.py").exists()
+    ):
+        return True
+    if (
+        (repo / "project" / "governance-check.sh").exists()
+        or (repo / "project" / "governance-check.bat").exists()
+        or (repo / "project.sh").exists()
+    ):
         return True
     package_json = repo / "package.json"
     if package_json.is_file():
         try:
             scripts = json.loads(package_json.read_text(encoding="utf-8")).get("scripts", {})
-            if isinstance(scripts, dict) and "verify" in scripts:
+            if isinstance(scripts, dict) and any(k in scripts for k in ("verify", "test", "lint", "check")):
                 return True
         except (OSError, UnicodeError, json.JSONDecodeError):
             pass
@@ -279,17 +290,34 @@ def _has_local_verify(repo: Path) -> bool:
     if pyproject.is_file():
         try:
             text = pyproject.read_text(encoding="utf-8")
-            if re.search(r"(?m)^\s*(?:diagit\s+)?verify\s*=", text):
+            if (
+                re.search(r"(?m)^\s*(?:diagit\s+)?verify\s*=", text)
+                or "tool.pytest" in text
+                or "tool.unittest" in text
+                or "tool.wellmanifest" in text
+                or "tool.ruff" in text
+                or "tool.mypy" in text
+            ):
                 return True
         except (OSError, UnicodeError):
             pass
     makefile = repo / "Makefile"
     if makefile.is_file():
         try:
-            if re.search(r"(?m)^verify\s*:", makefile.read_text(encoding="utf-8")):
+            if re.search(r"(?m)^(?:verify|test|check|validate)\s*:", makefile.read_text(encoding="utf-8")):
                 return True
         except (OSError, UnicodeError):
             pass
+    if (repo / "Cargo.toml").is_file() or (repo / "go.mod").is_file():
+        return True
+    for test_dir_name in ("tests", "test"):
+        test_dir = repo / test_dir_name
+        if test_dir.is_dir():
+            try:
+                if any(f.is_file() and not f.name.startswith(".") for f in test_dir.iterdir()):
+                    return True
+            except (OSError, UnicodeError):
+                pass
     return False
 
 
