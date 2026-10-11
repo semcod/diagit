@@ -289,7 +289,27 @@ def _parser() -> argparse.ArgumentParser:
     serve = subparsers.add_parser("serve", help="serve the loopback-only CQRS REST API")
     serve.add_argument("--root", type=Path, default=Path.home() / "github")
     serve.add_argument("--bind", default="127.0.0.1")
-    serve.add_argument("--port", type=int, default=8765)
+    fleet = subparsers.add_parser("fleet", help="fleet-wide multi-repo maintenance commands")
+    fleet_commands = fleet.add_subparsers(dest="fleet_command", required=True)
+    fleet_reconcile = fleet_commands.add_parser(
+        "reconcile-worktrees", help="prune stale worktrees and reconcile merged or unpushed tickets across fleet"
+    )
+    fleet_reconcile.add_argument("--root", type=Path, default=Path.home() / "github")
+    fleet_reconcile.add_argument("--organization", action="append", dest="organizations")
+    fleet_reconcile.add_argument("--repository", action="append", dest="repositories")
+    fleet_reconcile.add_argument("--exclude-repository", action="append", dest="excluded_repositories")
+    fleet_reconcile.add_argument("--dry-run", action="store_true", help="report planned actions without executing")
+    fleet_reconcile.add_argument("--publish", action="store_true", help="push finished ticket branches and create PRs")
+
+    fleet_publish = fleet_commands.add_parser(
+        "publish-tickets", help="push finished ticket branches and create PRs across fleet"
+    )
+    fleet_publish.add_argument("--root", type=Path, default=Path.home() / "github")
+    fleet_publish.add_argument("--organization", action="append", dest="organizations")
+    fleet_publish.add_argument("--repository", action="append", dest="repositories")
+    fleet_publish.add_argument("--exclude-repository", action="append", dest="excluded_repositories")
+    fleet_publish.add_argument("--dry-run", action="store_true", help="report planned actions without executing")
+
     subparsers.add_parser("shell", help="open an interactive Diagit DSL shell")
     return parser
 
@@ -551,6 +571,18 @@ def main(argv: list[str] | None = None) -> int:
             forge_service.close()
         print(json.dumps(result, indent=2, sort_keys=True))
         return 1 if isinstance(result, dict) and result.get("status") == "failed" else 0
+    if args.command == "fleet":
+        from diagit.infrastructure.fleet_reconciler import FleetReconciler
+
+        publish = getattr(args, "publish", False) or args.fleet_command == "publish-tickets"
+        reconciler = FleetReconciler(args.root, dry_run=args.dry_run, publish=publish)
+        results = reconciler.reconcile_fleet(
+            organizations=tuple(args.organizations or ()),
+            repositories=tuple(args.repositories or ()),
+            excluded_repositories=tuple(args.excluded_repositories or ()),
+        )
+        print(json.dumps(reconciler.to_dict(results), indent=2, sort_keys=True))
+        return 0
     remote_uri = args.command == "uri" and args.process_uri.startswith("diagit://github/")
     if args.command in {"remote", "plan", "apply", "onedev"} or remote_uri:
         onedev = None

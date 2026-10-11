@@ -1,0 +1,25 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-056",
+  "summary": "fleet worktree reconcile and auto publish CLI command",
+  "workstream": "application",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P2",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-056/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "src/diagit/cli.py",
+    "src/diagit/infrastructure/fleet_reconciler.py",
+    "tests/test_fleet_reconciler.py",
+    "dsl-manifest.json"
+  ],
+  "forbiddenPaths": ["project/ticket-*/user-*.md"],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null
+}
