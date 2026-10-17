@@ -130,7 +130,7 @@ class FleetReconciler:
         prune_cmd = ["git", "worktree", "prune", "--verbose", "--expire", "now"]
         if self.dry_run:
             prune_cmd.append("--dry-run")
-        code, prune_out = _run_cmd(prune_cmd, cwd=repo)
+        code, prune_out = _run_cmd(prune_cmd, cwd=repo, timeout=60.0)
         if code == 0 and prune_out:
             for line in prune_out.splitlines():
                 if "Removing worktrees/" in line or "Removing " in line:

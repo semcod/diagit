@@ -72,10 +72,8 @@ class Projection:
         self.connection = sqlite3.connect(path)
         self.connection.row_factory = sqlite3.Row
         self.connection.executescript(_SCHEMA)
-        columns = {
-            str(row["name"])
-            for row in self.connection.execute("PRAGMA table_info(findings)").fetchall()
-        }
+        column_rows = self.connection.execute("PRAGMA table_info(findings)").fetchall()
+        columns = {str(row["name"]) for row in column_rows}
         migrations = {
             "diagnostic_id": "TEXT NOT NULL DEFAULT ''",
             "category": "TEXT NOT NULL DEFAULT ''",
@@ -84,7 +82,7 @@ class Projection:
         }
         for name, declaration in migrations.items():
             if name not in columns:
-                self.connection.execute(f"ALTER TABLE findings ADD COLUMN {name} {declaration}")
+                self._add_finding_column(name, declaration)
         # Older ObserveWorktrees runs could project one physical checkout under
         # several discovery aliases. Keep the newest observation and use the
         # repository ID as a deterministic tie-breaker, then make
@@ -109,6 +107,9 @@ class Projection:
         )
         self.connection.commit()
 
+    def _add_finding_column(self, name: str, declaration: str) -> None:
+        self.connection.execute(f"ALTER TABLE findings ADD COLUMN {name} {declaration}")
+
     @property
     def last_sequence(self) -> int:
         row = self.connection.execute("SELECT value FROM metadata WHERE key='last_sequence'").fetchone()
@@ -127,190 +128,193 @@ class Projection:
             )
         return self.apply(events)
 
+    def _apply_event(self, event: audit_pb2.AuditEvent) -> None:
+        kind = event.WhichOneof("payload")
+        occurred = event.occurred_at.ToJsonString()
+        if kind == "run_started":
+            value = event.run_started
+            self.connection.execute(
+                "INSERT OR REPLACE INTO runs(run_id, root, started_at) VALUES (?, ?, ?)",
+                (value.run_id, value.root, occurred),
+            )
+        elif kind == "worktree_observed":
+            snapshot = event.worktree_observed.snapshot
+            self.connection.execute(
+                """INSERT OR REPLACE INTO worktrees
+                (repository_id, path, run_id, branch, head_sha, present, dirty,
+                 changed_files, untracked_files, ahead, behind, last_commit_unix,
+                 writer, ticket_ref, observed_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    snapshot.repository_id,
+                    snapshot.path,
+                    event.worktree_observed.run_id,
+                    snapshot.branch,
+                    snapshot.head_sha,
+                    int(snapshot.present),
+                    int(snapshot.dirty),
+                    snapshot.changed_files,
+                    snapshot.untracked_files,
+                    snapshot.ahead,
+                    snapshot.behind,
+                    snapshot.last_commit_unix,
+                    int(snapshot.writer),
+                    snapshot.ticket_ref,
+                    occurred,
+                ),
+            )
+        elif kind == "repository_audited":
+            value = event.repository_audited
+            snapshot = value.snapshot
+            snapshot_json = json.dumps(
+                MessageToDict(snapshot, preserving_proto_field_name=True), sort_keys=True
+            )
+            self.connection.execute(
+                """INSERT OR REPLACE INTO repositories
+                (run_id, repository_id, path, branch, head_sha, dirty, ahead, behind,
+                 finding_count, snapshot_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    value.run_id,
+                    snapshot.repository_id,
+                    snapshot.path,
+                    snapshot.branch,
+                    snapshot.head_sha,
+                    int(snapshot.dirty),
+                    snapshot.ahead,
+                    snapshot.behind,
+                    len(snapshot.findings),
+                    snapshot_json,
+                ),
+            )
+            self.connection.execute(
+                "DELETE FROM findings WHERE run_id=? AND repository_id=?",
+                (value.run_id, snapshot.repository_id),
+            )
+            self.connection.executemany(
+                """INSERT INTO findings
+                (run_id, repository_id, code, severity, message, fingerprint, evidence_json,
+                 diagnostic_id, category, error_class, retryable)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                [
+                    (
+                        value.run_id,
+                        snapshot.repository_id,
+                        item.code,
+                        item.severity,
+                        item.message,
+                        item.fingerprint,
+                        json.dumps(dict(item.evidence), sort_keys=True),
+                        item.diagnostic_id,
+                        item.category,
+                        item.error_class,
+                        int(item.retryable),
+                    )
+                    for item in snapshot.findings
+                ],
+            )
+        elif kind == "run_completed":
+            value = event.run_completed
+            self.connection.execute(
+                """UPDATE runs SET completed_at=?, repository_count=?, finding_count=?, duration_ms=?
+                WHERE run_id=?""",
+                (
+                    occurred,
+                    value.repository_count,
+                    value.finding_count,
+                    value.duration_ms,
+                    value.run_id,
+                ),
+            )
+        elif kind == "organization_run_started":
+            value = event.organization_run_started
+            self.connection.execute(
+                "INSERT OR REPLACE INTO organization_runs(run_id, organization, started_at) VALUES (?, ?, ?)",
+                (value.run_id, value.organization, occurred),
+            )
+        elif kind == "remote_repository_audited":
+            value = event.remote_repository_audited
+            snapshot = value.snapshot
+            snapshot_json = json.dumps(
+                MessageToDict(snapshot, preserving_proto_field_name=True), sort_keys=True
+            )
+            self.connection.execute(
+                """INSERT OR REPLACE INTO remote_repositories
+                (run_id, repository_id, default_branch, branch_count, open_pr_count,
+                 finding_count, snapshot_json) VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    value.run_id,
+                    snapshot.repository_id,
+                    snapshot.default_branch,
+                    len(snapshot.branches),
+                    len(snapshot.open_pull_requests),
+                    len(snapshot.findings),
+                    snapshot_json,
+                ),
+            )
+        elif kind == "organization_run_completed":
+            value = event.organization_run_completed
+            self.connection.execute(
+                """UPDATE organization_runs SET completed_at=?, repository_count=?,
+                finding_count=?, duration_ms=? WHERE run_id=?""",
+                (
+                    occurred,
+                    value.repository_count,
+                    value.finding_count,
+                    value.duration_ms,
+                    value.run_id,
+                ),
+            )
+        elif kind == "control_plan_generated":
+            plan = event.control_plan_generated.plan
+            plan_json = json.dumps(
+                MessageToDict(plan, preserving_proto_field_name=True), sort_keys=True
+            )
+            self.connection.execute(
+                """INSERT OR REPLACE INTO control_plans
+                (plan_id, organization, generated_at, digest, status, plan_json)
+                VALUES (?, ?, ?, ?, 'generated', ?)""",
+                (plan.plan_id, plan.organization, occurred, plan.digest, plan_json),
+            )
+        elif kind == "control_plan_applied":
+            value = event.control_plan_applied
+            receipts_json = json.dumps(
+                MessageToDict(value, preserving_proto_field_name=True), sort_keys=True
+            )
+            statuses = {receipt.status for receipt in value.receipts}
+            status = (
+                "failed"
+                if "failed" in statuses
+                else ("submitted" if "submitted" in statuses else "validated")
+            )
+            self.connection.execute(
+                """UPDATE control_plans SET status=?, grant_id=?, receipts_json=?
+                WHERE plan_id=?""",
+                (status, value.grant_id, receipts_json, value.plan_id),
+            )
+        elif kind == "forge_account_twin_observed":
+            snapshot = event.forge_account_twin_observed.snapshot
+            snapshot_json = json.dumps(
+                MessageToDict(snapshot, preserving_proto_field_name=True), sort_keys=True
+            )
+            self.connection.execute(
+                """INSERT OR REPLACE INTO forge_account_twins
+                (provider, instance_id, observed_at, map_hash, complete,
+                 repository_count, scope_count, snapshot_json)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                (snapshot.provider, snapshot.instance_id, snapshot.observed_at,
+                 snapshot.map_hash, int(snapshot.complete), len(snapshot.repositories),
+                 len(snapshot.scopes), snapshot_json),
+            )
+        self.connection.execute(
+            "INSERT OR REPLACE INTO metadata(key, value) VALUES ('last_sequence', ?)",
+            (str(event.sequence),),
+        )
+
     def apply(self, events: Iterable[audit_pb2.AuditEvent]) -> int:
         count = 0
         with self.connection:
             for event in events:
-                kind = event.WhichOneof("payload")
-                occurred = event.occurred_at.ToJsonString()
-                if kind == "run_started":
-                    value = event.run_started
-                    self.connection.execute(
-                        "INSERT OR REPLACE INTO runs(run_id, root, started_at) VALUES (?, ?, ?)",
-                        (value.run_id, value.root, occurred),
-                    )
-                elif kind == "worktree_observed":
-                    snapshot = event.worktree_observed.snapshot
-                    self.connection.execute(
-                        """INSERT OR REPLACE INTO worktrees
-                        (repository_id, path, run_id, branch, head_sha, present, dirty,
-                         changed_files, untracked_files, ahead, behind, last_commit_unix,
-                         writer, ticket_ref, observed_at)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                        (
-                            snapshot.repository_id,
-                            snapshot.path,
-                            event.worktree_observed.run_id,
-                            snapshot.branch,
-                            snapshot.head_sha,
-                            int(snapshot.present),
-                            int(snapshot.dirty),
-                            snapshot.changed_files,
-                            snapshot.untracked_files,
-                            snapshot.ahead,
-                            snapshot.behind,
-                            snapshot.last_commit_unix,
-                            int(snapshot.writer),
-                            snapshot.ticket_ref,
-                            occurred,
-                        ),
-                    )
-                elif kind == "repository_audited":
-                    value = event.repository_audited
-                    snapshot = value.snapshot
-                    snapshot_json = json.dumps(
-                        MessageToDict(snapshot, preserving_proto_field_name=True), sort_keys=True
-                    )
-                    self.connection.execute(
-                        """INSERT OR REPLACE INTO repositories
-                        (run_id, repository_id, path, branch, head_sha, dirty, ahead, behind,
-                         finding_count, snapshot_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                        (
-                            value.run_id,
-                            snapshot.repository_id,
-                            snapshot.path,
-                            snapshot.branch,
-                            snapshot.head_sha,
-                            int(snapshot.dirty),
-                            snapshot.ahead,
-                            snapshot.behind,
-                            len(snapshot.findings),
-                            snapshot_json,
-                        ),
-                    )
-                    self.connection.execute(
-                        "DELETE FROM findings WHERE run_id=? AND repository_id=?",
-                        (value.run_id, snapshot.repository_id),
-                    )
-                    self.connection.executemany(
-                        """INSERT INTO findings
-                        (run_id, repository_id, code, severity, message, fingerprint, evidence_json,
-                         diagnostic_id, category, error_class, retryable)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                        [
-                            (
-                                value.run_id,
-                                snapshot.repository_id,
-                                item.code,
-                                item.severity,
-                                item.message,
-                                item.fingerprint,
-                                json.dumps(dict(item.evidence), sort_keys=True),
-                                item.diagnostic_id,
-                                item.category,
-                                item.error_class,
-                                int(item.retryable),
-                            )
-                            for item in snapshot.findings
-                        ],
-                    )
-                elif kind == "run_completed":
-                    value = event.run_completed
-                    self.connection.execute(
-                        """UPDATE runs SET completed_at=?, repository_count=?, finding_count=?, duration_ms=?
-                        WHERE run_id=?""",
-                        (
-                            occurred,
-                            value.repository_count,
-                            value.finding_count,
-                            value.duration_ms,
-                            value.run_id,
-                        ),
-                    )
-                elif kind == "organization_run_started":
-                    value = event.organization_run_started
-                    self.connection.execute(
-                        "INSERT OR REPLACE INTO organization_runs(run_id, organization, started_at) VALUES (?, ?, ?)",
-                        (value.run_id, value.organization, occurred),
-                    )
-                elif kind == "remote_repository_audited":
-                    value = event.remote_repository_audited
-                    snapshot = value.snapshot
-                    snapshot_json = json.dumps(
-                        MessageToDict(snapshot, preserving_proto_field_name=True), sort_keys=True
-                    )
-                    self.connection.execute(
-                        """INSERT OR REPLACE INTO remote_repositories
-                        (run_id, repository_id, default_branch, branch_count, open_pr_count,
-                         finding_count, snapshot_json) VALUES (?, ?, ?, ?, ?, ?, ?)""",
-                        (
-                            value.run_id,
-                            snapshot.repository_id,
-                            snapshot.default_branch,
-                            len(snapshot.branches),
-                            len(snapshot.open_pull_requests),
-                            len(snapshot.findings),
-                            snapshot_json,
-                        ),
-                    )
-                elif kind == "organization_run_completed":
-                    value = event.organization_run_completed
-                    self.connection.execute(
-                        """UPDATE organization_runs SET completed_at=?, repository_count=?,
-                        finding_count=?, duration_ms=? WHERE run_id=?""",
-                        (
-                            occurred,
-                            value.repository_count,
-                            value.finding_count,
-                            value.duration_ms,
-                            value.run_id,
-                        ),
-                    )
-                elif kind == "control_plan_generated":
-                    plan = event.control_plan_generated.plan
-                    plan_json = json.dumps(
-                        MessageToDict(plan, preserving_proto_field_name=True), sort_keys=True
-                    )
-                    self.connection.execute(
-                        """INSERT OR REPLACE INTO control_plans
-                        (plan_id, organization, generated_at, digest, status, plan_json)
-                        VALUES (?, ?, ?, ?, 'generated', ?)""",
-                        (plan.plan_id, plan.organization, occurred, plan.digest, plan_json),
-                    )
-                elif kind == "control_plan_applied":
-                    value = event.control_plan_applied
-                    receipts_json = json.dumps(
-                        MessageToDict(value, preserving_proto_field_name=True), sort_keys=True
-                    )
-                    statuses = {receipt.status for receipt in value.receipts}
-                    status = (
-                        "failed"
-                        if "failed" in statuses
-                        else ("submitted" if "submitted" in statuses else "validated")
-                    )
-                    self.connection.execute(
-                        """UPDATE control_plans SET status=?, grant_id=?, receipts_json=?
-                        WHERE plan_id=?""",
-                        (status, value.grant_id, receipts_json, value.plan_id),
-                    )
-                elif kind == "forge_account_twin_observed":
-                    snapshot = event.forge_account_twin_observed.snapshot
-                    snapshot_json = json.dumps(
-                        MessageToDict(snapshot, preserving_proto_field_name=True), sort_keys=True
-                    )
-                    self.connection.execute(
-                        """INSERT OR REPLACE INTO forge_account_twins
-                        (provider, instance_id, observed_at, map_hash, complete,
-                         repository_count, scope_count, snapshot_json)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-                        (snapshot.provider, snapshot.instance_id, snapshot.observed_at,
-                         snapshot.map_hash, int(snapshot.complete), len(snapshot.repositories),
-                         len(snapshot.scopes), snapshot_json),
-                    )
-                self.connection.execute(
-                    "INSERT OR REPLACE INTO metadata(key, value) VALUES ('last_sequence', ?)",
-                    (str(event.sequence),),
-                )
+                self._apply_event(event)
                 count += 1
         return count
 
@@ -404,19 +408,21 @@ class Projection:
         ).fetchone()
         if run is None:
             return {"status": "empty", "repository_count": 0, "finding_count": 0, "severity": {}}
+        severity_rows = self.connection.execute(
+            "SELECT severity, COUNT(*) AS count FROM findings WHERE run_id=? GROUP BY severity",
+            (run["run_id"],),
+        ).fetchall()
         severity = {
             audit_pb2.Severity.Name(row["severity"]): row["count"]
-            for row in self.connection.execute(
-                "SELECT severity, COUNT(*) AS count FROM findings WHERE run_id=? GROUP BY severity",
-                (run["run_id"],),
-            )
+            for row in severity_rows
         }
+        code_rows = self.connection.execute(
+            "SELECT code, COUNT(*) AS count FROM findings WHERE run_id=? GROUP BY code ORDER BY count DESC",
+            (run["run_id"],),
+        ).fetchall()
         codes = {
             row["code"]: row["count"]
-            for row in self.connection.execute(
-                "SELECT code, COUNT(*) AS count FROM findings WHERE run_id=? GROUP BY code ORDER BY count DESC",
-                (run["run_id"],),
-            )
+            for row in code_rows
         }
         dirty = self.connection.execute(
             "SELECT COUNT(*) FROM repositories WHERE run_id=? AND dirty=1", (run["run_id"],)
@@ -527,10 +533,11 @@ class Projection:
         if run is None:
             return None
         snapshots: list[audit_pb2.RemoteRepositorySnapshot] = []
-        for row in self.connection.execute(
+        rows = self.connection.execute(
             "SELECT snapshot_json FROM remote_repositories WHERE run_id=? ORDER BY repository_id",
             (run["run_id"],),
-        ):
+        ).fetchall()
+        for row in rows:
             snapshots.append(ParseDict(json.loads(row[0]), audit_pb2.RemoteRepositorySnapshot()))
         return str(run["run_id"]), snapshots
 
@@ -541,10 +548,11 @@ class Projection:
         if run is None:
             return None
         snapshots: list[audit_pb2.RepositorySnapshot] = []
-        for row in self.connection.execute(
+        rows = self.connection.execute(
             "SELECT snapshot_json FROM repositories WHERE run_id=? ORDER BY repository_id",
             (run["run_id"],),
-        ):
+        ).fetchall()
+        for row in rows:
             snapshots.append(ParseDict(json.loads(row[0]), audit_pb2.RepositorySnapshot()))
         return str(run["run_id"]), snapshots
 
