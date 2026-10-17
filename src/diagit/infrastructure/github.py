@@ -320,12 +320,14 @@ class GitHubCliProvider:
         reviews = self._rest_array(
             f"repos/{owner}/{repository}/pulls/{number}/reviews",
             context=f"reviews for {identity}",
+            max_items=_MAX_CONNECTION_ITEMS,
         )
         encoded_sha = quote(head_sha, safe="")
         check_runs = self._rest_object_items(
             f"repos/{owner}/{repository}/commits/{encoded_sha}/check-runs?filter=latest",
             key="check_runs",
             context=f"check runs for {identity}",
+            max_items=_MAX_CONNECTION_ITEMS,
         )
         statuses = self._rest_array(
             f"repos/{owner}/{repository}/commits/{encoded_sha}/statuses",

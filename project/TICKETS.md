@@ -14,4 +14,5 @@
 | **ticket-052** | [`README.md`](./ticket-052/README.md) | - | - |  [`ai-antigravity.md`](./ticket-052/ai-antigravity.md) | - | [`changelog.md`](./ticket-052/changelog.md) |
 | **ticket-053** | [`README.md`](./ticket-053/README.md) | - | - | - | - | - |
 | **ticket-056** | [`README.md`](./ticket-056/README.md) | - | - | - | - | - |
+| **ticket-058** | [`README.md`](./ticket-058/README.md) | - | - | - | - | - |
 <!-- AUTO:TICKET_INDEX:END -->
