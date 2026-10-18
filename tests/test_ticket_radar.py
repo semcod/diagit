@@ -209,4 +209,10 @@ tickets:
     assert "_counts" not in single
     assert json.loads(json.dumps(single))["repository"] == "semcod/prefact"
 
+    none_orgs_report = build_fleet_ticket_radar(tmp_path, organizations=None, repositories=None)
+    assert none_orgs_report["repositories_with_tickets"] == 1
+    org_root_report = build_fleet_ticket_radar(tmp_path / "semcod", organizations=None)
+    assert org_root_report["repositories_with_tickets"] == 1
+    assert org_root_report["repositories"][0]["repository"] == "semcod/prefact"
+
 
