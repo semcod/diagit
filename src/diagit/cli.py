@@ -310,6 +310,19 @@ def _parser() -> argparse.ArgumentParser:
     fleet_publish.add_argument("--exclude-repository", action="append", dest="excluded_repositories")
     fleet_publish.add_argument("--dry-run", action="store_true", help="report planned actions without executing")
 
+    fleet_radar = fleet_commands.add_parser(
+        "ticket-radar", help="compute multi-axis ticket backlog radar across fleet and organizations"
+    )
+    fleet_radar.add_argument("--root", type=Path, default=Path.home() / "github")
+    fleet_radar.add_argument("--organization", action="append", dest="organizations")
+    fleet_radar.add_argument("--repository", action="append", dest="repositories")
+    fleet_radar.add_argument(
+        "--format", choices=("json", "markdown", "svg"), default="json", help="projection output format"
+    )
+    fleet_radar.add_argument("--output-dir", type=Path, default=None, help="write radar.json, radar.md, radar.svg, radar.png")
+    fleet_radar.add_argument("--willman-db", type=Path, default=None, help="optional path to .willman.sqlite3")
+    fleet_radar.add_argument("--summary-only", action="store_true", help="omit per-repository array from JSON output")
+
     subparsers.add_parser("shell", help="open an interactive Diagit DSL shell")
     return parser
 
@@ -572,6 +585,46 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(result, indent=2, sort_keys=True))
         return 1 if isinstance(result, dict) and result.get("status") == "failed" else 0
     if args.command == "fleet":
+        if args.fleet_command == "ticket-radar":
+            import base64
+
+            from diagit.infrastructure.ticket_radar import (
+                build_fleet_ticket_radar,
+                render_radar_markdown,
+                render_radar_png_base64,
+                render_radar_svg,
+            )
+
+            report = build_fleet_ticket_radar(
+                args.root,
+                organizations=tuple(args.organizations or ()),
+                repositories=tuple(args.repositories or ()),
+                willman_db=args.willman_db,
+            )
+            if args.output_dir is not None:
+                args.output_dir.mkdir(parents=True, exist_ok=True)
+                (args.output_dir / "radar.json").write_text(
+                    json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+                )
+                (args.output_dir / "radar.md").write_text(
+                    render_radar_markdown(report), encoding="utf-8"
+                )
+                (args.output_dir / "radar.svg").write_text(
+                    render_radar_svg(report), encoding="utf-8"
+                )
+                (args.output_dir / "radar.png").write_bytes(
+                    base64.b64decode(render_radar_png_base64(report))
+                )
+            if getattr(args, "summary_only", False):
+                report = {k: v for k, v in report.items() if k != "repositories"}
+            if args.format == "markdown":
+                print(render_radar_markdown(report), end="")
+            elif args.format == "svg":
+                print(render_radar_svg(report))
+            else:
+                print(json.dumps(report, indent=2, sort_keys=True))
+            return 0
+
         from diagit.infrastructure.fleet_reconciler import FleetReconciler
 
         publish = getattr(args, "publish", False) or args.fleet_command == "publish-tickets"
