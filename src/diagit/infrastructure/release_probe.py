@@ -92,65 +92,180 @@ def _git(repo: Path, *args: str) -> str:
     return result.stdout.strip() if result.returncode == 0 else ""
 
 
+def _derive_python_release_findings(
+    repo: Path, head_sha: str, policy: GoalReleasePolicy | None
+) -> list[audit_pb2.Finding]:
+    pyproject_path = repo / "pyproject.toml"
+    if not pyproject_path.is_file():
+        return []
+    try:
+        document = tomllib.loads(pyproject_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, tomllib.TOMLDecodeError):
+        return []
+    project = document.get("project") if isinstance(document, dict) else None
+    if not isinstance(project, dict):
+        return []
+
+    pkg_name = str(project.get("name") or repo.name).strip()
+    pyproject_ver = str(project.get("version") or "").strip()
+    version_file_ver = ""
+    if (repo / "VERSION").is_file():
+        try:
+            version_file_ver = (repo / "VERSION").read_text(encoding="utf-8").strip()
+        except (OSError, UnicodeError):
+            version_file_ver = ""
+
+    init_versions: dict[str, str] = {}
+    for init_p in list(repo.glob("*/__init__.py")) + list(repo.glob("src/*/__init__.py")):
+        if not init_p.is_file():
+            continue
+        try:
+            txt = init_p.read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            continue
+        m = re.search(r'^__version__\s*=\s*["\']([^"\']+)["\']', txt, re.MULTILINE)
+        if m:
+            val = m.group(1).strip()
+            if val and val not in {"unknown", "0.0.0+local"}:
+                init_versions[str(init_p.relative_to(repo))] = val
+
+    results: list[audit_pb2.Finding] = []
+    gov_check = repo / ".governance" / "governance_check.py"
+    has_workstream_split = (
+        gov_check.is_file()
+        and "GOV-WORKSTREAM-003" in gov_check.read_text(encoding="utf-8", errors="ignore")
+        and "GOV-VERSION-001" not in gov_check.read_text(encoding="utf-8", errors="ignore")
+    )
+    if has_workstream_split:
+        declared_versions = {v for v in (pyproject_ver, version_file_ver) if v}
+    else:
+        declared_versions = {
+            v for v in (pyproject_ver, version_file_ver, *init_versions.values()) if v
+        }
+    if len(declared_versions) > 1:
+        evidence: dict[str, str] = {"package": pkg_name}
+        if pyproject_ver:
+            evidence["pyproject"] = pyproject_ver
+        if version_file_ver:
+            evidence["version_file"] = version_file_ver
+        for rel_init, iv in sorted(init_versions.items()):
+            evidence[rel_init] = iv
+        results.append(finding("PYTHON_VERSION_FILES_DESYNC", evidence=evidence))
+
+    deps = project.get("dependencies")
+    if isinstance(deps, list):
+        git_deps = [str(d).strip() for d in deps if isinstance(d, str) and "@ git+" in d]
+        if git_deps:
+            results.append(
+                finding(
+                    "PYPI_DIRECT_GIT_DEPENDENCY",
+                    evidence={"package": pkg_name, "dependencies": ";".join(git_deps)},
+                )
+            )
+
+    effective_ver = pyproject_ver or version_file_ver
+    tag_prefix = policy.tag_prefix if policy is not None else "v"
+    if effective_ver:
+        expected_tag = f"{tag_prefix}{effective_ver}"
+        tag_sha = _git(repo, "rev-list", "-n", "1", expected_tag)
+        if tag_sha and head_sha and tag_sha != head_sha:
+            diff_out = _git(repo, "diff", "--name-only", f"{expected_tag}..HEAD")
+            non_src_prefixes = (
+                "tests/",
+                "test/",
+                "docs/",
+                "project/",
+                ".governance/",
+                ".github/",
+                ".subactor/",
+                ".planfile/",
+            )
+            src_files = [
+                f
+                for f in diff_out.splitlines()
+                if f.strip()
+                and not f.startswith(non_src_prefixes)
+                and (f.endswith((".py", ".rs", ".c", ".cpp")) or f in {"pyproject.toml", "Cargo.toml"})
+            ]
+            if src_files:
+                results.append(
+                    finding(
+                        "PACKAGE_UNRELEASED_SOURCE_COMMITS",
+                        evidence={
+                            "package": pkg_name,
+                            "tag": expected_tag,
+                            "changed_source_files": str(len(src_files)),
+                        },
+                    )
+                )
+    return results
+
+
 def derive_release_findings(repo: Path, head_sha: str) -> list[audit_pb2.Finding]:
     """Classify local release posture without contacting a registry or remote."""
     package_path = repo / "package.json"
     goal_path = repo / "goal.yaml"
-    if not package_path.is_file() or not goal_path.is_file():
-        return []
-    try:
-        package = json.loads(package_path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, json.JSONDecodeError):
-        return []
-    if not isinstance(package, dict):
-        return []
-    policy = _goal_policy(goal_path)
-    if policy is None:
-        return []
-    publish_requested = policy.publishing_enabled is True and policy.node_publish_enabled is not False
-    is_private = package.get("private") is True
+    policy = _goal_policy(goal_path) if goal_path.is_file() else None
     results: list[audit_pb2.Finding] = []
-    if publish_requested and is_private:
-        results.append(
-            finding(
-                "PRIVATE_NODE_PACKAGE_PUBLISH_ENABLED",
-                evidence={"package": str(package.get("name", "")), "goal": "goal.yaml"},
+
+    if package_path.is_file() and policy is not None:
+        try:
+            package = json.loads(package_path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, json.JSONDecodeError):
+            package = None
+        if isinstance(package, dict):
+            publish_requested = (
+                policy.publishing_enabled is True and policy.node_publish_enabled is not False
             )
-        )
-    if publish_requested and policy.registries and "npm" not in policy.registries:
-        results.append(
-            finding(
-                "NODE_PUBLISH_REGISTRY_MISMATCH",
-                evidence={"registries": ",".join(policy.registries), "expected": "npm"},
-            )
-        )
-    files = package.get("files")
-    has_files_allowlist = isinstance(files, list) and bool(files)
-    if publish_requested and not is_private and not has_files_allowlist and not (repo / ".npmignore").is_file():
-        results.append(
-            finding(
-                "NPM_PACKAGE_UNBOUNDED_FILES",
-                evidence={"package": str(package.get("name", "")), "manifest": "package.json"},
-            )
-        )
-    version = package.get("version")
-    if policy.tag_enabled is True and isinstance(version, str) and version.strip():
-        expected_tag = f"{policy.tag_prefix}{version.strip()}"
-        tag_sha = _git(repo, "rev-list", "-n", "1", expected_tag)
-        if not tag_sha:
-            results.append(
-                finding(
-                    "PACKAGE_VERSION_UNTAGGED",
-                    evidence={"version": version.strip(), "expected_tag": expected_tag},
+            is_private = package.get("private") is True
+            if publish_requested and is_private:
+                results.append(
+                    finding(
+                        "PRIVATE_NODE_PACKAGE_PUBLISH_ENABLED",
+                        evidence={"package": str(package.get("name", "")), "goal": "goal.yaml"},
+                    )
                 )
-            )
-        elif head_sha and tag_sha != head_sha:
-            results.append(
-                finding(
-                    "PACKAGE_VERSION_TAG_NOT_AT_HEAD",
-                    evidence={"tag": expected_tag, "tag_sha": tag_sha, "head_sha": head_sha},
+            if publish_requested and policy.registries and "npm" not in policy.registries:
+                results.append(
+                    finding(
+                        "NODE_PUBLISH_REGISTRY_MISMATCH",
+                        evidence={"registries": ",".join(policy.registries), "expected": "npm"},
+                    )
                 )
-            )
+            files = package.get("files")
+            has_files_allowlist = isinstance(files, list) and bool(files)
+            if (
+                publish_requested
+                and not is_private
+                and not has_files_allowlist
+                and not (repo / ".npmignore").is_file()
+            ):
+                results.append(
+                    finding(
+                        "NPM_PACKAGE_UNBOUNDED_FILES",
+                        evidence={"package": str(package.get("name", "")), "manifest": "package.json"},
+                    )
+                )
+            version = package.get("version")
+            if policy.tag_enabled is True and isinstance(version, str) and version.strip():
+                expected_tag = f"{policy.tag_prefix}{version.strip()}"
+                tag_sha = _git(repo, "rev-list", "-n", "1", expected_tag)
+                if not tag_sha:
+                    results.append(
+                        finding(
+                            "PACKAGE_VERSION_UNTAGGED",
+                            evidence={"version": version.strip(), "expected_tag": expected_tag},
+                        )
+                    )
+                elif head_sha and tag_sha != head_sha:
+                    results.append(
+                        finding(
+                            "PACKAGE_VERSION_TAG_NOT_AT_HEAD",
+                            evidence={"tag": expected_tag, "tag_sha": tag_sha, "head_sha": head_sha},
+                        )
+                    )
+
+    results.extend(_derive_python_release_findings(repo, head_sha, policy))
     return results
 
 
@@ -254,6 +369,15 @@ def _compare_versions(left: str, right: str) -> int:
     return (left_version > right_version) - (left_version < right_version)
 
 
+def bump_patch_version(version_str: str) -> str:
+    """Increment the final numeric segment of a semantic version string."""
+    parts = version_str.strip().split(".")
+    if parts and parts[-1].isdigit():
+        parts[-1] = str(int(parts[-1]) + 1)
+        return ".".join(parts)
+    return "0.1.1"
+
+
 def derive_registry_findings(repo: Path) -> list[audit_pb2.Finding]:
     """Compare public package manifests with npm and PyPI without mutating either side."""
     results: list[audit_pb2.Finding] = []
@@ -283,3 +407,61 @@ def derive_registry_findings(repo: Path) -> list[audit_pb2.Finding]:
                 finding(code, evidence={**evidence, "registry_version": registry_version})
             )
     return results
+
+
+def inspect_release_remediation_plan(repo: Path, *, check_registry: bool = True) -> dict[str, object]:
+    """Produce a structured remediation plan for package version/registry/release drift."""
+    head_sha = _git(repo, "rev-parse", "HEAD")
+    local_findings = derive_release_findings(repo, head_sha)
+    reg_findings = derive_registry_findings(repo) if check_registry else []
+    all_findings = [*local_findings, *reg_findings]
+    candidates = package_candidates(repo)
+    py_candidate = next((c for c in candidates if c.ecosystem == "pypi"), None)
+    pkg_name = py_candidate.name if py_candidate else repo.name
+    local_ver = py_candidate.version if py_candidate else "0.1.0"
+    reg_ver = ""
+    for f in reg_findings:
+        if f.evidence.get("registry_version"):
+            reg_ver = f.evidence["registry_version"]
+            break
+
+    base_ver = local_ver
+    if reg_ver and _compare_versions(reg_ver, local_ver) > 0:
+        base_ver = reg_ver
+
+    codes = [f.code for f in all_findings]
+    needs_bump = any(
+        c in codes
+        for c in (
+            "PACKAGE_UNRELEASED_SOURCE_COMMITS",
+            "PACKAGE_LOCAL_VERSION_BEHIND_REGISTRY",
+            "PYTHON_VERSION_FILES_DESYNC",
+        )
+    )
+    target_ver = bump_patch_version(base_ver) if needs_bump else base_ver
+    governed = (repo / "project" / "new-ticket.sh").is_file()
+    needs_release = bool(all_findings)
+    return {
+        "repository": str(repo),
+        "package": pkg_name,
+        "local_version": local_ver,
+        "registry_version": reg_ver,
+        "target_version": target_ver,
+        "governed": governed,
+        "needs_release": needs_release,
+        "remediation_mode": (
+            "none"
+            if not needs_release
+            else ("governed-worktree" if governed else "planfile-goal")
+        ),
+        "finding_codes": codes,
+        "findings": [
+            {
+                "code": f.code,
+                "diagnostic_id": f.diagnostic_id,
+                "message": f.message,
+                "evidence": dict(f.evidence),
+            }
+            for f in all_findings
+        ],
+    }

@@ -418,6 +418,33 @@
       "message": "The public package registry could not be queried."
     },
     {
+      "id": "DIAGIT-REL-010",
+      "code": "PYTHON_VERSION_FILES_DESYNC",
+      "category": "release-state",
+      "severity": "ERROR",
+      "error_class": "integrity",
+      "retryable": false,
+      "message": "Declared Python version files (VERSION, pyproject.toml, __init__.py) are out of sync."
+    },
+    {
+      "id": "DIAGIT-REL-011",
+      "code": "PYPI_DIRECT_GIT_DEPENDENCY",
+      "category": "release-policy",
+      "severity": "ERROR",
+      "error_class": "policy",
+      "retryable": false,
+      "message": "Python package manifest declares direct git+ URL dependencies rejected by PyPI."
+    },
+    {
+      "id": "DIAGIT-REL-012",
+      "code": "PACKAGE_UNRELEASED_SOURCE_COMMITS",
+      "category": "release-state",
+      "severity": "WARNING",
+      "error_class": "state",
+      "retryable": false,
+      "message": "Repository contains source code commits since the latest release tag."
+    },
+    {
       "id": "DIAGIT-SKILL-001",
       "code": "STANDARD_CONFORMANCE_AUDIT_REQUIRED",
       "category": "skill-governance",
