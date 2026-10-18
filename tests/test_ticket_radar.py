@@ -203,3 +203,10 @@ tickets:
     assert fleet["blockers"]["requires_architectural_split"] == 1
     assert fleet["blockers"]["governed_primary_checkout"] == 1
 
+    from diagit.infrastructure.ticket_radar import inspect_repository_ticket_radar
+
+    single = inspect_repository_ticket_radar(repo)
+    assert "_counts" not in single
+    assert json.loads(json.dumps(single))["repository"] == "semcod/prefact"
+
+
