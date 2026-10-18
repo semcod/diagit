@@ -129,8 +129,72 @@ class TicketCounts:
         }
 
 
+SPLIT_TITLE_PREFIXES: tuple[str, ...] = (
+    "split large module:",
+    "split god module:",
+    "repair vallm validation findings",
+    "pytest collection timed out",
+    "fix package import path for pytest",
+    "address code smell: shotgun surgery",
+    "reduce cyclomatic complexity:",
+    "self-repair:",
+    "verify and merge pending dependency prs",
+    "code2llm refactor:",
+)
+
+
+def _has_valid_git_head(repo_path: Path) -> bool:
+    git_dir = repo_path / ".git"
+    if git_dir.is_file():
+        with contextlib.suppress(OSError):
+            raw = git_dir.read_text(encoding="utf-8").strip()
+            if raw.startswith("gitdir:"):
+                git_dir = (repo_path / raw.split(":", 1)[1].strip()).resolve()
+    if not git_dir.is_dir():
+        return False
+    head_file = git_dir / "HEAD"
+    if not head_file.is_file():
+        return True
+    with contextlib.suppress(OSError):
+        head_raw = head_file.read_text(encoding="utf-8").strip()
+        if head_raw.startswith("ref:"):
+            ref_name = head_raw.split(":", 1)[1].strip()
+            if not ref_name:
+                return False
+            if (git_dir / ref_name).is_file():
+                return True
+            packed = git_dir / "packed-refs"
+            return bool(packed.is_file() and ref_name in packed.read_text(encoding="utf-8", errors="ignore"))
+    return True
+
+
+def _is_architectural_split_ticket(ticket: dict[str, Any], labels: set[str], title_low: str) -> bool:
+    complexity = str(ticket.get("complexity") or "").strip().upper()
+    if (
+        complexity in {"XL", "XXL"}
+        or bool(ticket.get("split_recommended"))
+        or bool(labels & {"requires_architectural_split", "large-module", "god-module", "auto-health", "planning-only"})
+        or title_low.startswith(SPLIT_TITLE_PREFIXES)
+    ):
+        return True
+    if ("duplication" in labels and "duplicate class groups" in title_low) or "test-broken-code/" in title_low:
+        return True
+    return bool(
+        re.match(
+            r"^(?:refactor\s+\S+\s+to\s+resolve\s+(?:high\s+cyclomatic\s+complexity|code\s+duplication\s+hotspot|god-module\s+hotspot)|remove\s+\d+\s+duplicated\s+classes)",
+            title_low,
+        )
+    )
+
+
 def _classify_open_blocker(
-    ticket: dict[str, Any], *, is_governed_primary: bool, worktree_names: set[str], raw_status: str
+    ticket: dict[str, Any],
+    *,
+    is_governed_primary: bool,
+    worktree_names: set[str],
+    raw_status: str,
+    has_valid_git: bool = True,
+    closed_ids: set[str] | None = None,
 ) -> str | None:
     exec_obj = ticket.get("execution")
     exec_state = (
@@ -138,7 +202,7 @@ def _classify_open_blocker(
         if isinstance(exec_obj, dict)
         else str(ticket.get("execution_state") or "").strip().lower()
     )
-    if raw_status in BLOCKED_STATUSES or exec_state == "blocked":
+    if raw_status in BLOCKED_STATUSES or exec_state not in {"", "ready", "pending", "queued"}:
         return "execution_state_blocked"
     if isinstance(ticket.get("children"), list) and len(ticket["children"]) > 0:
         return "requires_operator_pipeline"
@@ -148,33 +212,55 @@ def _classify_open_blocker(
         if isinstance(exec_raw, dict)
         else str(exec_raw or "").strip().lower()
     )
+    exec_mode = str(exec_raw.get("mode") or "").strip().lower() if isinstance(exec_raw, dict) else ""
     owner = str(ticket.get("owner") or "").strip().lower()
     labels = {str(x).strip().lower() for x in (ticket.get("labels") or ticket.get("tags") or ()) if x}
     title_low = str(ticket.get("name") or ticket.get("title") or "").strip().lower()
+    src_obj = ticket.get("source")
+    src_tool = str(src_obj.get("tool") if isinstance(src_obj, dict) else (src_obj or "")).strip().lower()
     if (
         executor in {"human", "manual", "user"}
+        or exec_mode == "interactive"
         or "unresolved:human" in owner
-        or bool(labels & {"requires_human_input", "human-only"})
+        or bool(labels & {"requires_human_input", "human-only", "autonomy-frontier", "actor:human"})
+        or any(lbl.startswith(("waiting:", "needs-human")) for lbl in labels)
     ):
         return "requires_human_input"
-    if executor in {"operator", "pipeline", "ci", "github-actions"} or bool(
-        labels & {"requires_operator_pipeline", "operator-pipeline"}
+    if (
+        executor in {"operator", "pipeline", "ci", "github-actions"}
+        or bool(labels & {"requires_operator_pipeline", "operator-pipeline", "auto-pipeline"})
+        or {"bootstrap", "gates"} <= labels
+        or title_low.startswith("[operator]")
+        or src_tool == "koru-operator-pipeline"
+        or (
+            not (isinstance(exec_obj, dict) and exec_obj.get("queue"))
+            and (src_tool == "wup" or "auto-diag" in labels or title_low.startswith("[auto-diag]"))
+        )
     ):
         return "requires_operator_pipeline"
-    complexity = str(ticket.get("complexity") or "").strip().upper()
-    if (
-        complexity in {"XL", "XXL"}
-        or bool(ticket.get("split_recommended"))
-        or bool(labels & {"requires_architectural_split", "large-module", "god-module", "planning-only"})
-        or title_low.startswith(("split large module:", "split god module:"))
-    ):
+    if _is_architectural_split_ticket(ticket, labels, title_low):
         return "requires_architectural_split"
+    if not has_valid_git:
+        return "execution_state_blocked"
     if is_governed_primary:
         tid = str(ticket.get("id") or "").strip().lower()
         if not any(tid and tid in wt_name.lower() for wt_name in worktree_names):
             return "governed_primary_checkout"
     if not executor or executor not in {"llm", "koru", "subactor", "agent", "auto", "shell", "api"}:
         return "requires_human_input"
+    if (
+        isinstance(exec_raw, dict)
+        and exec_mode
+        and exec_mode not in {"automatic", "autonomous", "noninteractive"}
+    ):
+        return "requires_human_input"
+    if closed_ids is not None:
+        for dep_field in ("blocked_by", "depends_on"):
+            deps = ticket.get(dep_field)
+            if isinstance(deps, list):
+                for dep in deps:
+                    if isinstance(dep, str) and dep.strip() and dep.strip() not in closed_ids:
+                        return "execution_state_blocked"
     return None
 
 
@@ -231,7 +317,10 @@ def _load_yaml_tickets(yaml_path: Path) -> list[dict[str, Any]]:
 
 def inspect_repository_ticket_radar(repo_path: Path) -> dict[str, Any]:
     counts = TicketCounts()
-    is_governed = (repo_path / "project" / "new-ticket.sh").is_file() and (repo_path / ".governance").is_dir()
+    is_governed = (repo_path / ".governance" / "manifest.json").is_file() or (
+        (repo_path / "project" / "new-ticket.sh").is_file() and (repo_path / ".governance").is_dir()
+    )
+    has_valid_git = _has_valid_git_head(repo_path)
     wt_dir = repo_path / ".worktrees"
     worktree_names: set[str] = set()
     if wt_dir.is_dir():
@@ -245,14 +334,27 @@ def inspect_repository_ticket_radar(repo_path: Path) -> dict[str, Any]:
             counts.active_leases = sum(1 for p in leases_dir.glob("*.json") if p.is_file())
 
     seen_ids: set[str] = set()
+    closed_ids: set[str] = set()
     sprints_dir = repo_path / ".planfile" / "sprints"
     if sprints_dir.is_dir():
         yaml_files = sorted(
-            sprints_dir.glob("*.yaml"), key=lambda p: (0 if p.name == "current.yaml" else 1, p.name)
+            sprints_dir.glob("*.yaml"), key=lambda p: (0 if p.name.startswith("history") else 1, p.name)
         )
+        loaded_batches: list[tuple[bool, list[dict[str, Any]]]] = []
         for ypath in yaml_files:
             is_history = ypath.name.startswith("history")
-            for t in _load_yaml_tickets(ypath):
+            batch = _load_yaml_tickets(ypath)
+            loaded_batches.append((is_history, batch))
+            for t in batch:
+                tid = str(t.get("id") or t.get("title") or "").strip()
+                raw_status = str(t.get("status") or ("done" if is_history else "open")).strip().lower()
+                exec_obj = t.get("execution")
+                exec_done = isinstance(exec_obj, dict) and str(exec_obj.get("state") or "").strip().lower() == "done"
+                if tid and (is_history or raw_status in CLOSED_STATUSES or exec_done):
+                    closed_ids.add(tid)
+
+        for is_history, batch in loaded_batches:
+            for t in batch:
                 tid = str(t.get("id") or t.get("title") or "").strip()
                 if tid:
                     if tid in seen_ids:
@@ -260,14 +362,19 @@ def inspect_repository_ticket_radar(repo_path: Path) -> dict[str, Any]:
                     seen_ids.add(tid)
                 raw_status = str(t.get("status") or ("done" if is_history else "open")).strip().lower()
                 counts.total += 1
-                if is_history or raw_status in CLOSED_STATUSES:
+                if is_history or raw_status in CLOSED_STATUSES or (tid and tid in closed_ids):
                     counts.closed += 1
                 elif raw_status in ACTIVE_STATUSES:
                     counts.in_progress += 1
                 else:
                     counts.open += 1
                     blocker = _classify_open_blocker(
-                        t, is_governed_primary=is_governed, worktree_names=worktree_names, raw_status=raw_status
+                        t,
+                        is_governed_primary=is_governed,
+                        worktree_names=worktree_names,
+                        raw_status=raw_status,
+                        has_valid_git=has_valid_git,
+                        closed_ids=closed_ids,
                     )
                     if blocker is not None:
                         counts.blocked += 1

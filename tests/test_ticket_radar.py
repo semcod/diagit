@@ -152,3 +152,54 @@ def test_cli_fleet_ticket_radar_writes_output_dir(tmp_path: Path, capsys: Any) -
     assert (out_dir / "radar.md").is_file()
     assert (out_dir / "radar.svg").is_file()
     assert (out_dir / "radar.png").is_file()
+
+
+def test_history_deduplication_and_admissibility_blockers(tmp_path: Path) -> None:
+    repo = tmp_path / "semcod" / "prefact"
+    (repo / ".git").mkdir(parents=True)
+    (repo / ".governance").mkdir(parents=True)
+    (repo / ".governance" / "manifest.json").write_text("{}", encoding="utf-8")
+    sprints = repo / ".planfile" / "sprints"
+    sprints.mkdir(parents=True)
+    (sprints / "history-202610.yaml").write_text(
+        """
+tickets:
+  - id: PLF-015
+    title: Already completed in history
+    status: done
+    executor: llm
+""",
+        encoding="utf-8",
+    )
+    (sprints / "current.yaml").write_text(
+        """
+tickets:
+  - id: PLF-015
+    title: Stale open copy in current
+    status: open
+    executor: llm
+  - id: PLF-016
+    title: "[OPERATOR] Bootstrap pipeline"
+    status: open
+    executor: llm
+  - id: PLF-017
+    title: "Refactor foo.py to resolve high cyclomatic complexity"
+    status: open
+    executor: llm
+  - id: PLF-018
+    title: Governed primary checkout without worktree
+    status: open
+    executor: llm
+""",
+        encoding="utf-8",
+    )
+    report = build_fleet_ticket_radar(tmp_path)
+    fleet = report["fleet"]
+    assert fleet["total"] == 4
+    assert fleet["closed"] == 1  # PLF-015 deduplicated from history
+    assert fleet["open"] == 3
+    assert fleet["queued"] == 0
+    assert fleet["blockers"]["requires_operator_pipeline"] == 1
+    assert fleet["blockers"]["requires_architectural_split"] == 1
+    assert fleet["blockers"]["governed_primary_checkout"] == 1
+
