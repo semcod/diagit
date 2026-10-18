@@ -1,0 +1,26 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-065",
+  "summary": "Align ticket_radar admissibility and history deduplication with willops",
+  "workstream": "application",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P2",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-065/**",
+    "project/ticket-064/README.md",
+    "TODO.md",
+    "project/TICKETS.md",
+    "src/diagit/infrastructure/ticket_radar.py",
+    "tests/test_ticket_radar.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null
+}
