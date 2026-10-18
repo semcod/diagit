@@ -446,7 +446,6 @@ def inspect_repository_ticket_radar(repo_path: Path) -> dict[str, Any]:
         "path": str(repo_path),
         "governed": is_governed,
         **counts.to_dict(),
-        "_counts": counts,
     }
 
 
@@ -509,7 +508,17 @@ def build_fleet_ticket_radar(
     repo_reports: list[dict[str, Any]] = []
     for repo_dir in candidate_repos:
         rep = inspect_repository_ticket_radar(repo_dir)
-        rc: TicketCounts = rep.pop("_counts")
+        rc = TicketCounts(
+            total=int(rep.get("total", 0)),
+            open=int(rep.get("open", 0)),
+            queued=int(rep.get("queued", 0)),
+            in_progress=int(rep.get("in_progress", 0)),
+            blocked=int(rep.get("blocked", 0)),
+            closed=int(rep.get("closed", 0)),
+            active_worktrees=int(rep.get("active_worktrees", 0)),
+            active_leases=int(rep.get("active_leases", 0)),
+            blockers={k: int((rep.get("blockers") or {}).get(k, 0)) for k in BLOCKER_KEYS},
+        )
         if rc.total == 0 and rc.active_worktrees == 0 and rc.active_leases == 0:
             continue
         fleet_counts.add(rc)
