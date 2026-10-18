@@ -8,7 +8,10 @@ from pathlib import Path
 import pytest
 
 from diagit.cli import main
-from diagit.infrastructure.fleet_reconciler import FleetReconciler
+from diagit.infrastructure.fleet_reconciler import (
+    FleetReconciler,
+    clean_worktree_runtime_artifacts,
+)
 
 
 def _init_repo(path: Path) -> None:
@@ -81,3 +84,36 @@ def test_fleet_cli_reconcile_command(tmp_path: Path, capsys: pytest.CaptureFixtu
     captured = capsys.readouterr().out
     assert '"repositories_scanned": 1' in captured
     assert '"dry_run": true' in captured
+
+
+def test_clean_worktree_runtime_artifacts_removes_koru_log_planfile_drift_and_stale_lock(
+    tmp_path: Path,
+) -> None:
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    planfile_dir = repo / ".planfile" / "sprints"
+    planfile_dir.mkdir(parents=True, exist_ok=True)
+    (planfile_dir / "current.yaml.fast.json").write_text('{"v":1}\n', encoding="utf-8")
+    ticket_dir = repo / "project" / "ticket-001"
+    ticket_dir.mkdir(parents=True, exist_ok=True)
+    (ticket_dir / "intent.json").write_text(
+        '{"allowedPaths":["src/app.py","project/ticket-001/**"]}\n',
+        encoding="utf-8",
+    )
+    subprocess.run(["git", "-C", str(repo), "add", "-f", "."], check=True)
+    subprocess.run(["git", "-C", str(repo), "commit", "-m", "chore: setup"], check=True)
+
+    # Pollute worktree with koru.log.md, .planfile drift, and stale allocation lock
+    (ticket_dir / "koru.log.md").write_text("# koru log\n", encoding="utf-8")
+    (planfile_dir / "current.yaml.fast.json").write_text('{"v":2}\n', encoding="utf-8")
+    lock_dir = repo / ".git" / "new-project-ticket-allocation.lock"
+    lock_dir.mkdir(parents=True, exist_ok=True)
+
+    cleaned = clean_worktree_runtime_artifacts(repo, lock_max_age_seconds=0.0)
+    assert "stale_lock:.git/new-project-ticket-allocation.lock" in cleaned
+    assert "koru_log:project/ticket-001/koru.log.md" in cleaned
+    assert "planfile_drift:.planfile" in cleaned
+    assert not (ticket_dir / "koru.log.md").exists()
+    assert not lock_dir.exists()
+    assert (planfile_dir / "current.yaml.fast.json").read_text(encoding="utf-8") == '{"v":1}\n'
+

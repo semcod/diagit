@@ -11,8 +11,10 @@ import pytest
 from diagit.infrastructure.release_probe import (
     PackageCandidate,
     _registry_version,
+    bump_patch_version,
     derive_registry_findings,
     derive_release_findings,
+    inspect_release_remediation_plan,
     package_candidates,
 )
 
@@ -174,3 +176,38 @@ def test_registry_probe_bypasses_stale_shared_cache() -> None:
         )
     request = urlopen.call_args.args[0]
     assert request.get_header("Cache-control") == "no-cache"
+
+
+def test_python_release_findings_detect_desync_direct_git_and_unreleased_commits(fleet: Path) -> None:
+    repo = fleet / "example" / "demo"
+    (repo / "pyproject.toml").write_text(
+        '[project]\nname="demo-pkg"\nversion="0.2.0"\ndependencies=["foo @ git+https://github.com/org/foo.git"]\n',
+        encoding="utf-8",
+    )
+    (repo / "VERSION").write_text("0.1.9\n", encoding="utf-8")
+    pkg_dir = repo / "src" / "demo_pkg"
+    pkg_dir.mkdir(parents=True, exist_ok=True)
+    (pkg_dir / "__init__.py").write_text('__version__ = "0.2.0"\n', encoding="utf-8")
+    git(repo, "add", ".")
+    git(repo, "commit", "-m", "chore(release): bump version to 0.2.0")
+    git(repo, "tag", "v0.2.0")
+
+    # Add a post-release source commit without bumping version
+    (pkg_dir / "module.py").write_text("x = 1\n", encoding="utf-8")
+    git(repo, "add", ".")
+    git(repo, "commit", "-m", "feat: add module")
+
+    found_codes = codes(repo)
+    assert "PYTHON_VERSION_FILES_DESYNC" in found_codes
+    assert "PYPI_DIRECT_GIT_DEPENDENCY" in found_codes
+    assert "PACKAGE_UNRELEASED_SOURCE_COMMITS" in found_codes
+
+    with patch(
+        "diagit.infrastructure.release_probe._registry_version",
+        return_value=("published", "0.2.0"),
+    ):
+        plan = inspect_release_remediation_plan(repo, check_registry=True)
+    assert plan["needs_release"] is True
+    assert plan["target_version"] == "0.2.1"
+    assert bump_patch_version("0.2.0") == "0.2.1"
+

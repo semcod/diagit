@@ -7,9 +7,12 @@ creating GitHub pull requests, and removing cleanly merged worktrees.
 
 from __future__ import annotations
 
+import json
 import os
 import re
+import shutil
 import subprocess
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -53,6 +56,7 @@ class WorktreeDetail:
     ticket_status: str | None = None
     pr_url: str | None = None
     action_taken: str | None = None
+    cleaned_artifacts: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -86,6 +90,68 @@ def _run_cmd(cmd: list[str], cwd: Path, timeout: float = 60.0) -> tuple[int, str
 def _is_git_ancestor(repo: Path, commit: str, target: str) -> bool:
     code, _ = _run_cmd(["git", "merge-base", "--is-ancestor", commit, target], cwd=repo)
     return code == 0
+
+
+def _ticket_allows_planfile(worktree_path: Path) -> bool:
+    project_dir = worktree_path / "project"
+    if not project_dir.is_dir():
+        return False
+    for intent_path in sorted(project_dir.glob("ticket-*/intent.json")):
+        try:
+            payload = json.loads(intent_path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, json.JSONDecodeError):
+            continue
+        allowed = payload.get("allowedPaths")
+        if isinstance(allowed, list) and any(
+            isinstance(item, str) and item.startswith(".planfile") for item in allowed
+        ):
+            return True
+    return False
+
+
+def clean_worktree_runtime_artifacts(
+    worktree_path: Path, *, lock_max_age_seconds: float = 300.0
+) -> list[str]:
+    """Remove transient Koru/planfile runtime artifacts and stale ticket locks in a worktree."""
+    cleaned: list[str] = []
+    if not worktree_path.is_dir():
+        return cleaned
+
+    git_dir = worktree_path / ".git"
+    if git_dir.is_dir():
+        lock_dir = git_dir / "new-project-ticket-allocation.lock"
+        if lock_dir.is_dir():
+            try:
+                age = time.time() - lock_dir.stat().st_mtime
+                if age >= lock_max_age_seconds:
+                    shutil.rmtree(lock_dir, ignore_errors=True)
+                    cleaned.append("stale_lock:.git/new-project-ticket-allocation.lock")
+            except OSError:
+                pass
+
+    project_dir = worktree_path / "project"
+    if project_dir.is_dir():
+        for log_file in sorted(project_dir.glob("ticket-*/koru.log.md")):
+            if log_file.is_file():
+                try:
+                    rel = str(log_file.relative_to(worktree_path))
+                    log_file.unlink()
+                    cleaned.append(f"koru_log:{rel}")
+                except OSError:
+                    pass
+
+    planfile_dir = worktree_path / ".planfile"
+    if planfile_dir.is_dir() and not _ticket_allows_planfile(worktree_path):
+        code, status_out = _run_cmd(
+            ["git", "status", "--porcelain=v1", "--", ".planfile"],
+            cwd=worktree_path,
+        )
+        if code == 0 and status_out.strip():
+            _run_cmd(["git", "checkout", "HEAD", "--", ".planfile"], cwd=worktree_path)
+            _run_cmd(["git", "clean", "-fd", "--", ".planfile"], cwd=worktree_path)
+            cleaned.append("planfile_drift:.planfile")
+
+    return cleaned
 
 
 def _parse_ticket_status(worktree_path: Path) -> tuple[str | None, str | None]:
@@ -125,6 +191,9 @@ class FleetReconciler:
         result = RepositoryReconciliationResult(repository_path=repo)
         if not (repo / ".git").is_dir():
             return result
+
+        if not self.dry_run:
+            clean_worktree_runtime_artifacts(repo)
 
         # 1. Prune dead worktrees
         prune_cmd = ["git", "worktree", "prune", "--verbose", "--expire", "now"]
@@ -179,6 +248,10 @@ class FleetReconciler:
             present = wt_path.is_dir()
             is_main = branch in {"main", "master"} or wt_path == repo
 
+            cleaned_items: list[str] = []
+            if present and not is_main and not self.dry_run:
+                cleaned_items = clean_worktree_runtime_artifacts(wt_path)
+
             # Check dirty
             dirty = False
             if present:
@@ -224,6 +297,7 @@ class FleetReconciler:
                 unpushed_commits=unpushed,
                 active_ticket=ticket_id,
                 ticket_status=ticket_status,
+                cleaned_artifacts=cleaned_items,
             )
 
             # Auto publish or reconcile if safe
