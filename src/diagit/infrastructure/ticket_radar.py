@@ -478,19 +478,27 @@ def _read_willman_queue(db_path: Path | None) -> dict[str, int] | None:
 def build_fleet_ticket_radar(
     root: Path,
     *,
-    organizations: tuple[str, ...] = (),
-    repositories: tuple[str, ...] = (),
+    organizations: tuple[str, ...] | list[str] | None = (),
+    repositories: tuple[str, ...] | list[str] | None = (),
     willman_db: Path | None = None,
 ) -> dict[str, Any]:
     root = root.resolve()
-    org_filter = {o.strip().rstrip("/*") for o in organizations if o.strip()}
-    repo_filter = {r.strip() for r in repositories if r.strip()}
+    org_filter = {o.strip().rstrip("/*") for o in (organizations or ()) if o and o.strip()}
+    repo_filter = {r.strip() for r in (repositories or ()) if r and r.strip()}
     candidate_repos: list[Path] = []
     if (root / ".git").exists() and not org_filter:
         candidate_repos.append(root)
     else:
         for org_dir in sorted(root.iterdir(), key=lambda p: p.name):
             if not org_dir.is_dir() or org_dir.name.startswith(".") or org_dir.is_symlink():
+                continue
+            if (org_dir / ".git").exists() or (org_dir / ".planfile").exists() or (org_dir / "project").is_dir():
+                if org_filter and root.name not in org_filter and org_dir.name not in org_filter:
+                    continue
+                rel_id = f"{root.name}/{org_dir.name}"
+                if repo_filter and rel_id not in repo_filter and org_dir.name not in repo_filter:
+                    continue
+                candidate_repos.append(org_dir)
                 continue
             if org_filter and org_dir.name not in org_filter:
                 continue

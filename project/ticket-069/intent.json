@@ -1,0 +1,80 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-069",
+  "summary": "Support None organizations and single-org root in build_fleet_ticket_radar and release v0.12.6",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P1",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-069/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "src/diagit/infrastructure/ticket_radar.py",
+    "tests/test_ticket_radar.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "4a6a73bfd65cfb441ebb86bd679de454c158bb10",
+    "targetBranch": "main",
+    "outcome": "Allow build_fleet_ticket_radar to handle organizations=None, repositories=None, and single-organization root directories.",
+    "nonGoals": [
+      "No breaking changes to the ticket-backlog-radar/v1 schema."
+    ],
+    "complexity": "XS",
+    "estimatedMinutes": 10,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Normalize organizations and repositories with (organizations or ()) and (repositories or ()), and check if direct child directories of root are repositories.",
+      "components": [
+        {
+          "name": "ticket_radar",
+          "paths": [
+            "src/diagit/infrastructure/ticket_radar.py",
+            "tests/test_ticket_radar.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the ticket commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "pytest -q tests/test_ticket_radar.py"
+        ],
+        "evidence": "project/ticket-069/README.md"
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "./project/governance-check.sh"
+        ],
+        "evidence": "project/ticket-069/README.md"
+      }
+    ]
+  }
+}
