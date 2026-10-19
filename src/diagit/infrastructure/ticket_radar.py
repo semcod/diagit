@@ -132,10 +132,12 @@ class TicketCounts:
 SPLIT_TITLE_PREFIXES: tuple[str, ...] = (
     "split large module:",
     "split god module:",
+    "split oversized ",
     "repair vallm validation findings",
     "pytest collection timed out",
     "fix package import path for pytest",
     "address code smell: shotgun surgery",
+    "address code smell: god function:",
     "reduce cyclomatic complexity:",
     "self-repair:",
     "verify and merge pending dependency prs",
@@ -338,11 +340,12 @@ def inspect_repository_ticket_radar(repo_path: Path) -> dict[str, Any]:
     sprints_dir = repo_path / ".planfile" / "sprints"
     if sprints_dir.is_dir():
         yaml_files = sorted(
-            sprints_dir.glob("*.yaml"), key=lambda p: (0 if p.name.startswith("history") else 1, p.name)
+            sprints_dir.glob("*.yaml"),
+            key=lambda p: (0 if p.name in {"current.yaml", "backlog.yaml"} else 1, p.name),
         )
         loaded_batches: list[tuple[bool, list[dict[str, Any]]]] = []
         for ypath in yaml_files:
-            is_history = ypath.name.startswith("history")
+            is_history = ypath.name not in {"current.yaml", "backlog.yaml"}
             batch = _load_yaml_tickets(ypath)
             loaded_batches.append((is_history, batch))
             for t in batch:
@@ -350,7 +353,7 @@ def inspect_repository_ticket_radar(repo_path: Path) -> dict[str, Any]:
                 raw_status = str(t.get("status") or ("done" if is_history else "open")).strip().lower()
                 exec_obj = t.get("execution")
                 exec_done = isinstance(exec_obj, dict) and str(exec_obj.get("state") or "").strip().lower() == "done"
-                if tid and (is_history or raw_status in CLOSED_STATUSES or exec_done):
+                if tid and (raw_status in CLOSED_STATUSES or exec_done):
                     closed_ids.add(tid)
 
         for is_history, batch in loaded_batches:
@@ -492,6 +495,27 @@ def build_fleet_ticket_radar(
         for org_dir in sorted(root.iterdir(), key=lambda p: p.name):
             if not org_dir.is_dir() or org_dir.name.startswith(".") or org_dir.is_symlink():
                 continue
+            child_repos: list[Path] = []
+            with contextlib.suppress(OSError):
+                for repo_dir in sorted(org_dir.iterdir(), key=lambda p: p.name):
+                    if not repo_dir.is_dir() or repo_dir.name.startswith(".") or repo_dir.is_symlink():
+                        continue
+                    if (
+                        (repo_dir / ".git").exists()
+                        or (repo_dir / ".planfile").exists()
+                        or (repo_dir / "project" / "new-ticket.sh").is_file()
+                        or (repo_dir / ".governance" / "manifest.json").is_file()
+                    ):
+                        child_repos.append(repo_dir)
+            if child_repos:
+                if org_filter and org_dir.name not in org_filter:
+                    continue
+                for repo_dir in child_repos:
+                    rel_id = f"{org_dir.name}/{repo_dir.name}"
+                    if repo_filter and rel_id not in repo_filter and repo_dir.name not in repo_filter:
+                        continue
+                    candidate_repos.append(repo_dir)
+                continue
             if (org_dir / ".git").exists() or (org_dir / ".planfile").exists() or (org_dir / "project").is_dir():
                 if org_filter and root.name not in org_filter and org_dir.name not in org_filter:
                     continue
@@ -499,17 +523,6 @@ def build_fleet_ticket_radar(
                 if repo_filter and rel_id not in repo_filter and org_dir.name not in repo_filter:
                     continue
                 candidate_repos.append(org_dir)
-                continue
-            if org_filter and org_dir.name not in org_filter:
-                continue
-            for repo_dir in sorted(org_dir.iterdir(), key=lambda p: p.name):
-                if not repo_dir.is_dir() or repo_dir.name.startswith(".") or repo_dir.is_symlink():
-                    continue
-                rel_id = f"{org_dir.name}/{repo_dir.name}"
-                if repo_filter and rel_id not in repo_filter and repo_dir.name not in repo_filter:
-                    continue
-                if (repo_dir / ".git").exists() or (repo_dir / ".planfile").exists() or (repo_dir / "project").is_dir():
-                    candidate_repos.append(repo_dir)
 
     fleet_counts = TicketCounts()
     org_buckets: dict[str, TicketCounts] = {}

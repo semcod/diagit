@@ -215,4 +215,12 @@ tickets:
     assert org_root_report["repositories_with_tickets"] == 1
     assert org_root_report["repositories"][0]["repository"] == "semcod/prefact"
 
+    # Org directory containing a 'project' sub-repository or stray .planfile must still traverse child repos
+    (tmp_path / "semcod" / "project" / ".git").mkdir(parents=True)
+    (tmp_path / "semcod" / ".planfile").mkdir(parents=True)
+    multi_org_report = build_fleet_ticket_radar(tmp_path, organizations=("semcod",))
+    assert multi_org_report["repositories_with_tickets"] == 1
+    assert multi_org_report["repositories"][0]["repository"] == "semcod/prefact"
+
+
 
