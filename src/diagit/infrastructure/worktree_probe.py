@@ -15,6 +15,7 @@ import json
 import os
 import re
 import subprocess
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -54,11 +55,17 @@ class WorktreeEntry:
     writer: bool
 
 
-def _git(repo: Path, *args: str) -> tuple[int, str]:
+def _git(
+    repo: Path, *args: str, extra_env: dict[str, str] | None = None
+) -> tuple[int, str]:
     environment = {k: v for k, v in os.environ.items() if k not in _GIT_SCOPE_ENV}
+    environment["GIT_OPTIONAL_LOCKS"] = "0"
+    environment["GIT_NO_LAZY_FETCH"] = "1"
+    if extra_env:
+        environment.update(extra_env)
     try:
         result = subprocess.run(
-            ("git", "-C", str(repo), *args),
+            ("git", "--no-optional-locks", "-C", str(repo), *args),
             check=False, capture_output=True, text=True, timeout=60,
             env=environment,
         )
@@ -135,7 +142,23 @@ def merge_conflicts(repo: Path, left: str, right: str) -> tuple[str, ...] | None
     shares every path with its own ancestor. The in-memory merge is the ground
     truth; older git without --write-tree returns None.
     """
-    code, text = _git(repo, "merge-tree", "--write-tree", "--name-only", left, right)
+    common_dir = _out(repo, "rev-parse", "--path-format=absolute", "--git-common-dir").strip()
+    if not common_dir:
+        return None
+    real_objects = Path(common_dir) / "objects"
+    with tempfile.TemporaryDirectory(prefix="diagit-merge-tree-") as temp_objects:
+        code, text = _git(
+            repo,
+            "merge-tree",
+            "--write-tree",
+            "--name-only",
+            left,
+            right,
+            extra_env={
+                "GIT_OBJECT_DIRECTORY": temp_objects,
+                "GIT_ALTERNATE_OBJECT_DIRECTORIES": str(real_objects),
+            },
+        )
     if code == 0:
         return ()
     if code != 1:
