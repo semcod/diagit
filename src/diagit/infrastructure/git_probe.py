@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import fnmatch
 import json
+import os
 import re
+import shlex
+import stat
 import subprocess
 from pathlib import Path
 
@@ -54,26 +57,85 @@ class GitProbeError(RuntimeError):
     """A repository could not be observed safely."""
 
 
-def discover_repositories(
+class RootAdmissionError(ValueError):
+    """Typed failure to establish audit coverage before recording a run."""
+
+    def __init__(self, code: str, path: Path) -> None:
+        self.code = code
+        self.path = path
+        super().__init__(f"{code}: {path}")
+
+
+def canonical_fleet_invocation(repository: Path) -> str:
+    """Quote a checkout's parent layout as a runnable fleet selector."""
+    return shlex.join([
+        "diagit", "audit", "--root", str(repository.parent.parent),
+        "--layout", "fleet", "--repository", f"{repository.parent.name}/{repository.name}",
+    ])
+
+
+def admit_audit_repositories(
     root: Path,
     organizations: tuple[str, ...] = (),
     repositories: tuple[str, ...] = (),
     excluded_repositories: tuple[str, ...] = (),
     layout: str = "auto",
 ) -> list[Path]:
+    """Admit readable containers and validate selected, known Git markers."""
+    candidates = discover_repositories(
+        root, organizations, repositories, excluded_repositories, layout, strict=True,
+    )
+    for candidate in candidates:
+        _visible_directories(candidate, strict=True)
+        # Unknown marker access is an existing per-repository PROBE_FAILED
+        # observation, rather than evidence that the repository is absent.
+        if _git_marker_status(candidate) is None:
+            continue
+        try:
+            top = _git(candidate, "rev-parse", "--show-toplevel")
+        except (GitProbeError, subprocess.SubprocessError):
+            raise RootAdmissionError("invalid_git_root", candidate) from None
+        except OSError:
+            raise RootAdmissionError("unreadable_root", candidate) from None
+        if Path(top).resolve() != candidate.resolve():
+            raise RootAdmissionError("invalid_git_root", candidate)
+    return candidates
+
+
+def discover_repositories(
+    root: Path,
+    organizations: tuple[str, ...] = (),
+    repositories: tuple[str, ...] = (),
+    excluded_repositories: tuple[str, ...] = (),
+    layout: str = "auto",
+    *,
+    strict: bool = False,
+) -> list[Path]:
     """Discover Git worktrees below either a fleet root or an organization root."""
     if layout not in {"auto", "fleet", "organization"}:
         raise ValueError(f"repository layout must be auto, fleet, or organization: {layout}")
     root = root.expanduser().resolve()
     try:
-        root_is_directory = root.is_dir()
+        root_mode = root.stat().st_mode
+    except FileNotFoundError:
+        raise RootAdmissionError("missing_root", root) from None
     except OSError:
-        root_is_directory = False
-    if not root_is_directory:
-        raise ValueError(f"audit root is not a directory: {root}")
+        raise RootAdmissionError("unreadable_root", root) from None
+    if not stat.S_ISDIR(root_mode):
+        raise RootAdmissionError("invalid_root", root)
+    root_marker = _git_marker_status(root)
+    if strict and root_marker is None:
+        raise RootAdmissionError("unreadable_root", root)
+    if strict and root_marker:
+        try:
+            _git(root, "rev-parse", "--show-toplevel")
+        except (GitProbeError, subprocess.SubprocessError):
+            raise RootAdmissionError("invalid_git_root", root) from None
+        if layout == "auto":
+            raise RootAdmissionError("unsupported_root", root)
 
     allowed = set(organizations)
-    children = _visible_directories(root)
+    children = _visible_directories(root, strict=strict)
     direct_marker_status = {
         candidate: _git_marker_status(candidate)
         for candidate in children
@@ -86,7 +148,7 @@ def discover_repositories(
     for owner in children:
         if owner in direct_candidate_set or (allowed and owner.name not in allowed):
             continue
-        nested_directories.extend(_visible_directories(owner))
+        nested_directories.extend(_visible_directories(owner, strict=strict))
 
     # An organization directory can itself be a repository. Treating that as
     # "this is one repository, stop here" hides every repository inside it: in
@@ -100,8 +162,8 @@ def discover_repositories(
     shadowed_directories = [
         child
         for owner in direct_candidates
-        if not (allowed and owner.name not in allowed)
-        for child in _visible_directories(owner)
+        if layout != "organization" and not (allowed and owner.name not in allowed)
+        for child in _visible_directories(owner, strict=strict)
         if _git_marker_status(child) is not False
     ]
 
@@ -127,12 +189,16 @@ def discover_repositories(
     else:
         organization_root = len(direct_candidates) > len(nested_directories)
     if organization_root:
+        if allowed and root.name not in allowed:
+            selected_direct = []
+        if strict and root_marker and not selected_direct:
+            raise RootAdmissionError("unsupported_root", root)
         return selected_direct
     grouped = [
         child
         for grouping in nested_directories
         if grouping.name in _GROUPING_DIRECTORY_NAMES and _git_marker_status(grouping) is False
-        for child in _visible_directories(grouping)
+        for child in _visible_directories(grouping, strict=strict)
         if child.name not in _IGNORED_GROUP_NAMES
     ]
     selected_grouped = [
@@ -146,13 +212,18 @@ def discover_repositories(
         for candidate in shadowed_directories
         if _repository_selected(candidate, root, repositories, excluded_repositories)
     ]
-    return sorted({*selected_nested, *selected_grouped, *selected_shadowed})
+    selected = sorted({*selected_nested, *selected_grouped, *selected_shadowed})
+    if strict and root_marker and not selected:
+        raise RootAdmissionError("unsupported_root", root)
+    return selected
 
 
-def _visible_directories(parent: Path) -> list[Path]:
+def _visible_directories(parent: Path, *, strict: bool = False) -> list[Path]:
     try:
         children = list(parent.iterdir())
     except OSError:
+        if strict:
+            raise RootAdmissionError("unreadable_root", parent) from None
         return []
     visible: list[Path] = []
     for child in children:
@@ -160,6 +231,8 @@ def _visible_directories(parent: Path) -> list[Path]:
             if child.name.startswith(".") or child.is_symlink() or not child.is_dir():
                 continue
         except OSError:
+            if strict:
+                raise RootAdmissionError("unreadable_root", child) from None
             continue
         visible.append(child)
     return sorted(visible)
@@ -200,11 +273,12 @@ def repository_identifier(repo: Path, root: Path) -> str:
 
 def _git(repo: Path, *args: str, allow_failure: bool = False) -> str:
     result = subprocess.run(
-        ("git", "-C", str(repo), *args),
+        ("git", "--no-optional-locks", "-C", str(repo), *args),
         check=False,
         capture_output=True,
         text=True,
         timeout=10,
+        env={**os.environ, "GIT_OPTIONAL_LOCKS": "0", "GIT_NO_LAZY_FETCH": "1"},
     )
     if result.returncode and not allow_failure:
         detail = result.stderr.strip()[:500] or f"exit {result.returncode}"
