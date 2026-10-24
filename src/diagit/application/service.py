@@ -17,6 +17,9 @@ from diagit.infrastructure.event_store import EventStore
 from diagit.infrastructure.fleet_probe import apply_fleet_findings
 from diagit.infrastructure.git_probe import (
     GitProbeError,
+    RootAdmissionError,
+    admit_audit_repositories,
+    canonical_fleet_invocation,
     checkout_metadata,
     discover_repositories,
     inspect_repository,
@@ -156,18 +159,38 @@ class AuditService:
         started = time.monotonic()
         run_id = str(uuid.uuid4())
         root = command.root.expanduser().resolve()
+        context = {
+            "root": str(root),
+            "layout": command.layout,
+            "organizations": list(command.organizations),
+            "repositories": list(command.repositories),
+            "excluded_repositories": list(command.excluded_repositories),
+            "repository_count": 0,
+        }
+        try:
+            repositories = admit_audit_repositories(
+                root, command.organizations, command.repositories,
+                command.excluded_repositories, command.layout,
+            )
+        except RootAdmissionError as error:
+            result = {**context, "status": "failed", "code": error.code, "path": str(error.path)}
+            if error.code == "unsupported_root":
+                result["canonical_invocation"] = canonical_fleet_invocation(root)
+            return result
+        if not repositories:
+            filtered = bool(
+                command.organizations or command.repositories or command.excluded_repositories
+            )
+            return {
+                **context,
+                "status": "empty_selection" if filtered else "failed",
+                "code": "empty_selection" if filtered else "zero_coverage",
+            }
         start_event = audit_pb2.AuditEvent(
             stream_id=run_id,
             run_started=audit_pb2.AuditRunStarted(run_id=run_id, root=str(root)),
         )
         self.projection.apply(self.store.append([start_event]))
-        repositories = discover_repositories(
-            root,
-            command.organizations,
-            command.repositories,
-            command.excluded_repositories,
-            command.layout,
-        )
         snapshots: list[audit_pb2.RepositorySnapshot] = []
         checkout_metadata_by_path: dict[str, tuple[str, bool]] = {}
         with ThreadPoolExecutor(max_workers=max(1, command.workers)) as pool:
