@@ -5,7 +5,10 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import signal
 import sys
+import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -135,6 +138,18 @@ def _parser() -> argparse.ArgumentParser:
         "--fail-on-error",
         action="store_true",
         help="exit with status 1 if any SEVERITY_ERROR findings are discovered",
+    )
+    audit.add_argument(
+        "--budget-seconds",
+        dest="budget_seconds",
+        default=None,
+        help="overall monotonic deadline in seconds for discovery, probing, and post-processing",
+    )
+    audit.add_argument(
+        "--resume",
+        dest="resume",
+        default=None,
+        help="resume an incomplete audit from a persisted <run_id>:<digest> cursor",
     )
     watch = subparsers.add_parser(
         "watch", help="repeat audits and prepare deduplicated repair plans"
@@ -327,26 +342,117 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _coerce_budget_seconds(raw: float | str | None) -> float | None:
+    if raw is None:
+        return None
+    try:
+        return float(raw)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("budget_seconds must be a finite positive number") from exc
+
+
 def _dispatch(
     service: AuditService, args: argparse.Namespace
 ) -> dict[str, Any] | list[dict[str, Any]] | None:
     if args.command == "audit":
-        audit_result = service.execute(
-            AuditFleet(
-                root=args.root,
-                workers=args.workers,
-                organizations=tuple(args.organizations or ()),
-                repositories=tuple(args.repositories or ()),
-                excluded_repositories=tuple(args.excluded_repositories or ()),
-                check_registries=args.check_registries,
-                layout=args.layout,
-                inventories=tuple(args.inventories or ()),
+        try:
+            budget_seconds = _coerce_budget_seconds(getattr(args, "budget_seconds", None))
+        except ValueError as exc:
+            return {
+                "status": "failed",
+                "incomplete": False,
+                "code": "invalid_budget",
+                "message": str(exc),
+            }
+        resume_cursor = getattr(args, "resume", None)
+        cancel_event = threading.Event()
+        previous_handlers: dict[signal.Signals, Any] = {}
+        if threading.current_thread() is threading.main_thread():
+            def _handle_cancel(_signum: int, _frame: Any) -> None:
+                cancel_event.set()
+
+            for sig in (signal.SIGINT, signal.SIGTERM):
+                try:
+                    previous_handlers[sig] = signal.getsignal(sig)
+                    signal.signal(sig, _handle_cancel)
+                except (OSError, ValueError):
+                    pass
+
+        last_progress_at = 0.0
+
+        def _emit_progress(completed: int, total: int, repo_id: str) -> None:
+            nonlocal last_progress_at
+            now = time.monotonic()
+            if last_progress_at == 0.0 or (now - last_progress_at) >= 1.0:
+                last_progress_at = now
+                print(
+                    f"diagit: audit progress {completed}/{total} ({repo_id})",
+                    file=sys.stderr,
+                    flush=True,
+                )
+
+        try:
+            audit_result = service.execute(
+                AuditFleet(
+                    root=args.root,
+                    workers=args.workers,
+                    organizations=tuple(args.organizations or ()),
+                    repositories=tuple(args.repositories or ()),
+                    excluded_repositories=tuple(args.excluded_repositories or ()),
+                    check_registries=args.check_registries,
+                    layout=args.layout,
+                    inventories=tuple(args.inventories or ()),
+                ),
+                progress=_emit_progress
+                if (budget_seconds is not None or resume_cursor is not None)
+                else None,
+                budget_seconds=budget_seconds,
+                resume=resume_cursor,
+                cancel_event=cancel_event,
             )
-        )
-        if getattr(args, "findings", False) or getattr(args, "severity", None) is not None:
-            findings_data = service.query(Findings(code=None, severity=args.severity, limit=1000, offset=0))
-            if isinstance(audit_result, dict):
-                audit_result["findings"] = findings_data
+        except ValueError as exc:
+            code = "invalid_budget" if "budget_seconds" in str(exc) else "invalid_argument"
+            return {
+                "status": "failed",
+                "incomplete": False,
+                "code": code,
+                "message": str(exc),
+            }
+        finally:
+            for sig, handler in previous_handlers.items():
+                try:
+                    signal.signal(sig, handler)
+                except (OSError, ValueError):
+                    pass
+
+        if isinstance(audit_result, dict) and (
+            getattr(args, "findings", False) or getattr(args, "severity", None) is not None
+        ):
+            findings_data, findings_total, findings_truncated = service.run_findings(
+                audit_result.get("run_id"),
+                code=None,
+                severity=args.severity,
+                limit=1000,
+                offset=0,
+            )
+            audit_result["findings"] = findings_data
+            audit_result["findings_total"] = findings_total
+            audit_result["findings_truncated"] = findings_truncated
+            if findings_truncated:
+                print(
+                    f"diagit: showing {len(findings_data)} of {findings_total} findings"
+                    " (--limit up to 1000, --offset to page, --code/--severity to filter)",
+                    file=sys.stderr,
+                )
+        if isinstance(audit_result, dict) and getattr(args, "fail_on_error", False):
+            err_rows, _, _ = service.run_findings(
+                audit_result.get("run_id"),
+                code=None,
+                severity="SEVERITY_ERROR",
+                limit=1,
+                offset=0,
+            )
+            audit_result["_has_severity_error"] = bool(err_rows)
         return audit_result
     if args.command == "worktrees":
         return service.execute(
@@ -655,17 +761,25 @@ def main(argv: list[str] | None = None) -> int:
     if result is None:
         print(json.dumps({"status": "not_found"}, sort_keys=True))
         return 4
+    has_severity_error = False
+    if isinstance(result, dict) and "_has_severity_error" in result:
+        has_severity_error = bool(result.pop("_has_severity_error"))
     print(json.dumps(result, indent=2, sort_keys=True))
     if getattr(args, "fail_on_error", False):
+        if has_severity_error:
+            return 1
         findings_check = result.get("findings") if isinstance(result, dict) else None
-        if findings_check is None:
-            audit_service = AuditService(args.state_dir)
-            try:
-                findings_check = audit_service.query(Findings(code=None, severity="SEVERITY_ERROR", limit=1, offset=0))
-            finally:
-                audit_service.close()
         if findings_check is not None and any(
             isinstance(f, dict) and f.get("severity") == "SEVERITY_ERROR" for f in findings_check
         ):
             return 1
-    return 1 if isinstance(result, dict) and result.get("status") == "failed" else 0
+    if isinstance(result, dict) and (
+        result.get("status") in {"failed", "incomplete", "cancelled"}
+        or bool(result.get("incomplete"))
+    ):
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
