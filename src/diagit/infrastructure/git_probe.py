@@ -5,11 +5,17 @@ from __future__ import annotations
 import fnmatch
 import json
 import os
+import pickle
 import re
+import select
 import shlex
+import signal
 import stat
 import subprocess
+import time
+from collections.abc import Callable, Sequence
 from pathlib import Path
+from typing import Any, TypeVar
 
 from diagit.domain import derive_findings, finding
 from diagit.infrastructure.release_probe import derive_registry_findings, derive_release_findings
@@ -57,6 +63,14 @@ class GitProbeError(RuntimeError):
     """A repository could not be observed safely."""
 
 
+class ProbeTimeoutError(GitProbeError):
+    """A bounded probe or phase exceeded its monotonic deadline."""
+
+
+class ProbeCancelledError(GitProbeError):
+    """A probe or phase was interrupted by a cancellation signal."""
+
+
 class RootAdmissionError(ValueError):
     """Typed failure to establish audit coverage before recording a run."""
 
@@ -65,6 +79,292 @@ class RootAdmissionError(ValueError):
         self.path = path
         super().__init__(f"{code}: {path}")
 
+    def __reduce__(self) -> tuple[type[RootAdmissionError], tuple[str, Path]]:
+        return (self.__class__, (self.code, self.path))
+
+
+_T = TypeVar("_T")
+
+
+def _is_cancelled(cancel_event: Any) -> bool:
+    if cancel_event is None:
+        return False
+    if callable(cancel_event):
+        return bool(cancel_event())
+    is_set = getattr(cancel_event, "is_set", None)
+    return bool(is_set()) if callable(is_set) else bool(cancel_event)
+
+
+def _read_all_fd(fd: int) -> bytes:
+    chunks: list[bytes] = []
+    while True:
+        try:
+            chunk = os.read(fd, 65536)
+        except OSError:
+            break
+        if not chunk:
+            break
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+def _terminate_process_groups(pids: Sequence[int], grace_seconds: float = 0.05) -> None:
+    remaining: set[int] = set()
+    for pid in pids:
+        try:
+            wpid, _ = os.waitpid(pid, os.WNOHANG)
+            if wpid == pid:
+                continue
+        except ChildProcessError:
+            continue
+        remaining.add(pid)
+        try:
+            os.killpg(pid, signal.SIGTERM)
+        except (ProcessLookupError, PermissionError):
+            pass
+    if not remaining:
+        return
+    wait_until = time.monotonic() + grace_seconds
+    while remaining and time.monotonic() < wait_until:
+        for pid in list(remaining):
+            try:
+                wpid, _ = os.waitpid(pid, os.WNOHANG)
+                if wpid == pid:
+                    remaining.discard(pid)
+            except ChildProcessError:
+                remaining.discard(pid)
+        if remaining:
+            time.sleep(0.005)
+    for pid in list(remaining):
+        try:
+            os.killpg(pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+        try:
+            os.waitpid(pid, 0)
+        except ChildProcessError:
+            pass
+
+
+def _spawn_process_group_worker(
+    fn: Callable[..., _T], *args: Any, **kwargs: Any
+) -> tuple[int, int]:
+    read_fd, write_fd = os.pipe()
+    pid = os.fork()
+    if pid == 0:
+        try:
+            os.close(read_fd)
+            try:
+                os.setpgid(0, 0)
+            except OSError:
+                pass
+            signal.signal(signal.SIGINT, signal.SIG_DFL)
+            signal.signal(signal.SIGTERM, signal.SIG_DFL)
+            try:
+                value = fn(*args, **kwargs)
+                payload = pickle.dumps((True, value), protocol=pickle.HIGHEST_PROTOCOL)
+            except BaseException as exc:  # noqa: BLE001
+                try:
+                    payload = pickle.dumps((False, exc), protocol=pickle.HIGHEST_PROTOCOL)
+                except BaseException:  # noqa: BLE001
+                    payload = pickle.dumps(
+                        (False, GitProbeError(f"{type(exc).__name__}: {exc}")),
+                        protocol=pickle.HIGHEST_PROTOCOL,
+                    )
+            view = memoryview(payload)
+            while view:
+                written = os.write(write_fd, view)
+                view = view[written:]
+        except BaseException:  # noqa: BLE001, S110
+            pass
+        finally:
+            try:
+                os.close(write_fd)
+            except OSError:
+                pass
+            os._exit(0)
+    try:
+        os.setpgid(pid, pid)
+    except OSError:
+        pass
+    os.close(write_fd)
+    return pid, read_fd
+
+
+def run_in_process_group(
+    fn: Callable[..., _T],
+    *args: Any,
+    deadline: float | None = None,
+    cancel_event: Any = None,
+    **kwargs: Any,
+) -> _T:
+    """Run ``fn`` in an audit-owned POSIX process group when bounded or cancellable."""
+    if deadline is None and cancel_event is None:
+        return fn(*args, **kwargs)
+    if _is_cancelled(cancel_event):
+        raise ProbeCancelledError("audit cancelled before phase start")
+    if deadline is not None and time.monotonic() >= deadline:
+        raise ProbeTimeoutError("audit deadline exceeded before phase start")
+    pid, read_fd = _spawn_process_group_worker(fn, *args, **kwargs)
+    chunks: list[bytes] = []
+    try:
+        while True:
+            if _is_cancelled(cancel_event):
+                _terminate_process_groups((pid,))
+                raise ProbeCancelledError("audit cancelled during phase")
+            now = time.monotonic()
+            if deadline is not None and now >= deadline:
+                _terminate_process_groups((pid,))
+                raise ProbeTimeoutError("audit deadline exceeded during phase")
+            wait_s = 0.02 if deadline is None else max(0.0, min(0.02, deadline - now))
+            ready, _, _ = select.select([read_fd], [], [], wait_s)
+            if ready:
+                chunk = os.read(read_fd, 65536)
+                if chunk:
+                    chunks.append(chunk)
+                    continue
+                break
+        try:
+            os.waitpid(pid, 0)
+        except ChildProcessError:
+            pass
+    finally:
+        try:
+            os.close(read_fd)
+        except OSError:
+            pass
+        _terminate_process_groups((pid,))
+    raw = b"".join(chunks)
+    if not raw:
+        if _is_cancelled(cancel_event):
+            raise ProbeCancelledError("audit worker terminated by cancellation")
+        raise ProbeTimeoutError("audit worker terminated without payload")
+    ok, value = pickle.loads(raw)
+    if ok:
+        return value  # type: ignore[no-any-return]
+    raise value
+
+
+def run_pool_in_process_groups(
+    items: Sequence[_T],
+    worker_fn: Callable[[_T], Any],
+    *,
+    max_workers: int,
+    deadline: float | None = None,
+    cancel_event: Any = None,
+    on_result: Callable[[_T, str, Any, int], None] | None = None,
+) -> tuple[str, list[_T]]:
+    """Supervise up to ``max_workers`` concurrent process-group workers under one deadline.
+
+    ``on_result(item, outcome, payload_or_exc, duration_ms)`` is called in the parent as
+    each worker finishes or is terminated (`outcome` in `{"completed", "failed", "timed_out", "cancelled"}`).
+    Returns `(stop_reason, unstarted_items)` where `stop_reason` is `"complete"`, `"timed_out"`, or `"cancelled"`.
+    """
+    queue = list(items)
+    idx = 0
+    limit = max(1, int(max_workers))
+    # fd -> (pid, item, started_monotonic, buffer_list)
+    active: dict[int, tuple[int, _T, float, list[bytes]]] = {}
+    stop_reason = "complete"
+
+    def _finish_fd(fd: int) -> None:
+        pid, item, started_at, buf = active.pop(fd)
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+        try:
+            os.waitpid(pid, 0)
+        except ChildProcessError:
+            pass
+        elapsed_ms = max(0, round((time.monotonic() - started_at) * 1000))
+        raw = b"".join(buf)
+        if not raw:
+            outcome = "cancelled" if _is_cancelled(cancel_event) else "timed_out"
+            if on_result is not None:
+                on_result(item, outcome, None, elapsed_ms)
+            return
+        ok, payload = pickle.loads(raw)
+        if on_result is not None:
+            on_result(item, "completed" if ok else "failed", payload, elapsed_ms)
+
+    try:
+        while idx < len(queue) or active:
+            if _is_cancelled(cancel_event):
+                stop_reason = "cancelled"
+                break
+            now = time.monotonic()
+            if deadline is not None and now >= deadline:
+                stop_reason = "timed_out"
+                break
+            while len(active) < limit and idx < len(queue):
+                if _is_cancelled(cancel_event):
+                    stop_reason = "cancelled"
+                    break
+                if deadline is not None and time.monotonic() >= deadline:
+                    stop_reason = "timed_out"
+                    break
+                item = queue[idx]
+                idx += 1
+                started_at = time.monotonic()
+                pid, rfd = _spawn_process_group_worker(worker_fn, item)
+                active[rfd] = (pid, item, started_at, [])
+            if stop_reason != "complete" or not active:
+                if stop_reason != "complete":
+                    break
+                continue
+            now = time.monotonic()
+            wait_s = 0.02 if deadline is None else max(0.0, min(0.02, deadline - now))
+            ready, _, _ = select.select(list(active.keys()), [], [], wait_s)
+            for fd in ready:
+                try:
+                    chunk = os.read(fd, 65536)
+                except OSError:
+                    chunk = b""
+                if chunk:
+                    active[fd][3].append(chunk)
+                else:
+                    _finish_fd(fd)
+        # Drain any workers that already closed their write pipe before termination
+        if active:
+            ready_now, _, _ = select.select(list(active.keys()), [], [], 0.0)
+            for fd in list(ready_now):
+                if fd not in active:
+                    continue
+                rest = _read_all_fd(fd)
+                if rest:
+                    active[fd][3].append(rest)
+                if active[fd][3]:
+                    _finish_fd(fd)
+        if active:
+            interrupted = list(active.items())
+            active.clear()
+            pids = [entry[0] for _, entry in interrupted]
+            for fd, _ in interrupted:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+            _terminate_process_groups(pids)
+            term_outcome = "cancelled" if stop_reason == "cancelled" else "timed_out"
+            now_end = time.monotonic()
+            for _, (_, item, started_at, _) in interrupted:
+                elapsed_ms = max(0, round((now_end - started_at) * 1000))
+                if on_result is not None:
+                    on_result(item, term_outcome, None, elapsed_ms)
+    finally:
+        if active:
+            pids = [entry[0] for entry in active.values()]
+            for fd in list(active.keys()):
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+            active.clear()
+            _terminate_process_groups(pids)
+
+    return stop_reason, queue[idx:]
+
 
 def canonical_fleet_invocation(repository: Path) -> str:
     """Quote a checkout's parent layout as a runnable fleet selector."""
@@ -72,6 +372,23 @@ def canonical_fleet_invocation(repository: Path) -> str:
         "diagit", "audit", "--root", str(repository.parent.parent),
         "--layout", "fleet", "--repository", f"{repository.parent.name}/{repository.name}",
     ])
+
+
+def admit_repository_candidate(candidate: Path) -> None:
+    """Validate one discovered repository candidate's readability and Git marker."""
+    _visible_directories(candidate, strict=True)
+    # Unknown marker access is an existing per-repository PROBE_FAILED
+    # observation, rather than evidence that the repository is absent.
+    if _git_marker_status(candidate) is None:
+        return
+    try:
+        top = _git(candidate, "rev-parse", "--show-toplevel")
+    except (GitProbeError, subprocess.SubprocessError):
+        raise RootAdmissionError("invalid_git_root", candidate) from None
+    except OSError:
+        raise RootAdmissionError("unreadable_root", candidate) from None
+    if Path(top).resolve() != candidate.resolve():
+        raise RootAdmissionError("invalid_git_root", candidate)
 
 
 def admit_audit_repositories(
@@ -86,19 +403,7 @@ def admit_audit_repositories(
         root, organizations, repositories, excluded_repositories, layout, strict=True,
     )
     for candidate in candidates:
-        _visible_directories(candidate, strict=True)
-        # Unknown marker access is an existing per-repository PROBE_FAILED
-        # observation, rather than evidence that the repository is absent.
-        if _git_marker_status(candidate) is None:
-            continue
-        try:
-            top = _git(candidate, "rev-parse", "--show-toplevel")
-        except (GitProbeError, subprocess.SubprocessError):
-            raise RootAdmissionError("invalid_git_root", candidate) from None
-        except OSError:
-            raise RootAdmissionError("unreadable_root", candidate) from None
-        if Path(top).resolve() != candidate.resolve():
-            raise RootAdmissionError("invalid_git_root", candidate)
+        admit_repository_candidate(candidate)
     return candidates
 
 
