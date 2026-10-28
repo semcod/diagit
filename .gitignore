@@ -26,3 +26,6 @@ worktrees/
 
 # Immutable external DSL validator checked out by CI
 /vendor/wellmanifest-dsl/
+
+# Repository-local worktrees and operational state
+*.egg

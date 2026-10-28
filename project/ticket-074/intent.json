@@ -1,0 +1,122 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-074",
+  "summary": "Adopt wellmanifest/new-project 0.20.38 protected delivery policy",
+  "workstream": "governance",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    ".aider.conf.yml",
+    ".cursor/**",
+    ".gitattributes",
+    ".githooks/**",
+    ".github/**",
+    ".gitignore",
+    ".governance/**",
+    ".subactor/**",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "GEMINI.md",
+    "project.bat",
+    "project.sh",
+    "project/TICKETS.md",
+    "project/governance-check.*",
+    "project/new-ticket.sh",
+    "project/readme.sh",
+    "project/ticket-074/**",
+    "pyproject.toml",
+    "scripts/**",
+    "wellmanifest_governance.py",
+    "worktree-guard.yaml"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "0e4faaf606e21fe03f6443cf26ff9e1033d30739",
+    "targetBranch": "main",
+    "outcome": "Upgrade wellmanifest/new-project governance standard from 0.20.35 to 0.20.38 and enforce protected delivery rules.",
+    "nonGoals": [
+      "No runtime or application source modifications"
+    ],
+    "complexity": "L",
+    "estimatedMinutes": 45,
+    "standardAdoption": {
+      "sourceRepository": "wellmanifest/new-project",
+      "fromRevision": "cfaa0bf0ea6b0e7349fed0bb62b5ce15792d687d",
+      "toRevision": "e2fd653ff801fb228fca818e1d874ee685a4da62"
+    },
+    "budgets": {
+      "maxImplementationFiles": 15,
+      "maxAffectedComponents": 5,
+      "maxPublicInterfaceChanges": 3,
+      "maxRuntimeDependencies": 3
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Upgrade governance standards lock to 0.20.38 and verify conformance.",
+      "components": [
+        {
+          "name": "governance",
+          "paths": [
+            ".aider.conf.yml",
+            ".cursor/**",
+            ".gitattributes",
+            ".githooks/**",
+            ".github/**",
+            ".gitignore",
+            ".governance/**",
+            ".subactor/**",
+            "AGENTS.md",
+            "CLAUDE.md",
+            "GEMINI.md",
+            "project.bat",
+            "project.sh",
+            "project/TICKETS.md",
+            "project/governance-check.*",
+            "project/new-ticket.sh",
+            "project/readme.sh",
+            "project/ticket-074/**",
+            "pyproject.toml",
+            "scripts/**",
+            "wellmanifest_governance.py",
+            "worktree-guard.yaml"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "git revert to restore prior governance tooling"
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "bash project/governance-check.sh --base 0e4faaf606e21fe03f6443cf26ff9e1033d30739 --head HEAD"
+        ],
+        "evidence": "Governance check passes cleanly with 0 errors."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "sh scripts/verify"
+        ],
+        "evidence": "All diagit unit, lint, type, and DSL checks pass."
+      }
+    ]
+  }
+}
