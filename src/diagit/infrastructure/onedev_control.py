@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import re
 from pathlib import Path
 from typing import Protocol, cast
@@ -12,6 +13,8 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 _REPOSITORY = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
+DEFAULT_ONEDEV_TIMEOUT = 120
+DEFAULT_MAX_STATUS_BYTES = 16 * 1024 * 1024
 
 
 class OneDevControlError(RuntimeError):
@@ -43,33 +46,53 @@ class _NoRedirect(HTTPRedirectHandler):
 
 
 class OneDevControlClient:
-    def __init__(self, url: str, username: str, password_file: Path) -> None:
+    def __init__(
+        self,
+        url: str,
+        username: str,
+        password_file: Path,
+        *,
+        timeout: int | None = None,
+        max_status_bytes: int | None = None,
+    ) -> None:
         parsed = urlsplit(url)
         if parsed.scheme not in {"http", "https"} or parsed.username or parsed.password or parsed.query:
             raise OneDevControlError("OneDev Agent URL is invalid")
         self.url = url.rstrip("/")
         self.username = username
         self.password_file = password_file
+        if timeout is None:
+            env_timeout = os.environ.get("DIAGIT_ONEDEV_TIMEOUT")
+            timeout = int(env_timeout) if env_timeout and env_timeout.isdigit() else DEFAULT_ONEDEV_TIMEOUT
+        if timeout <= 0:
+            raise OneDevControlError("OneDev Agent timeout must be positive")
+        self.timeout = timeout
+        if max_status_bytes is None:
+            env_bytes = os.environ.get("DIAGIT_ONEDEV_MAX_BYTES")
+            max_status_bytes = int(env_bytes) if env_bytes and env_bytes.isdigit() else DEFAULT_MAX_STATUS_BYTES
+        if max_status_bytes <= 0:
+            raise OneDevControlError("OneDev Agent max_status_bytes must be positive")
+        self.max_status_bytes = max_status_bytes
 
     def _password(self) -> str:
         try:
-            password = self.password_file.read_text(encoding="utf-8").strip()
+            pw = self.password_file.read_text(encoding="utf-8").strip()
         except OSError as exc:
             raise OneDevControlError(f"cannot read OneDev password file: {exc}") from exc
-        if not password:
+        if not pw:
             raise OneDevControlError("OneDev password file is empty")
-        return password
+        return pw
 
     def _authorize(self, request: Request) -> None:
-        token = base64.b64encode(f"{self.username}:{self._password()}".encode()).decode()
-        request.add_header("Authorization", f"Basic {token}")
+        auth_header = base64.b64encode(f"{self.username}:{self._password()}".encode()).decode()
+        request.add_header("Authorization", f"Basic {auth_header}")
 
     def status(self) -> dict[str, object]:
         request = Request(f"{self.url}/api/status", method="GET")
         self._authorize(request)
         try:
-            with build_opener().open(request, timeout=30) as response:
-                payload = json.loads(response.read(2 * 1024 * 1024))
+            with build_opener().open(request, timeout=self.timeout) as response:
+                payload = json.loads(response.read(self.max_status_bytes))
         except (HTTPError, OSError, json.JSONDecodeError) as exc:
             raise OneDevControlError(f"cannot read OneDev Agent status: {exc}") from exc
         if not isinstance(payload, dict):
@@ -120,7 +143,7 @@ class OneDevControlClient:
         request.add_header("Content-Type", "application/x-www-form-urlencoded")
         opener = build_opener(_NoRedirect())
         try:
-            response = opener.open(request, timeout=30)
+            response = opener.open(request, timeout=self.timeout)
             location = response.headers.get("Location", "")
         except HTTPError as exc:
             if exc.code != 303:
