@@ -733,6 +733,9 @@ def test_partial_run_emits_no_completion_event_preserves_prior_completed_query_a
         summary_partial = service.query(FleetSummary())
         assert isinstance(summary_partial, dict)
         assert summary_partial["run_id"] == prior_run_id
+        # The newer unfinished attempt is reported, not hidden behind the older complete run
+        assert summary_partial["status"] == "complete"
+        assert summary_partial["newer_incomplete_run"]["run_id"] == partial_run_id
 
         # 3. Resume partial run to completion
         monkeypatch.setattr("diagit.infrastructure.git_probe.inspect_repository", real_inspect)
@@ -747,6 +750,7 @@ def test_partial_run_emits_no_completion_event_preserves_prior_completed_query_a
         assert isinstance(summary2, dict)
         assert summary2["run_id"] == partial_run_id
         assert summary2["repository_count"] == 2
+        assert "newer_incomplete_run" not in summary2
 
         # 4. Rebuild projection preserves findings and verifies event digest integrity
         findings_before = service.query(Findings(limit=100))
@@ -755,6 +759,34 @@ def test_partial_run_emits_no_completion_event_preserves_prior_completed_query_a
         assert rebuilt["status"] == "rebuilt"
         assert service.query(Findings(limit=100)) == findings_before
         assert service.query(RepositoryReport("org/alpha")) == repo_before
+    finally:
+        service.close()
+
+
+def test_summary_reports_an_unfinished_run_instead_of_empty_when_no_run_ever_completed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fleet_root = tmp_path / "fleet"
+    _create_repo(fleet_root, "org", "alpha")
+    service = AuditService(tmp_path / "state")
+    try:
+        before = service.query(FleetSummary())
+        assert isinstance(before, dict) and before["status"] == "empty"
+        real_inspect = inspect_repository
+
+        def _slow(repo: Path, root: Path, *, check_registries: bool = False) -> audit_pb2.RepositorySnapshot:
+            time.sleep(5.0)
+            return real_inspect(repo, root, check_registries=check_registries)
+
+        monkeypatch.setattr("diagit.infrastructure.git_probe.inspect_repository", _slow)
+        partial = service.execute(AuditFleet(fleet_root, workers=1, layout="fleet"), budget_seconds=0.65)
+        assert partial["status"] == "incomplete"
+        summary = service.query(FleetSummary())
+        assert isinstance(summary, dict)
+        # "empty" would read as "nothing found" although an audit was attempted and did not finish
+        assert summary["status"] == "incomplete"
+        assert summary["incomplete_run"]["run_id"] == partial["run_id"]
+        assert summary["finding_count"] == 0 and summary["repository_count"] == 0
     finally:
         service.close()
 

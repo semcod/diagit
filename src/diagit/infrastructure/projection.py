@@ -402,12 +402,30 @@ class Projection:
         ).fetchone()
         return int(row[0])
 
+    def _unfinished_run(self, after: str | None) -> dict[str, Any] | None:
+        """Newest run that has not completed and started after the last complete one.
+
+        Findings enter the read model only when a run completes, so an audit that
+        ran out of budget leaves no findings here. Without this marker the summary
+        would read as "nothing found" although an audit was attempted.
+        """
+        row = self.connection.execute(
+            "SELECT run_id, root, started_at FROM runs WHERE completed_at IS NULL "
+            "AND started_at > ? ORDER BY started_at DESC LIMIT 1",
+            (after or "",),
+        ).fetchone()
+        return dict(row) if row else None
+
     def summary(self) -> dict[str, Any]:
         run = self.connection.execute(
             "SELECT * FROM runs WHERE completed_at IS NOT NULL ORDER BY completed_at DESC LIMIT 1"
         ).fetchone()
+        unfinished = self._unfinished_run(run["started_at"] if run is not None else None)
         if run is None:
-            return {"status": "empty", "repository_count": 0, "finding_count": 0, "severity": {}}
+            empty: dict[str, Any] = {"repository_count": 0, "finding_count": 0, "severity": {}}
+            if unfinished is None:
+                return {"status": "empty", **empty}
+            return {"status": "incomplete", **empty, "incomplete_run": unfinished}
         severity_rows = self.connection.execute(
             "SELECT severity, COUNT(*) AS count FROM findings WHERE run_id=? GROUP BY severity",
             (run["run_id"],),
@@ -427,13 +445,16 @@ class Projection:
         dirty = self.connection.execute(
             "SELECT COUNT(*) FROM repositories WHERE run_id=? AND dirty=1", (run["run_id"],)
         ).fetchone()[0]
-        return {
+        result: dict[str, Any] = {
             **dict(run),
             "status": "complete",
             "dirty_repository_count": dirty,
             "severity": severity,
             "codes": codes,
         }
+        if unfinished is not None:
+            result["newer_incomplete_run"] = unfinished
+        return result
 
     def repository(self, repository_id: str) -> dict[str, Any] | None:
         row = self.connection.execute(
