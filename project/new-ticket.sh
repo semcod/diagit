@@ -15,10 +15,16 @@ REFRESH_REMOTE=false
 TICKET_STORAGE=""
 STORE_ROOT=""
 STORE_SHA256=""
+SNAPSHOT_PROPOSAL=""
+SNAPSHOT_MATERIALIZE=""
+MIGRATION_AUTHORIZATION=""
+MIGRATION_AUTHORIZATION_SHA256=""
 RECOVER_REQUEST=""
 RECOVERY_LEASE_STORE=""
 WORKTREE_SLUG=""
+BOOTSTRAP_ADOPTION_DIGEST=""
 CALLER_CHECKOUT="$(pwd -P)"
+ALLOCATOR_PACKAGE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 
 # Work classification for intent/v3. The defaults are the contract's own answer
 # for an unclassified new ticket: rule W-CLASS-006 (work-request / maintenance)
@@ -51,10 +57,20 @@ Usage: ./project/new-ticket.sh [options]
       --ticket-store-sha256 SHA
                           Independent digest of the complete writer package
   -h, --help             Show this help
+      --snapshot-proposal FILE
+                          Reserve a snapshot identity; no writer or approval
+      --snapshot-materialize FILE
+                          External exact proposal and controller CAS request
+      --migration-authorization FILE
+                          Protected import grant (materialization only)
+      --migration-authorization-sha256 SHA
+                          Independently pinned grant digest
       --recover-request FILE
                           Explicit exact-state pre-adoption recovery request
       --recovery-lease-store DIR
                           Existing external local controller store (recovery only)
+      --bootstrap-adoption-digest SHA
+                          Confirm ownership of exact first scaffold adoption delta
       --worktree-slug SLUG
                           Canonical linked-worktree slug; defaults to a stable title slug
 
@@ -121,10 +137,20 @@ while [[ $# -gt 0 ]]; do
       ;;
     --storage)
       require_value "$@"; TICKET_STORAGE="$2"; shift 2 ;;
+    --snapshot-proposal)
+      require_value "$@"; SNAPSHOT_PROPOSAL="$2"; shift 2 ;;
+    --snapshot-materialize)
+      require_value "$@"; SNAPSHOT_MATERIALIZE="$2"; shift 2 ;;
+    --migration-authorization)
+      require_value "$@"; MIGRATION_AUTHORIZATION="$2"; shift 2 ;;
+    --migration-authorization-sha256)
+      require_value "$@"; MIGRATION_AUTHORIZATION_SHA256="$2"; shift 2 ;;
     --recover-request)
       require_value "$@"; RECOVER_REQUEST="$2"; shift 2 ;;
     --recovery-lease-store)
       require_value "$@"; RECOVERY_LEASE_STORE="$2"; shift 2 ;;
+    --bootstrap-adoption-digest)
+      require_value "$@"; BOOTSTRAP_ADOPTION_DIGEST="$2"; shift 2 ;;
     --worktree-slug)
       require_value "$@"; WORKTREE_SLUG="$2"; shift 2 ;;
     --ticket-store-root)
@@ -165,6 +191,14 @@ if [[ "$TITLE" == *$'\n'* || "$TITLE" == *$'\r'* ]]; then
   echo "Ticket title must fit on one line" >&2
   exit 2
 fi
+if ! python3 - "$TITLE" <<'PY'
+import sys
+raise SystemExit(any(ord(character) < 32 or ord(character) == 127 for character in sys.argv[1]))
+PY
+then
+  echo "Ticket title must not contain ASCII control characters" >&2
+  exit 2
+fi
 
 AGENT="$(printf '%s' "$AGENT" | tr '[:upper:]' '[:lower:]')"
 if [[ ! "$AGENT" =~ ^[a-z0-9][a-z0-9._-]*$ ]]; then
@@ -193,6 +227,14 @@ if [[ "$TICKET_STORAGE" != files && "$TICKET_STORAGE" != sqlite ]]; then
   echo "GOV-TICKET-ALLOCATION-003: unknown ticket storage mode." >&2
   exit 1
 fi
+# Reject incompatible snapshot inputs before any candidate executable bridge.
+if [[ -n "$SNAPSHOT_PROPOSAL" || -n "$SNAPSHOT_MATERIALIZE" || -n "$MIGRATION_AUTHORIZATION" || -n "$MIGRATION_AUTHORIZATION_SHA256" ]]; then
+  if [[ "$TICKET_STORAGE" != files || "$REFRESH_REMOTE" == true || "$FORCE_NEW" == true || ${#SCOPE_ARGUMENTS[@]} -ne 0 || -n "$RECOVER_REQUEST" ]]; then
+    echo "GOV-TICKET-ALLOCATION-003: snapshot inputs require local file allocation and an exclusive bounded request." >&2
+    exit 5
+  fi
+fi
+
 TICKET_STORAGE_HELPER=""
 for candidate in .governance/ticket_storage.py scripts/ticket_storage.py; do
   if [[ -f "$candidate" ]]; then TICKET_STORAGE_HELPER="$candidate"; break; fi
@@ -375,6 +417,12 @@ allocation_config() {
 
 allocation_runtime() {
   local candidate
+  if [[ -n "$SNAPSHOT_PROPOSAL" || -n "$SNAPSHOT_MATERIALIZE" || -n "$MIGRATION_AUTHORIZATION" || -n "$MIGRATION_AUTHORIZATION_SHA256" ]]; then
+    for candidate in "$ALLOCATOR_PACKAGE_ROOT/scripts/ticket_allocation.py" "$ALLOCATOR_PACKAGE_ROOT/.governance/ticket_allocation.py"; do
+      if [[ -f "$candidate" ]]; then printf '%s' "$candidate"; return 0; fi
+    done
+    return 1
+  fi
   for candidate in .governance/ticket_allocation.py scripts/ticket_allocation.py; do
     if [[ -f "$candidate" ]]; then
       printf '%s' "$candidate"
@@ -404,9 +452,47 @@ if [[ "$ALLOCATION_MODE" == "local-single-clone" && ( -n "$ALLOCATION_KEY" || -n
   exit 5
 fi
 
+if [[ -n "$BOOTSTRAP_ADOPTION_DIGEST" ]]; then
+  if [[ ! "$BOOTSTRAP_ADOPTION_DIGEST" =~ ^[0-9a-f]{64}$ || "$TICKET_STORAGE" != files || "$ALLOCATION_MODE" != local-single-clone || "$REFRESH_REMOTE" == true || "$FORCE_NEW" == true || ${#SCOPE_ARGUMENTS[@]} -eq 0 || -n "$RECOVER_REQUEST$SNAPSHOT_PROPOSAL$SNAPSHOT_MATERIALIZE$MIGRATION_AUTHORIZATION$MIGRATION_AUTHORIZATION_SHA256" ]]; then
+    echo "GOV-WORK-START-001: bootstrap acknowledgement requires exclusive first bounded file allocation." >&2
+    exit 3
+  fi
+  # Keep the validated bridge for metadata rendering after entering the new
+  # checkout; its base deliberately does not yet contain native governance.
+  TICKET_STORAGE_HELPER="$(cd "$(dirname "$TICKET_STORAGE_HELPER")" && pwd -P)/$(basename "$TICKET_STORAGE_HELPER")"
+fi
+
 # Serialize allocation across every worktree sharing this clone. The high-water
 # mark reserves a number even before its ticket is committed and therefore
 # remains visible when another worktree cannot see the new directory.
+if [[ -n "$SNAPSHOT_PROPOSAL" || -n "$SNAPSHOT_MATERIALIZE" || -n "$MIGRATION_AUTHORIZATION" || -n "$MIGRATION_AUTHORIZATION_SHA256" ]]; then
+  if [[ "$TICKET_STORAGE" != files || "$ALLOCATION_MODE" != local-single-clone || "$REFRESH_REMOTE" == true || "$FORCE_NEW" == true || ${#SCOPE_ARGUMENTS[@]} -ne 0 || -n "$RECOVER_REQUEST" || ( -n "$SNAPSHOT_PROPOSAL" && -n "$SNAPSHOT_MATERIALIZE" ) ]]; then
+    echo "GOV-TICKET-ALLOCATION-003: snapshot inputs require local file allocation and an exclusive bounded request." >&2
+    exit 5
+  fi
+  snapshot_arguments=(--root "$CALLER_CHECKOUT" --workstream "$WORKSTREAM")
+  if [[ -n "$SNAPSHOT_PROPOSAL" ]]; then
+    if [[ -n "$RECOVERY_LEASE_STORE" || -n "$MIGRATION_AUTHORIZATION" || -n "$MIGRATION_AUTHORIZATION_SHA256" ]]; then
+      echo "GOV-TICKET-ALLOCATION-003: proposal reservation has no authority inputs." >&2
+      exit 5
+    fi
+    snapshot_arguments+=(--prepare "$SNAPSHOT_PROPOSAL")
+  elif [[ -n "$SNAPSHOT_MATERIALIZE" && -n "$RECOVERY_LEASE_STORE" && -n "$MIGRATION_AUTHORIZATION" && -n "$MIGRATION_AUTHORIZATION_SHA256" ]]; then
+    snapshot_arguments+=(--materialize "$SNAPSHOT_MATERIALIZE" --lease-store "$RECOVERY_LEASE_STORE" --authorization "$MIGRATION_AUTHORIZATION" --authorization-sha256 "$MIGRATION_AUTHORIZATION_SHA256")
+  else
+    echo "GOV-TICKET-ALLOCATION-003: incomplete protected materialization inputs." >&2
+    exit 5
+  fi
+  cd "$CALLER_CHECKOUT"
+  for candidate in "$ALLOCATOR_PACKAGE_ROOT/scripts/snapshot_allocation.py" "$ALLOCATOR_PACKAGE_ROOT/.governance/snapshot_allocation.py"; do
+    if [[ -f "$candidate" ]]; then
+      exec python3 "$candidate" "${snapshot_arguments[@]}"
+    fi
+  done
+  echo "GOV-TICKET-ALLOCATION-003: restore the managed snapshot allocator." >&2
+  exit 5
+fi
+
 if [[ -n "$RECOVER_REQUEST" || -n "$RECOVERY_LEASE_STORE" ]]; then
   if [[ -z "$RECOVER_REQUEST" || -z "$RECOVERY_LEASE_STORE" || "$TICKET_STORAGE" != files || "$ALLOCATION_MODE" != local-single-clone || "$REFRESH_REMOTE" == true || "$FORCE_NEW" == true || ${#SCOPE_ARGUMENTS[@]} -ne 0 ]]; then
     echo "GOV-TICKET-ALLOCATION-003: recovery requires both inputs, file storage and local allocation; scope comes only from the bound request." >&2
@@ -426,6 +512,17 @@ if [[ -n "$RECOVER_REQUEST" || -n "$RECOVERY_LEASE_STORE" ]]; then
   exit 5
 fi
 
+# Fail before clone locking, identity reservation or worktree creation when
+# the host cannot provide race-resistant directory-relative lease writes.
+if [[ "$TICKET_STORAGE" != sqlite ]]; then
+  python3 - <<'PY_LEASE_CAPABILITIES'
+import os
+if (not hasattr(os, "O_NOFOLLOW") or not hasattr(os, "O_DIRECTORY")
+        or os.open not in os.supports_dir_fd or os.mkdir not in os.supports_dir_fd):
+    raise SystemExit("GOV-TICKET-ALLOCATION-003: race-resistant lease creation is unsupported on this host")
+PY_LEASE_CAPABILITIES
+fi
+
 allocation_lock=""
 allocation_state=""
 release_allocation_lock() {
@@ -441,7 +538,9 @@ if git_common_dir="$(git rev-parse --path-format=absolute --git-common-dir 2>/de
     echo "  remediation: wait for it to finish; remove a stale lock only after confirming no allocator is running." >&2
     exit 4
   fi
-  trap release_allocation_lock EXIT INT TERM
+  trap release_allocation_lock EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
 fi
 
 # Remote refresh is explicit. The start check below uses only observed refs.
@@ -472,7 +571,11 @@ if git rev-parse --verify HEAD >/dev/null 2>&1; then
     echo "GOV-WORK-START-001: managed work-start checker is missing; restore the complete pinned package." >&2
     exit 3
   fi
-  if ! start_report="$(python3 "$start_runtime" --root . --workstream "$WORKSTREAM" --storage "$TICKET_STORAGE" "${SCOPE_ARGUMENTS[@]}" --allocation-check)"; then
+  bootstrap_arguments=()
+  if [[ -n "$BOOTSTRAP_ADOPTION_DIGEST" ]]; then
+    bootstrap_arguments+=(--bootstrap-adoption-digest "$BOOTSTRAP_ADOPTION_DIGEST")
+  fi
+  if ! start_report="$(python3 "$start_runtime" --root . --workstream "$WORKSTREAM" --storage "$TICKET_STORAGE" "${SCOPE_ARGUMENTS[@]}" "${bootstrap_arguments[@]}" --allocation-check)"; then
     printf '%s\n' "$start_report" >&2
     echo "GOV-WORK-START-001: reuse, assist, hand off or serialize existing work before new allocation; preserve all checkouts." >&2
     exit 3
@@ -643,8 +746,13 @@ if [[ -n "$PRIMARY_CHECKOUT" ]]; then
     echo "GOV-TICKET-ALLOCATION-003: Git 2.51+ with relative worktree add and repair support is required." >&2
     exit 5
   fi
-  if [[ -n "$(git -C "$PRIMARY_CHECKOUT" status --porcelain=v1 --untracked-files=all)" ]]; then
-    echo "GOV-TICKET-ALLOCATION-003: primary checkout is dirty; preserve it and allocate after reconciliation." >&2
+  # The mandatory work-start check above rejects overlapping dirty changes
+  # and reservations. With an explicit admitted scope, unrelated primary
+  # changes are preserved: the new worktree starts from the committed base.
+  # Without a bounded scope, retain the conservative dirty-primary refusal.
+  if (( ${#SCOPE_ARGUMENTS[@]} == 0 )) \
+      && [[ -n "$(git -C "$PRIMARY_CHECKOUT" status --porcelain=v1 --untracked-files=all)" ]]; then
+    echo "GOV-TICKET-ALLOCATION-003: dirty primary requires an explicit disjoint --path scope admitted by work-start; preserve existing changes." >&2
     exit 5
   fi
   if [[ "$(git -C "$PRIMARY_CHECKOUT" symbolic-ref --quiet --short HEAD 2>/dev/null || true)" != "$TARGET_BRANCH" ]]; then
@@ -660,7 +768,8 @@ if [[ -n "$PRIMARY_CHECKOUT" ]]; then
   repository_ref="$(basename "$PRIMARY_CHECKOUT")"
   if ! layout="$(python3 "$WORKTREE_CONTRACT" plan --repository "$repository_ref" \
       --repository-name "$(basename "$PRIMARY_CHECKOUT")" --ticket "$ticket_id" \
-      --slug "$WORKTREE_SLUG" --from-worktree "$PRIMARY_CHECKOUT")"; then
+      --slug "$WORKTREE_SLUG" --from-worktree "$PRIMARY_CHECKOUT" \
+      --path-style "$(python3 -c 'import os; print("windows" if os.name == "nt" else "posix")')")"; then
     echo "GOV-TICKET-ALLOCATION-003: canonical Worktrees v5 layout could not be planned." >&2
     exit 5
   fi
@@ -672,7 +781,8 @@ if [[ -n "$PRIMARY_CHECKOUT" ]]; then
 import json, sys
 value = json.load(sys.stdin)
 for key in ("branch", "worktreePath", "leasePath"):
-    print(value[key])
+    # Bash mapfile requires LF delimiters even with native Windows Python.
+    sys.stdout.buffer.write((value[key] + "\n").encode("utf-8"))
 ' <<< "$layout")
   WORKTREE_BRANCH="${layout_values[0]:-}"
   WORKTREE_PATH="${layout_values[1]:-}"
@@ -695,6 +805,10 @@ for key in ("branch", "worktreePath", "leasePath"):
   fi
   cd "$WORKTREE_PATH"
   ticket_dir="project/$ticket_id"
+fi
+
+if [[ -n "$BOOTSTRAP_ADOPTION_DIGEST" ]]; then
+  mkdir -p project
 fi
 
 if ! mkdir "$ticket_dir" 2>/dev/null; then
@@ -727,11 +841,9 @@ render_template() {
 }
 
 json_escape() {
-  local value="$1"
-  value="${value//\\/\\\\}"
-  value="${value//\"/\\\"}"
-  value="${value//$'\t'/\\t}"
-  printf '%s' "$value"
+  # JSON escaping is syntax, not title interpretation. ASCII output preserves
+  # Unicode scalars without depending on the host's stdout encoding.
+  python3 -c 'import json, sys; print(json.dumps(sys.argv[1])[1:-1], end="")' "$1"
 }
 
 render_json_template() {
@@ -803,8 +915,24 @@ EOF
 fi
 
 if (( ${#SCOPE_ARGUMENTS[@]} )); then
-  python3 "$TICKET_STORAGE_HELPER" scope --root "$PWD" --workstream "$WORKSTREAM" \
-    --ticket "$ticket_id" "${SCOPE_ARGUMENTS[@]}" >/dev/null
+  if [[ -n "$BOOTSTRAP_ADOPTION_DIGEST" ]]; then
+    # The identical scope was validated against primary before reservation.
+    # Only generated ticket metadata is written here, never adoption/source.
+    python3 - "$ticket_dir/intent.json" "$ticket_id" "$WORKSTREAM" "${SCOPE_ARGUMENTS[@]}" <<'PYBOOT'
+import json, sys
+from pathlib import Path
+path = Path(sys.argv[1])
+intent = json.loads(path.read_text())
+if intent["ticket"] != sys.argv[2] or intent["workstream"] != sys.argv[3]:
+    raise SystemExit("allocated intent identity mismatch")
+intent["allowedPaths"] = [f'project/{sys.argv[2]}/**', 'TODO.md', 'project/TICKETS.md',
+                          *[arg.removeprefix("--path=") for arg in sys.argv[4:]]]
+path.write_text(json.dumps(intent, indent=2) + "\n")
+PYBOOT
+  else
+    python3 "$TICKET_STORAGE_HELPER" scope --root "$PWD" --workstream "$WORKSTREAM" \
+      --ticket "$ticket_id" "${SCOPE_ARGUMENTS[@]}" >/dev/null
+  fi
 fi
 
 if [[ -n "$LEASE_PATH" ]]; then
@@ -836,7 +964,11 @@ issued = datetime.fromisoformat(issued_at.replace("Z", "+00:00"))
 lease = {
     "schema": "wellmanifest.change-lease/v1",
     "leaseId": f"allocation-{ticket}-{slug}",
-    "repositoryRef": repository,
+    # This ignored allocator projection is advisory local state, not a
+    # controller grant or a claim about a remote organization. The layout
+    # label may be a basename; scope that case explicitly to this primary.
+    "repositoryRef": repository if "/" in repository else "local/" + hashlib.sha256(
+        str(lease_file.parent.parent.parent.resolve()).encode("utf-8")).hexdigest(),
     "targetBranch": target_branch,
     "ticketId": ticket,
     "workstream": workstream,
@@ -859,16 +991,32 @@ lease = {
     "previousReceiptRef": None,
     "eventSequence": 1,
 }
-lease_file.parent.mkdir(parents=True, exist_ok=True)
-for parent in (lease_file.parent, *lease_file.parent.parents):
-    if parent == Path(parent.anchor):
-        break
-    if parent.is_symlink():
-        raise SystemExit("lease parent is symlinked")
-payload = json.dumps(lease, indent=2, sort_keys=True).encode("utf-8") + b"\n"
-descriptor = os.open(lease_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-with os.fdopen(descriptor, "wb") as stream:
-    stream.write(payload)
+# Bind every directory lookup to an already-open directory descriptor. A
+# pathname check followed by pathname creation can follow a replaced ancestor.
+if (not hasattr(os, "O_NOFOLLOW") or not hasattr(os, "O_DIRECTORY")
+        or os.open not in os.supports_dir_fd or os.mkdir not in os.supports_dir_fd):
+    raise SystemExit("race-resistant lease creation is unsupported on this host")
+if not lease_file.is_absolute() or ".." in lease_file.parts:
+    raise SystemExit("lease path must be an absolute canonical path")
+directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+parent_descriptor = os.open(lease_file.anchor, directory_flags)
+try:
+    for component in lease_file.parts[1:-1]:
+        try:
+            os.mkdir(component, mode=0o700, dir_fd=parent_descriptor)
+        except FileExistsError:
+            pass
+        child_descriptor = os.open(component, directory_flags, dir_fd=parent_descriptor)
+        os.close(parent_descriptor)
+        parent_descriptor = child_descriptor
+    payload = json.dumps(lease, indent=2, sort_keys=True).encode("utf-8") + b"\n"
+    descriptor = os.open(lease_file.name,
+                         os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                         0o600, dir_fd=parent_descriptor)
+    with os.fdopen(descriptor, "wb") as stream:
+        stream.write(payload)
+finally:
+    os.close(parent_descriptor)
 PY
 fi
 
@@ -885,3 +1033,22 @@ if [[ -n "$WORKTREE_PATH" ]]; then
 else
   echo "Successfully scaffolded $ticket_dir for '$TITLE'."
 fi
+# Additive result: consumers select the returned identity, never a directory
+# glob or the last ticket number. Emit only after every allocation step passes.
+# The allocator's ignored lease projection does not grant controller authority.
+python3 - "$ticket_id" "${WORKTREE_BRANCH:-}" "$WORKTREE_PATH" "$LEASE_PATH" <<'PY'
+import json
+import sys
+
+ticket, branch, worktree, lease = sys.argv[1:]
+print(json.dumps({
+    "schema": "new-project.ticket-allocation-result/v1",
+    "ticket": ticket,
+    "branch": branch or None,
+    "worktreePath": worktree or None,
+    "leasePath": lease or None,
+    "storage": "files",
+    "kind": "delivery" if worktree else "scaffold-only",
+    "executionAuthorized": False,
+}, ensure_ascii=True, sort_keys=True))
+PY
