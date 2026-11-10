@@ -71,7 +71,7 @@
     {
       "path": ".governance/agent-hosts.schema.json",
       "role": "schema",
-      "digest": "sha256:2e069dc7af1ecd62ba3e0846ad2c050208d465bc8adaf9be13d350c77310cc2a"
+      "digest": "sha256:2e7ae89edbb4262a5efa43fd52c5a7f0790e0bbb19f5970bc2074e5175c20117"
     },
     {
       "path": ".governance/approval-evidence.schema.json",
@@ -106,7 +106,7 @@
     {
       "path": ".governance/intent.schema.json",
       "role": "schema",
-      "digest": "sha256:c70b7f210c9f4f549870e2bda0f765e882b85cc75dd481250b36b7be8d3d2ef9"
+      "digest": "sha256:6fc23c80f2dde00c9aa4d50e2896599a612df179417c65b267c92071647ab252"
     },
     {
       "path": ".governance/lock.schema.json",
@@ -116,7 +116,7 @@
     {
       "path": ".governance/manifest.schema.json",
       "role": "normative-source",
-      "digest": "sha256:5aa2ccd3f6898834d4e39a78342448145490be56aa132e16ac7c9d64acef8f73"
+      "digest": "sha256:6caeb5295678e15427daacc92c60c2a06d2279964ed965e08207b11a2b846f3e"
     },
     {
       "path": ".governance/remediation-intent.schema.json",
@@ -176,12 +176,12 @@
     {
       "path": ".governance/governance_check.py",
       "role": "parser-contract",
-      "digest": "sha256:9998df5cf53d4634c6bbce907c63592633f6f968066919e5cb6d4870926dba10"
+      "digest": "sha256:c3b3ec686dd90c74c9d861c9c464f1d8dc1d0b0a6b937936101541fa76bb0ae0"
     },
     {
       "path": ".governance/decision_record.py",
       "role": "parser-contract",
-      "digest": "sha256:cc1fafe5ad4f6586188296ade2dac7d2aef4456f5ff2a36de8c399337d173878"
+      "digest": "sha256:6fccde7e49c5115769a7f94a7c2e10040f1317ac53e322f47a3e68780e73eac1"
     }
   ],
   "namespaces": [

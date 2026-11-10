@@ -1,0 +1,110 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-077",
+  "summary": "Adopt corrected new-project 0.20.101 protected-delivery policy",
+  "workstream": "governance",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P1",
+    "origin": "regression"
+  },
+  "allowedPaths": [
+    "project/ticket-077/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    ".githooks/**",
+    ".github/workflows/**",
+    ".gitignore",
+    ".governance/**",
+    "AGENTS.md",
+    "project/**",
+    "scripts/**",
+    "wellmanifest_governance.py",
+    "worktree-guard.yaml",
+    "pyproject.toml"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "ae5018d332c48c2369c337a3277d84fdd3828b92",
+    "targetBranch": "main",
+    "outcome": "Adopt the published wellmanifest/new-project 0.20.101 protected-delivery policy with the official Goal generator and no manual digest edits.",
+    "nonGoals": [
+      "No manual editing of .governance lock digests or managed copies.",
+      "No reviewer rotation, administrative bypass, quota bypass or forced worktree removal.",
+      "No runtime deployment or service changes.",
+      "No unrelated standard or profile expansion beyond the pinned 0.20.101 adoption."
+    ],
+    "complexity": "L",
+    "estimatedMinutes": 60,
+    "standardAdoption": {
+      "sourceRepository": "wellmanifest/new-project",
+      "fromRevision": "e2fd653ff801fb228fca818e1d874ee685a4da62",
+      "toRevision": "f784faecc05879fcec004eb76073305eb6507a3d"
+    },
+    "budgets": {
+      "maxImplementationFiles": 15,
+      "maxAffectedComponents": 5,
+      "maxPublicInterfaceChanges": 3,
+      "maxRuntimeDependencies": 3
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Use the official Goal immutable adoption generator; managed governance files are verified against the pinned lock, while the target-owned pyproject declaration is updated to the adopted version.",
+      "components": [
+        {
+          "name": "governance-adoption",
+          "paths": [
+            ".governance/**",
+            "AGENTS.md",
+            ".githooks/**",
+            ".github/workflows/**",
+            "project/**",
+            "scripts/**",
+            "wellmanifest_governance.py",
+            "worktree-guard.yaml",
+            "pyproject.toml"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Restore the accepted base commit a388dcc9371db7aa56f772d11b7d11456d243b63 and re-run the pinned 0.20.38 adoption; no runtime data is migrated."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-1",
+        "commands": [
+          "goal governance adopt --target-root . --source-revision f784faecc05879fcec004eb76073305eb6507a3d --check"
+        ],
+        "evidence": "Goal reports the target is up-to-date at 0.20.101 after adoption."
+      },
+      {
+        "criterion": "AC-2",
+        "commands": [
+          "bash project/governance-check.sh"
+        ],
+        "evidence": "The adopted governance gate passes on the ticket branch."
+      },
+      {
+        "criterion": "AC-3",
+        "commands": [
+          "git diff --stat HEAD"
+        ],
+        "evidence": "Only the pinned managed set plus pyproject.toml and ticket carriers changed; the lock digest is generated, not hand-edited."
+      }
+    ]
+  }
+}
