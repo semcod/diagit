@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 from dataclasses import dataclass
 from functools import lru_cache
@@ -49,12 +50,34 @@ class DiagnosticDefinition:
         }
 
 
+def _validate_boundary(raw: object) -> dict[str, Any]:
+    if not isinstance(raw, dict) or raw.get("owner") != "diagit":
+        raise DiagnosticRegistryError("diagnostic registry lacks valid responsibility_boundary")
+    owns = raw.get("owns")
+    excludes = raw.get("excludes")
+    peers = raw.get("peer_boundaries")
+    contract = raw.get("daemon_polling_contract")
+    if (
+        not isinstance(owns, list)
+        or not owns
+        or not isinstance(excludes, list)
+        or not excludes
+        or not isinstance(peers, dict)
+        or "monag" not in peers
+        or not isinstance(contract, dict)
+        or not isinstance(contract.get("recommended_invocation"), str)
+    ):
+        raise DiagnosticRegistryError("diagnostic registry responsibility_boundary is incomplete")
+    return copy.deepcopy(raw)
+
+
 @lru_cache(maxsize=1)
-def registry() -> dict[str, DiagnosticDefinition]:
+def _loaded_registry() -> tuple[dict[str, DiagnosticDefinition], dict[str, Any]]:
     resource = files("diagit").joinpath("diagnostics.v2.json")
     payload = json.loads(resource.read_text(encoding="utf-8"))
     if payload.get("schema") != REGISTRY_SCHEMA or payload.get("version") != 2:
         raise DiagnosticRegistryError("diagnostic registry has an unsupported schema")
+    boundary = _validate_boundary(payload.get("responsibility_boundary"))
     definitions: dict[str, DiagnosticDefinition] = {}
     identifiers: set[str] = set()
     for row in payload.get("diagnostics", []):
@@ -84,7 +107,17 @@ def registry() -> dict[str, DiagnosticDefinition]:
         identifiers.add(diagnostic_id)
     if not definitions:
         raise DiagnosticRegistryError("diagnostic registry is empty")
+    return definitions, boundary
+
+
+def registry() -> dict[str, DiagnosticDefinition]:
+    definitions, _ = _loaded_registry()
     return definitions
+
+
+def responsibility_boundary() -> dict[str, Any]:
+    _, boundary = _loaded_registry()
+    return copy.deepcopy(boundary)
 
 
 def diagnostic(code: str) -> DiagnosticDefinition:
@@ -95,4 +128,7 @@ def diagnostic(code: str) -> DiagnosticDefinition:
 
 
 def diagnostics_catalog() -> list[dict[str, Any]]:
-    return [definition.as_dict() for definition in sorted(registry().values(), key=lambda item: item.diagnostic_id)]
+    return [
+        definition.as_dict()
+        for definition in sorted(registry().values(), key=lambda item: item.diagnostic_id)
+    ]

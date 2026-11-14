@@ -16,6 +16,7 @@ class AuditFleet:
     check_registries: bool = False
     layout: str = "auto"
     inventories: tuple[Path, ...] = ()
+    org_aliases: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

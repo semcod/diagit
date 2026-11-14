@@ -1,0 +1,37 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-079",
+  "summary": "Support organization directory aliases and bounded daemon audit scope",
+  "workstream": "application",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-079/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "dsl-manifest.json",
+    "src/diagit/application/service.py",
+    "src/diagit/application/watch_service.py",
+    "src/diagit/cli.py",
+    "src/diagit/diagnostics.py",
+    "src/diagit/diagnostics.v2.json",
+    "src/diagit/infrastructure/fleet_probe.py",
+    "src/diagit/infrastructure/git_probe.py",
+    "src/diagit/messages.py",
+    "src/diagit/schemas/diagnostic-registry.v2.schema.json",
+    "tests/test_audit_budget.py",
+    "tests/test_audit_cli.py",
+    "tests/test_diagnostics.py",
+    "tests/test_fleet_probe.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null
+}

@@ -13,7 +13,7 @@ import tempfile
 import threading
 import time
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -31,7 +31,7 @@ from diagit.desired_inventory import (
 from diagit.domain import finding
 from diagit.infrastructure import git_probe as _git_probe_module
 from diagit.infrastructure.event_store import CorruptEventStore, EventStore
-from diagit.infrastructure.fleet_probe import apply_fleet_findings
+from diagit.infrastructure.fleet_probe import apply_fleet_findings, resolve_organization_aliases
 from diagit.infrastructure.git_probe import (
     GitProbeError,
     ProbeCancelledError,
@@ -545,6 +545,7 @@ class AuditService:
         budget_seconds: float | None = None,
         resume: str | None = None,
         cancel_event: Any = None,
+        org_aliases: Sequence[str] = (),
     ) -> dict[str, Any]:
         if isinstance(command, RebuildProjection):
             count = self.projection.rebuild(self.store.events())
@@ -560,12 +561,18 @@ class AuditService:
         )
 
         root = command.root.expanduser().resolve()
+        resolved_aliases = resolve_organization_aliases(
+            root, (*command.org_aliases, *org_aliases)
+        )
+        serialized_aliases = {k: list(v) for k, v in resolved_aliases.items()}
         context: dict[str, Any] = {
             "root": str(root),
             "layout": command.layout,
             "organizations": list(command.organizations),
             "repositories": list(command.repositories),
             "excluded_repositories": list(command.excluded_repositories),
+            "organization_aliases": serialized_aliases,
+            "budget_seconds": validated_budget,
             "repository_count": 0,
         }
 
@@ -591,7 +598,7 @@ class AuditService:
             for path, inv in zip(command.inventories, loaded_inventories, strict=True)
         ]
         inventory_digests = [inv.digest for inv in loaded_inventories]
-        request_spec = {
+        request_spec: dict[str, Any] = {
             "root": str(root),
             "layout": command.layout,
             "organizations": list(command.organizations),
@@ -600,6 +607,8 @@ class AuditService:
             "check_registries": bool(command.check_registries),
             "inventories": inventory_specs,
         }
+        if serialized_aliases:
+            request_spec["organization_aliases"] = serialized_aliases
         request_digest = hashlib.sha256(
             json.dumps(request_spec, sort_keys=True, separators=(",", ":")).encode("utf-8")
         ).hexdigest()
@@ -636,6 +645,9 @@ class AuditService:
                 "run_id": run_id,
                 "attempt_id": str(resumed_receipt.get("attempt_id", "")),
                 "root": str(root),
+                "layout": str(command.layout),
+                "organization_aliases": serialized_aliases,
+                "budget_seconds": validated_budget,
                 "repository_count": len(completed_snapshots),
                 "finding_count": finding_count,
                 "duration_ms": int(timings_saved.get("total_ms", 0)),
@@ -854,7 +866,11 @@ class AuditService:
             self._last_run_id = run_id
             self._last_run_snapshots_by_id[run_id] = []
             return self._format_audit_response(
-                receipt_obj, cursor_str, [], resumed=resumed_receipt is not None
+                receipt_obj,
+                cursor_str,
+                [],
+                resumed=resumed_receipt is not None,
+                budget_seconds=validated_budget,
             )
 
         discovery_ms += max(0, round((time.monotonic() - disc_start) * 1000))
@@ -1124,6 +1140,7 @@ class AuditService:
                         cursor_str,
                         partial_snapshots,
                         resumed=resumed_receipt is not None,
+                        budget_seconds=validated_budget,
                     )
         else:
             repository_probes_ms += max(
@@ -1192,6 +1209,7 @@ class AuditService:
                     cursor_str,
                     snapshots,
                     resumed=resumed_receipt is not None,
+                    budget_seconds=validated_budget,
                 )
             shared_stash_ms += max(0, round((time.monotonic() - stash_start) * 1000))
             for snapshot in snapshots:
@@ -1230,8 +1248,13 @@ class AuditService:
                     cursor_str,
                     snapshots,
                     resumed=resumed_receipt is not None,
+                    budget_seconds=validated_budget,
                 )
-            apply_fleet_findings(snapshots, checkout_metadata_by_path)
+            apply_fleet_findings(
+                snapshots,
+                checkout_metadata_by_path,
+                organization_aliases=resolved_aliases,
+            )
             snapshots.sort(key=lambda item: item.repository_id)
             for snapshot in snapshots:
                 if snapshot.repository_id in completed_observations:
@@ -1266,6 +1289,7 @@ class AuditService:
                     cursor_str,
                     snapshots,
                     resumed=resumed_receipt is not None,
+                    budget_seconds=validated_budget,
                 )
             snapshots = reconcile_local_inventory(loaded_inventories, snapshots)
             for snapshot in snapshots:
@@ -1330,6 +1354,7 @@ class AuditService:
             snapshots,
             resumed=resumed_receipt is not None,
             duration_override_ms=duration_ms,
+            budget_seconds=validated_budget,
         )
 
     def _snapshots_from_observations(
@@ -1350,6 +1375,7 @@ class AuditService:
         *,
         resumed: bool = False,
         duration_override_ms: int | None = None,
+        budget_seconds: float | None = None,
     ) -> dict[str, Any]:
         run_id = str(receipt["run_id"])
         status_str = str(receipt["status"])
@@ -1364,13 +1390,19 @@ class AuditService:
             if duration_override_ms is not None
             else int(timings.get("total_ms", 0))
         )
+        req_obj = dict(receipt.get("request") or {})
+        raw_aliases = req_obj.get("organization_aliases")
+        aliases_out = dict(raw_aliases) if isinstance(raw_aliases, dict) else {}
         return {
             "status": status_str,
             "incomplete": status_str != "complete",
             "resumed": resumed,
             "run_id": run_id,
             "attempt_id": str(receipt["attempt_id"]),
-            "root": str(receipt["request"]["root"]),
+            "root": str(req_obj["root"]),
+            "layout": str(req_obj.get("layout", "auto")),
+            "organization_aliases": aliases_out,
+            "budget_seconds": budget_seconds,
             "repository_count": len(snapshots),
             "finding_count": finding_count,
             "duration_ms": duration_ms,

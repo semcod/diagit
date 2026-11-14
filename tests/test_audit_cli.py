@@ -54,3 +54,44 @@ def test_audit_cli_fail_on_error_passes_clean_fleet(fleet: Path, tmp_path: Path)
             "--workers", "1", "--fail-on-error",
         ])
     assert exit_code == 0
+
+
+def test_audit_cli_findings_always_present_on_invalid_or_empty_runs_without_leaking_prior_run(
+    fleet: Path, tmp_path: Path
+) -> None:
+    state_dir = tmp_path / "state"
+    # Populate a completed run with findings in state_dir first
+    first_out = StringIO()
+    with patch("sys.stdout", first_out):
+        rc1 = main(["--state-dir", str(state_dir), "audit", "--root", str(fleet), "--workers", "1", "--findings"])
+    assert rc1 == 0
+    first_data = json.loads(first_out.getvalue())
+    assert len(first_data["findings"]) >= 1
+
+    # Empty selection with --findings must return findings == [] (not leak prior run)
+    empty_out = StringIO()
+    with patch("sys.stdout", empty_out):
+        rc2 = main([
+            "--state-dir", str(state_dir), "audit", "--root", str(fleet),
+            "--repository", "nonexistent-*", "--findings",
+        ])
+    assert rc2 == 0
+    empty_data = json.loads(empty_out.getvalue())
+    assert empty_data["status"] == "empty_selection"
+    assert empty_data["findings"] == []
+    assert empty_data["findings_total"] == 0
+    assert empty_data["findings_truncated"] is False
+
+    # Invalid org-alias with --findings fails closed with code invalid_org_alias and findings == []
+    bad_alias_out = StringIO()
+    with patch("sys.stdout", bad_alias_out):
+        rc3 = main([
+            "--state-dir", str(state_dir), "audit", "--root", str(fleet),
+            "--org-alias", "invalid-spec", "--findings",
+        ])
+    assert rc3 == 1
+    bad_data = json.loads(bad_alias_out.getvalue())
+    assert bad_data["status"] == "failed"
+    assert bad_data["code"] == "invalid_org_alias"
+    assert bad_data["findings"] == []
+    assert bad_data["findings_total"] == 0

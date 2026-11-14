@@ -6,7 +6,8 @@ from importlib.resources import files
 from pathlib import Path
 
 import diagit
-from diagit.diagnostics import diagnostic, diagnostics_catalog, registry
+from diagit.cli import main
+from diagit.diagnostics import diagnostic, diagnostics_catalog, registry, responsibility_boundary
 from diagit.domain import finding
 from diagit.v1 import audit_pb2
 
@@ -74,3 +75,36 @@ def test_package_versions_are_consistent() -> None:
     declared = (root / "VERSION").read_text(encoding="utf-8").strip()
     project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
     assert diagit.__version__ == declared == project["project"]["version"]
+
+
+def test_responsibility_boundary_separates_diagit_from_monag_and_exposes_cli(
+    tmp_path: Path,
+) -> None:
+    from io import StringIO
+    from unittest.mock import patch
+
+    boundary = responsibility_boundary()
+    assert boundary["owner"] == "diagit"
+    assert "git-repository-state" in boundary["owns"]
+    assert "linked-worktree-topology" in boundary["owns"]
+    assert "remote-origin-path-identity-and-org-aliases" in boundary["owns"]
+    assert "systemd-service-unit-liveness" in boundary["excludes"]
+    assert "http-daemon-health-endpoints" in boundary["excludes"]
+
+    monag = boundary["peer_boundaries"]["monag"]
+    assert "systemd-user-executor-liveness" in monag["owns"]
+    assert "live-agent-process-supervision" in monag["owns"]
+    assert "operational-autonomy-queue-and-stall-telemetry" in monag["owns"]
+
+    contract = boundary["daemon_polling_contract"]
+    assert "--findings" in contract["recommended_invocation"]
+    assert "--budget-seconds" in contract["recommended_invocation"]
+    assert "--org-alias" in contract["recommended_invocation"]
+    assert contract["workspace_alias_config"] == ".diagit-aliases.json"
+    assert contract["exit_codes"] == {"0": "complete", "1": "incomplete_cancelled_or_failed"}
+
+    out = StringIO()
+    with patch("sys.stdout", out):
+        rc = main(["--state-dir", str(tmp_path / "state"), "diagnostics", "boundary"])
+    assert rc == 0
+    assert json.loads(out.getvalue()) == boundary

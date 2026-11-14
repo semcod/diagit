@@ -4,10 +4,73 @@
   "title": "Diagit Diagnostic Registry v2",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema", "version", "diagnostics"],
+  "required": ["schema", "version", "responsibility_boundary", "diagnostics"],
   "properties": {
     "schema": {"const": "diagit.diagnostic-registry/v2"},
     "version": {"type": "integer", "const": 2},
+    "responsibility_boundary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["owner", "owns", "excludes", "peer_boundaries", "daemon_polling_contract"],
+      "properties": {
+        "owner": {"const": "diagit"},
+        "owns": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"type": "string", "minLength": 1}
+        },
+        "excludes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"type": "string", "minLength": 1}
+        },
+        "peer_boundaries": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["owns", "excludes"],
+            "properties": {
+              "owns": {
+                "type": "array",
+                "minItems": 1,
+                "items": {"type": "string", "minLength": 1}
+              },
+              "excludes": {
+                "type": "array",
+                "minItems": 1,
+                "items": {"type": "string", "minLength": 1}
+              }
+            }
+          }
+        },
+        "daemon_polling_contract": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "recommended_invocation",
+            "workspace_alias_config",
+            "exit_codes",
+            "required_output_fields"
+          ],
+          "properties": {
+            "recommended_invocation": {"type": "string", "minLength": 1},
+            "workspace_alias_config": {"type": "string", "minLength": 1},
+            "exit_codes": {
+              "type": "object",
+              "minProperties": 1,
+              "additionalProperties": {"type": "string", "minLength": 1}
+            },
+            "required_output_fields": {
+              "type": "array",
+              "minItems": 1,
+              "items": {"type": "string", "minLength": 1}
+            }
+          }
+        }
+      }
+    },
     "diagnostics": {
       "type": "array",
       "minItems": 1,
