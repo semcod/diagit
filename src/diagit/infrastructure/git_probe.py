@@ -448,6 +448,18 @@ def discover_repositories(
     direct_candidates = [
         candidate for candidate, status in direct_marker_status.items() if status is not False
     ]
+    selected_direct = [
+        candidate
+        for candidate in direct_candidates
+        if _repository_selected(candidate, root, repositories, excluded_repositories)
+    ]
+    if layout == "organization":
+        if allowed and root.name not in allowed:
+            selected_direct = []
+        if strict and root_marker and not selected_direct:
+            raise RootAdmissionError("unsupported_root", root)
+        return selected_direct
+
     direct_candidate_set = set(direct_candidates)
     nested_directories: list[Path] = []
     for owner in children:
@@ -467,25 +479,18 @@ def discover_repositories(
     shadowed_directories = [
         child
         for owner in direct_candidates
-        if layout != "organization" and not (allowed and owner.name not in allowed)
+        if not (allowed and owner.name not in allowed)
         for child in _visible_directories(owner, strict=strict)
         if _git_marker_status(child) is not False
     ]
 
-    selected_direct = [
-        candidate
-        for candidate in direct_candidates
-        if _repository_selected(candidate, root, repositories, excluded_repositories)
-    ]
     selected_nested = [
         candidate
         for candidate in nested_directories
         if _repository_selected(candidate, root, repositories, excluded_repositories)
         and _git_marker_status(candidate) is not False
     ]
-    if layout == "organization":
-        organization_root = True
-    elif layout == "fleet":
+    if layout == "fleet":
         organization_root = False
     elif allowed:
         organization_root = root.name in allowed

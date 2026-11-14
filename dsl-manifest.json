@@ -3,7 +3,7 @@
   "schema": "wellmanifest.dsl/manifest/v1",
   "id": "subactor.diagit.request",
   "name": "Diagit CQRS Request DSL",
-  "version": "1.5.1",
+  "version": "1.6.0",
   "status": "stable",
   "purpose": "A deterministic GBNF request language for bounded Diagit commands and CQRS queries across CLI, shell, process URI and loopback REST transports.",
   "domain": "repository-fleet-governance",
@@ -86,12 +86,12 @@
     {
       "path": "src/diagit/cli.py",
       "role": "parser-contract",
-      "digest": "sha256:839c41a96fa9352b1005afc3ea4fa54c97edecb2f76ee38f7cbd3458dc1baf6e"
+      "digest": "sha256:992a8fe88aa452b85f5c789879d7c9161fbb71b5efb34a3a71dd2e2ab81dcceb"
     },
     {
       "path": "src/diagit/schemas/diagnostic-registry.v2.schema.json",
       "role": "schema",
-      "digest": "sha256:c845f2da826a275af9a5a1bc5f0c43af55fff145a105075e91335897f4072099"
+      "digest": "sha256:9997df52db4c984212b44e8743394a019782e088a4be052833d701467235dd27"
     },
     {
       "path": "src/diagit/schemas/repair-plan-set.v1.schema.json",

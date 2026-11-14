@@ -108,6 +108,15 @@ def _pid_alive(pid: int) -> bool:
     return True
 
 
+def _wait_pid_dead(pid: int, timeout: float = 0.5) -> bool:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if not _pid_alive(pid):
+            return True
+        time.sleep(0.02)
+    return not _pid_alive(pid)
+
+
 def test_budget_validation_rejects_nonpositive_nan_and_infinite_values(
     fleet: Path, tmp_path: Path
 ) -> None:
@@ -205,7 +214,7 @@ def test_deadline_hangs_admission_repository_and_auxiliary_phases_with_two_worke
     if pid_log.exists():
         for line in pid_log.read_text(encoding="utf-8").splitlines():
             if line.strip():
-                assert not _pid_alive(int(line.strip()))
+                assert _wait_pid_dead(int(line.strip()))
 
 
 def test_coverage_counts_unknown_discovery_disjoint_partition_and_deferred_inventory_checks(
@@ -860,3 +869,246 @@ def test_read_only_audit_timeout_cancellation_and_resume_preserve_git_state_and_
     finally:
         unrelated.terminate()
         unrelated.wait(timeout=5)
+
+
+def test_organization_and_fleet_layouts_with_org_alias_and_bounded_budget_eliminate_false_mismatch(
+    tmp_path: Path,
+) -> None:
+    fleet_root = tmp_path / "github"
+    heyasa_core = _create_repo(fleet_root, "paxlet-com", "heyasa", dirty=False)
+    heyasa_worker = _create_repo(fleet_root, "paxlet-com", "heyasa-worker", dirty=True)
+    paxlet_portal = _create_repo(fleet_root, "paxlet-com", "paxlet-portal", dirty=False)
+    genuine_mismatch = _create_repo(fleet_root, "paxlet-com", "stray-fork", dirty=False)
+
+    _git(heyasa_core, "remote", "add", "origin", "git@github.com:heyasa/heyasa.git")
+    _git(heyasa_worker, "remote", "add", "origin", "https://github.com/heyasa/heyasa-worker.git")
+    _git(paxlet_portal, "remote", "add", "origin", "git@github.com:paxlet-com/paxlet-portal.git")
+    _git(genuine_mismatch, "remote", "add", "origin", "git@github.com:unrelated-owner/stray-fork.git")
+
+    # Non-git directory inside organization root must not block strict bounded discovery
+    scratch_dir = fleet_root / "paxlet-com" / "scratch-notes" / "nested"
+    scratch_dir.mkdir(parents=True)
+
+    # 1. Without --org-alias on --layout organization: 3 REMOTE_PATH_MISMATCH findings
+    out_no_alias = StringIO()
+    with patch("sys.stdout", out_no_alias):
+        rc_no_alias = main(
+            [
+                "--state-dir",
+                str(tmp_path / "state-no-alias"),
+                "audit",
+                "--root",
+                str(fleet_root / "paxlet-com"),
+                "--layout",
+                "organization",
+                "--workers",
+                "2",
+                "--budget-seconds",
+                "10",
+                "--findings",
+            ]
+        )
+    assert rc_no_alias == 0
+    no_alias_payload = json.loads(out_no_alias.getvalue())
+    assert no_alias_payload["status"] == "complete"
+    assert no_alias_payload["incomplete"] is False
+    assert no_alias_payload["layout"] == "organization"
+    assert no_alias_payload["budget_seconds"] == 10.0
+    mismatches_without_alias = [
+        f["repository_id"]
+        for f in no_alias_payload["findings"]
+        if f["code"] == "REMOTE_PATH_MISMATCH"
+    ]
+    assert sorted(mismatches_without_alias) == [
+        "paxlet-com/heyasa",
+        "paxlet-com/heyasa-worker",
+        "paxlet-com/stray-fork",
+    ]
+
+    # 2. With --org-alias paxlet-com=heyasa on --layout organization: 0 false mismatches, 1 genuine mismatch
+    out_org = StringIO()
+    with patch("sys.stdout", out_org):
+        rc_org = main(
+            [
+                "--state-dir",
+                str(tmp_path / "state-org"),
+                "audit",
+                "--root",
+                str(fleet_root / "paxlet-com"),
+                "--layout",
+                "organization",
+                "--workers",
+                "2",
+                "--budget-seconds",
+                "10",
+                "--org-alias",
+                "paxlet-com=heyasa",
+                "--org-alias",
+                "paxlet-com=paxlet-com",
+                "--findings",
+            ]
+        )
+    assert rc_org == 0
+    org_payload = json.loads(out_org.getvalue())
+    assert org_payload["status"] == "complete"
+    assert org_payload["organization_aliases"] == {"paxlet-com": ["heyasa", "paxlet-com"]}
+    mismatches_org = [
+        f["repository_id"]
+        for f in org_payload["findings"]
+        if f["code"] == "REMOTE_PATH_MISMATCH"
+    ]
+    assert mismatches_org == ["paxlet-com/stray-fork"]
+
+    # 3. Same guarantee on --layout fleet via workspace .diagit-aliases.json
+    (fleet_root / ".diagit-aliases.json").write_text(
+        json.dumps(
+            {
+                "schema": "diagit.organization-aliases/v1",
+                "organization_aliases": {"paxlet-com": ["heyasa"]},
+            }
+        ),
+        encoding="utf-8",
+    )
+    out_fleet = StringIO()
+    with patch("sys.stdout", out_fleet):
+        rc_fleet = main(
+            [
+                "--state-dir",
+                str(tmp_path / "state-fleet"),
+                "audit",
+                "--root",
+                str(fleet_root),
+                "--layout",
+                "fleet",
+                "--workers",
+                "2",
+                "--budget-seconds",
+                "10",
+                "--findings",
+            ]
+        )
+    assert rc_fleet == 0
+    fleet_payload = json.loads(out_fleet.getvalue())
+    assert fleet_payload["status"] == "complete"
+    assert fleet_payload["layout"] == "fleet"
+    assert fleet_payload["organization_aliases"] == {"paxlet-com": ["heyasa"]}
+    mismatches_fleet = [
+        f["repository_id"]
+        for f in fleet_payload["findings"]
+        if f["code"] == "REMOTE_PATH_MISMATCH"
+    ]
+    assert mismatches_fleet == ["paxlet-com/stray-fork"]
+
+
+def test_organization_layout_bounded_partial_timeout_and_resume_alias_fencing(
+    tmp_path: Path,
+) -> None:
+    org_root = tmp_path / "paxlet-com"
+    fast = _create_repo(tmp_path, "paxlet-com", "fast", dirty=True)
+    slow = _create_repo(tmp_path, "paxlet-com", "slow", dirty=False)
+    _git(fast, "remote", "add", "origin", "git@github.com:heyasa/fast.git")
+    _git(slow, "remote", "add", "origin", "git@github.com:heyasa/slow.git")
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    pid_log = tmp_path / "pids.log"
+    _install_git_wrapper(bin_dir, pid_log)
+
+    state_dir = tmp_path / "state-org-budget"
+    env = {
+        **os.environ,
+        "PYTHONPATH": _SRC_ROOT,
+        "PATH": f"{bin_dir}:{os.environ.get('PATH', '')}",
+        "DIAGIT_TEST_HANG_PHASE": "repository",
+        "DIAGIT_TEST_HANG_REPO": "slow",
+    }
+    proc = subprocess.run(
+        (
+            sys.executable,
+            "-m",
+            "diagit.cli",
+            "--state-dir",
+            str(state_dir),
+            "audit",
+            "--root",
+            str(org_root),
+            "--layout",
+            "organization",
+            "--workers",
+            "2",
+            "--budget-seconds",
+            "0.8",
+            "--org-alias",
+            "paxlet-com=heyasa",
+            "--findings",
+        ),
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=10,
+    )
+    assert proc.returncode == 1
+    partial = json.loads(proc.stdout)
+    assert partial["status"] == "incomplete"
+    assert partial["incomplete"] is True
+    assert partial["layout"] == "organization"
+    assert partial["organization_aliases"] == {"paxlet-com": ["heyasa"]}
+    assert partial["scanned"] == 1
+    assert partial["total"] == 2
+    assert any(
+        f["repository_id"] == "paxlet-com/fast" and f["code"] == "DIRTY_WORKTREE"
+        for f in partial["findings"]
+    )
+
+    # Resuming with different --org-alias must fail closed with resume_request_mismatch
+    mismatch_out = StringIO()
+    with patch("sys.stdout", mismatch_out):
+        rc_mismatch = main(
+            [
+                "--state-dir",
+                str(state_dir),
+                "audit",
+                "--root",
+                str(org_root),
+                "--layout",
+                "organization",
+                "--resume",
+                partial["resume_cursor"],
+                "--findings",
+            ]
+        )
+    assert rc_mismatch == 1
+    mismatch_data = json.loads(mismatch_out.getvalue())
+    assert mismatch_data["status"] == "failed"
+    assert mismatch_data["code"] == "resume_request_mismatch"
+    assert mismatch_data["findings"] == []
+
+    # Resuming with matching --org-alias finishes cleanly with zero false REMOTE_PATH_MISMATCH
+    resumed_out = StringIO()
+    with patch("sys.stdout", resumed_out):
+        rc_resumed = main(
+            [
+                "--state-dir",
+                str(state_dir),
+                "audit",
+                "--root",
+                str(org_root),
+                "--layout",
+                "organization",
+                "--org-alias",
+                "paxlet-com=heyasa",
+                "--budget-seconds",
+                "5",
+                "--resume",
+                partial["resume_cursor"],
+                "--findings",
+            ]
+        )
+    assert rc_resumed == 0
+    resumed_data = json.loads(resumed_out.getvalue())
+    assert resumed_data["status"] == "complete"
+    assert resumed_data["incomplete"] is False
+    assert [
+        f for f in resumed_data["findings"] if f["code"] == "REMOTE_PATH_MISMATCH"
+    ] == []

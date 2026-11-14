@@ -1,6 +1,51 @@
 {
   "schema": "diagit.diagnostic-registry/v2",
   "version": 2,
+  "responsibility_boundary": {
+    "owner": "diagit",
+    "owns": [
+      "git-repository-state",
+      "linked-worktree-topology",
+      "branch-and-upstream-divergence",
+      "remote-origin-path-identity-and-org-aliases",
+      "release-and-governance-repository-artifacts"
+    ],
+    "excludes": [
+      "systemd-service-unit-liveness",
+      "http-daemon-health-endpoints",
+      "live-agent-process-supervision",
+      "autonomy-queue-and-stall-telemetry"
+    ],
+    "peer_boundaries": {
+      "monag": {
+        "owns": [
+          "live-agent-process-supervision",
+          "systemd-user-executor-liveness",
+          "operational-autonomy-queue-and-stall-telemetry"
+        ],
+        "excludes": [
+          "git-repository-worktree-branch-and-remote-topology-integrity"
+        ]
+      }
+    },
+    "daemon_polling_contract": {
+      "recommended_invocation": "diagit audit --root <path> --layout <fleet|organization> --findings --budget-seconds <seconds> [--org-alias <local_dir>=<remote_owner>]",
+      "workspace_alias_config": ".diagit-aliases.json",
+      "exit_codes": {
+        "0": "complete",
+        "1": "incomplete_cancelled_or_failed"
+      },
+      "required_output_fields": [
+        "status",
+        "incomplete",
+        "coverage",
+        "findings",
+        "findings_total",
+        "findings_truncated",
+        "resume_cursor"
+      ]
+    }
+  },
   "diagnostics": [
     {
       "id": "DIAGIT-GIT-001",

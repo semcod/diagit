@@ -29,6 +29,7 @@ class WatchRequest:
     interval_seconds: float = 30.0
     max_cycles: int = 1
     inventories: tuple[Path, ...] = ()
+    org_aliases: tuple[str, ...] = ()
 
 
 class WatchService:
@@ -94,6 +95,7 @@ class WatchService:
                     check_registries=request.check_registries,
                     layout=request.layout,
                     inventories=request.inventories,
+                    org_aliases=request.org_aliases,
                 )
             )
             plans = self.control.generate_local_repair_plans_from_findings(

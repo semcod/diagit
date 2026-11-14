@@ -1,8 +1,18 @@
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
+import pytest
+
 from diagit.infrastructure.fleet_probe import (
+    ORG_ALIASES_FILENAME,
+    ORG_ALIASES_SCHEMA,
     apply_fleet_findings,
+    load_workspace_org_aliases,
+    parse_org_aliases,
     remote_repository_identity,
+    resolve_organization_aliases,
 )
 from diagit.v1 import audit_pb2
 
@@ -82,3 +92,81 @@ def test_linked_worktree_is_not_a_duplicate_or_path_mismatch() -> None:
     )
     assert not primary.findings
     assert not linked.findings
+
+
+def test_declared_organization_aliases_suppress_false_mismatch_but_keep_genuine_mismatches() -> None:
+    heyasa_repo = _snapshot(
+        "paxlet-com/heyasa",
+        "/fleet/paxlet-com/heyasa",
+        "git@github.com:heyasa/heyasa.git",
+    )
+    paxlet_repo = _snapshot(
+        "paxlet-com/paxlet-web",
+        "/fleet/paxlet-com/paxlet-web",
+        "https://github.com/paxlet-com/paxlet-web.git",
+    )
+    wrong_owner = _snapshot(
+        "paxlet-com/foreign-lib",
+        "/fleet/paxlet-com/foreign-lib",
+        "git@github.com:rogue-org/foreign-lib.git",
+    )
+    wrong_repo_name = _snapshot(
+        "paxlet-com/local-rename",
+        "/fleet/paxlet-com/local-rename",
+        "git@github.com:heyasa/actual-upstream.git",
+    )
+    duplicate_heyasa = _snapshot(
+        "heyasa/heyasa",
+        "/fleet/heyasa/heyasa",
+        "https://github.com/heyasa/heyasa.git",
+    )
+    snapshots = [heyasa_repo, paxlet_repo, wrong_owner, wrong_repo_name, duplicate_heyasa]
+    metadata = {snap.path: (f"{snap.path}/.git", False) for snap in snapshots}
+
+    aliases = parse_org_aliases(("paxlet-com=heyasa", "paxlet-com=paxlet-com"))
+    assert aliases == {"paxlet-com": ("heyasa", "paxlet-com")}
+
+    apply_fleet_findings(snapshots, metadata, organization_aliases=aliases)
+
+    # Aliased heyasa/heyasa and direct paxlet-com/paxlet-web do NOT emit REMOTE_PATH_MISMATCH
+    assert [f.code for f in paxlet_repo.findings] == []
+    assert [f.code for f in heyasa_repo.findings] == ["DUPLICATE_REMOTE_CHECKOUT"]
+    assert [f.code for f in duplicate_heyasa.findings] == ["DUPLICATE_REMOTE_CHECKOUT"]
+    # Undeclared owner and mismatched repository name STILL emit REMOTE_PATH_MISMATCH
+    assert [f.code for f in wrong_owner.findings] == ["REMOTE_PATH_MISMATCH"]
+    assert [f.code for f in wrong_repo_name.findings] == ["REMOTE_PATH_MISMATCH"]
+
+
+def test_workspace_org_aliases_config_discovery_and_symlink_rejection(tmp_path: Path) -> None:
+    assert load_workspace_org_aliases(tmp_path) == {}
+
+    config_file = tmp_path / ORG_ALIASES_FILENAME
+    config_file.write_text(
+        json.dumps(
+            {
+                "schema": ORG_ALIASES_SCHEMA,
+                "organization_aliases": {
+                    "Paxlet-Com": ["Heyasa", "paxlet-com"],
+                    "legacy-dir": "semcod",
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    merged = resolve_organization_aliases(tmp_path, ("paxlet-com=subactor",))
+    assert merged == {
+        "legacy-dir": ("semcod",),
+        "paxlet-com": ("heyasa", "paxlet-com", "subactor"),
+    }
+
+    # Symlinked config is rejected fail-closed
+    config_file.unlink()
+    outside = tmp_path / "outside.json"
+    outside.write_text(json.dumps({"organization_aliases": {"a": "b"}}), encoding="utf-8")
+    config_file.symlink_to(outside)
+    with pytest.raises(ValueError, match="symlink is forbidden"):
+        load_workspace_org_aliases(tmp_path)
+
+    for bad_spec in ("missing-equals", "=heyasa", "paxlet-com=", "../escape=heyasa", "paxlet/sub=heyasa"):
+        with pytest.raises(ValueError, match="org_alias"):
+            parse_org_aliases((bad_spec,))
