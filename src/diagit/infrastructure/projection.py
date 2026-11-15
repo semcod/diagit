@@ -7,7 +7,7 @@ import json
 import sqlite3
 from collections import Counter
 from collections.abc import Iterable, Sequence
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -755,7 +755,7 @@ class Projection:
             updated_dt: datetime | None = None
             if receipt_meta and isinstance(receipt_meta.get("updated_at_unix"), int | float):
                 updated_dt = datetime.fromtimestamp(
-                    float(receipt_meta["updated_at_unix"]), tz=timezone.utc
+                    float(receipt_meta["updated_at_unix"]), tz=UTC
                 )
             runs_by_id[run_id_val] = {
                 "rowid": int(row["rowid"]),
@@ -785,9 +785,9 @@ class Projection:
             updated_unix = receipt_meta.get("updated_at_unix", created_unix)
             if not isinstance(created_unix, int | float):
                 continue
-            started_dt = datetime.fromtimestamp(float(created_unix), tz=timezone.utc)
+            started_dt = datetime.fromtimestamp(float(created_unix), tz=UTC)
             updated_dt = (
-                datetime.fromtimestamp(float(updated_unix), tz=timezone.utc)
+                datetime.fromtimestamp(float(updated_unix), tz=UTC)
                 if isinstance(updated_unix, int | float)
                 else started_dt
             )
@@ -948,7 +948,7 @@ class Projection:
         receipt = run_entry.get("receipt")
         if not repo_ids and isinstance(receipt, dict):
             obs_map = receipt.get("completed_observations") or {}
-            repo_ids = sorted(str(key) for key in obs_map.keys())
+            repo_ids = sorted(str(key) for key in obs_map)
 
         if selectors:
             scoped_repos = [
@@ -1057,11 +1057,11 @@ def _parse_utc_timestamp(value: str, *, field_name: str = "timestamp") -> dateti
         raise ValueError(f"{field_name} must be a valid ISO-8601 UTC timestamp: {value}") from exc
     if parsed.tzinfo is None or parsed.utcoffset() is None:
         raise ValueError(f"{field_name} must include UTC ('Z') or explicit timezone offset: {value}")
-    return parsed.astimezone(timezone.utc)
+    return parsed.astimezone(UTC)
 
 
 def _format_utc_timestamp(value: datetime) -> str:
-    return value.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+    return value.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
 
 def _normalize_selectors(repositories: Sequence[str]) -> tuple[str, ...]:

@@ -9,7 +9,7 @@ import urllib.parse
 import urllib.request
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from http.server import ThreadingHTTPServer
 from io import StringIO
 from pathlib import Path
@@ -28,7 +28,7 @@ from diagit.v1 import audit_pb2
 
 
 def _ts(iso_utc: str) -> Timestamp:
-    parsed = datetime.fromisoformat(iso_utc.replace("Z", "+00:00")).astimezone(timezone.utc)
+    parsed = datetime.fromisoformat(iso_utc).astimezone(UTC)
     stamp = Timestamp()
     stamp.FromDatetime(parsed)
     return stamp
@@ -365,7 +365,7 @@ def test_window_comparison_partial_run_and_partial_receipt_yield_unknown_never_r
         receipts_dir = state_dir / "receipts"
         receipts_dir.mkdir(parents=True, exist_ok=True)
         in_window_unix = int(
-            datetime(2026, 10, 31, 7, 30, 0, tzinfo=timezone.utc).timestamp()
+            datetime(2026, 10, 31, 7, 30, 0, tzinfo=UTC).timestamp()
         )
         (receipts_dir / "run-partial-disk.json").write_text(
             json.dumps(
