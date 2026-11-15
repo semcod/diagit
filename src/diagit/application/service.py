@@ -57,6 +57,7 @@ from diagit.messages import (
     ObserveWorktrees,
     RebuildProjection,
     RepositoryReport,
+    WindowComparison,
     WorktreeReport,
 )
 from diagit.v1 import audit_pb2
@@ -1512,8 +1513,32 @@ class AuditService:
             "duration_ms": duration_ms,
         }
 
+    def _read_partial_receipts(self) -> tuple[dict[str, Any], ...]:
+        """Load non-complete audit receipts read-only without mutating state."""
+        if not self.receipts_dir.is_dir() or self.receipts_dir.is_symlink():
+            return ()
+        receipts_root = self.receipts_dir.resolve()
+        items: list[dict[str, Any]] = []
+        for path in sorted(self.receipts_dir.glob("*.json")):
+            if path.is_symlink() or not path.is_file():
+                continue
+            try:
+                if path.resolve().parent != receipts_root:
+                    continue
+                data = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, UnicodeError, json.JSONDecodeError):
+                continue
+            if not isinstance(data, dict):
+                continue
+            if data.get("schema", _RECEIPT_SCHEMA) != _RECEIPT_SCHEMA:
+                continue
+            is_incomplete = bool(data.get("incomplete", data.get("status") != "complete"))
+            if is_incomplete:
+                items.append(data)
+        return tuple(items)
+
     def query(
-        self, query: FleetSummary | RepositoryReport | Findings | WorktreeReport
+        self, query: FleetSummary | RepositoryReport | Findings | WorktreeReport | WindowComparison
     ) -> dict[str, Any] | list[dict[str, Any]] | None:
         if isinstance(query, FleetSummary):
             return self.projection.summary()
@@ -1526,5 +1551,13 @@ class AuditService:
                 query.limit,
                 query.offset,
                 query.present,
+            )
+        if isinstance(query, WindowComparison):
+            return self.projection.window_comparison(
+                query.since,
+                query.until,
+                repositories=query.repositories,
+                root=query.root,
+                partial_receipts=self._read_partial_receipts(),
             )
         return self.projection.repository(query.repository_id)

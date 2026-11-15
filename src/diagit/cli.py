@@ -34,6 +34,7 @@ from diagit.messages import (
     RebuildProjection,
     RecommendForgeProvider,
     RepositoryReport,
+    WindowComparison,
     WorktreeReport,
 )
 from diagit.operator import OperatorService, detect_scope
@@ -230,6 +231,11 @@ def _parser() -> argparse.ArgumentParser:
     )
     worktree_query.add_argument("--limit", type=int, default=200)
     worktree_query.add_argument("--offset", type=int, default=0)
+    window_query = queries.add_parser("window")
+    window_query.add_argument("--since", required=True)
+    window_query.add_argument("--until", required=True)
+    window_query.add_argument("--repository", action="append", dest="repositories")
+    window_query.add_argument("--root")
     uri = subparsers.add_parser("uri")
     uri.add_argument("process_uri")
     subparsers.add_parser("rebuild")
@@ -509,7 +515,7 @@ def _dispatch(
     if args.command == "rebuild":
         return service.execute(RebuildProjection())
     if args.command == "query":
-        query: FleetSummary | RepositoryReport | Findings | WorktreeReport
+        query: FleetSummary | RepositoryReport | Findings | WorktreeReport | WindowComparison
         if args.query == "summary":
             query = FleetSummary()
         elif args.query == "repo":
@@ -521,6 +527,13 @@ def _dispatch(
                 limit=args.limit,
                 offset=args.offset,
                 present=args.present,
+            )
+        elif args.query == "window":
+            query = WindowComparison(
+                since=args.since,
+                until=args.until,
+                repositories=tuple(args.repositories or ()),
+                root=args.root,
             )
         else:
             query = Findings(args.code, args.severity, args.limit, args.offset)
@@ -542,7 +555,7 @@ def _dispatch(
 
 def _warn_if_truncated(
     service: AuditService,
-    query: FleetSummary | RepositoryReport | Findings | WorktreeReport,
+    query: FleetSummary | RepositoryReport | Findings | WorktreeReport | WindowComparison,
     result: object,
 ) -> None:
     """Say so when the answer is a window rather than the whole set.

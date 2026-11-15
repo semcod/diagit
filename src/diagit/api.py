@@ -15,7 +15,14 @@ from diagit import __version__
 from diagit.application.service import AuditService
 from diagit.dsl import DslError, dispatch_dsl, grammar_text, parse_dsl, restrict_audit_root
 from diagit.infrastructure.event_store import CorruptEventStore
-from diagit.messages import AuditFleet, Findings, FleetSummary, RebuildProjection, RepositoryReport
+from diagit.messages import (
+    AuditFleet,
+    Findings,
+    FleetSummary,
+    RebuildProjection,
+    RepositoryReport,
+    WindowComparison,
+)
 
 _MAX_BODY_BYTES = 65_536
 
@@ -79,7 +86,9 @@ class DiagitApiHandler(BaseHTTPRequestHandler):
             )
         return self.rfile.read(length)
 
-    def _service_query(self, message: FleetSummary | Findings | RepositoryReport) -> object:
+    def _service_query(
+        self, message: FleetSummary | Findings | RepositoryReport | WindowComparison
+    ) -> object:
         service = AuditService(self.server.state_dir)
         try:
             result = service.query(message)
@@ -131,6 +140,36 @@ class DiagitApiHandler(BaseHTTPRequestHandler):
                     offset=int(query.get("offset", ["0"])[0]),
                 )
                 self._json(HTTPStatus.OK, self._service_query(message))
+                return
+            if parsed.path == "/v1/queries/window":
+                if set(query) - {"since", "until", "repository", "root"}:
+                    raise ApiError(
+                        HTTPStatus.BAD_REQUEST,
+                        "DIAGIT-REQUEST-INVALID",
+                        "unsupported window parameter",
+                    )
+                since_values = query.get("since")
+                until_values = query.get("until")
+                root_values = query.get("root")
+                if not since_values or not until_values or len(since_values) != 1 or len(until_values) != 1:
+                    raise ApiError(
+                        HTTPStatus.BAD_REQUEST,
+                        "DIAGIT-REQUEST-INVALID",
+                        "window query requires single since and until parameters",
+                    )
+                if root_values is not None and len(root_values) != 1:
+                    raise ApiError(
+                        HTTPStatus.BAD_REQUEST,
+                        "DIAGIT-REQUEST-INVALID",
+                        "window root parameter must be specified at most once",
+                    )
+                window_query = WindowComparison(
+                    since=since_values[0],
+                    until=until_values[0],
+                    repositories=tuple(query.get("repository") or ()),
+                    root=root_values[0] if root_values else None,
+                )
+                self._json(HTTPStatus.OK, self._service_query(window_query))
                 return
             prefix = "/v1/queries/repositories/"
             if parsed.path.startswith(prefix) and not query:
