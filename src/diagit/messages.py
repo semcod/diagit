@@ -68,6 +68,14 @@ class Findings:
 
 
 @dataclass(frozen=True)
+class WindowComparison:
+    since: str
+    until: str
+    repositories: tuple[str, ...] = ()
+    root: str | None = None
+
+
+@dataclass(frozen=True)
 class AuditOrganization:
     organization: str
 

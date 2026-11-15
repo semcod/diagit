@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+import fnmatch
 import json
 import sqlite3
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from google.protobuf.json_format import MessageToDict, ParseDict
 
+from diagit.diagnostics import registry
 from diagit.v1 import audit_pb2
 
 _SCHEMA = """
@@ -692,3 +695,505 @@ class Projection:
             }
             for row in rows
         ]
+
+    def window_comparison(
+        self,
+        since: str,
+        until: str,
+        *,
+        repositories: Sequence[str] = (),
+        root: str | None = None,
+        partial_receipts: Sequence[dict[str, Any]] = (),
+    ) -> dict[str, Any]:
+        """Compare baseline (pre-since) vs in-window [since, until] runs read-only.
+
+        Never performs git or network I/O. Separates completed runs strictly before
+        `since` from observations inside `[since, until]` and classifies deltas as
+        `unknown` rather than `resolved` whenever scope changed or a run is partial.
+        """
+        since_dt = _parse_utc_timestamp(since, field_name="since")
+        until_dt = _parse_utc_timestamp(until, field_name="until")
+        if since_dt > until_dt:
+            raise ValueError("since must not be after until")
+        selectors = _normalize_selectors(repositories)
+        root_filter = str(Path(root).expanduser().resolve()) if root is not None else None
+        raw_root_filter = str(root) if root is not None else None
+
+        run_rows = self.connection.execute(
+            """SELECT rowid, run_id, root, started_at, completed_at,
+                      repository_count, finding_count, duration_ms
+               FROM runs
+               ORDER BY started_at ASC, rowid ASC"""
+        ).fetchall()
+
+        receipt_by_run: dict[str, dict[str, Any]] = {}
+        for item in partial_receipts:
+            run_id_val = str(item.get("run_id") or "")
+            if run_id_val:
+                receipt_by_run[run_id_val] = item
+
+        runs_by_id: dict[str, dict[str, Any]] = {}
+        total_matching_root_runs = 0
+        for row in run_rows:
+            run_root = str(row["root"])
+            if raw_root_filter is not None and run_root not in {raw_root_filter, root_filter}:
+                continue
+            total_matching_root_runs += 1
+            run_id_val = str(row["run_id"])
+            started_dt = _parse_utc_timestamp(str(row["started_at"]), field_name="started_at")
+            completed_raw = row["completed_at"]
+            completed_dt = (
+                _parse_utc_timestamp(str(completed_raw), field_name="completed_at")
+                if completed_raw
+                else None
+            )
+            receipt_meta = receipt_by_run.get(run_id_val)
+            incomplete = completed_dt is None or bool(
+                receipt_meta
+                and receipt_meta.get("incomplete", receipt_meta.get("status") != "complete")
+            )
+            updated_dt: datetime | None = None
+            if receipt_meta and isinstance(receipt_meta.get("updated_at_unix"), int | float):
+                updated_dt = datetime.fromtimestamp(
+                    float(receipt_meta["updated_at_unix"]), tz=UTC
+                )
+            runs_by_id[run_id_val] = {
+                "rowid": int(row["rowid"]),
+                "run_id": run_id_val,
+                "root": run_root,
+                "started_dt": started_dt,
+                "started_at": _format_utc_timestamp(started_dt),
+                "completed_dt": completed_dt,
+                "completed_at": _format_utc_timestamp(completed_dt) if completed_dt else None,
+                "updated_dt": updated_dt,
+                "incomplete": incomplete,
+                "repository_count": row["repository_count"],
+                "finding_count": row["finding_count"],
+                "duration_ms": row["duration_ms"],
+                "receipt": receipt_meta,
+                "source": "projection+receipt" if receipt_meta else "projection",
+            }
+
+        for run_id_val, receipt_meta in receipt_by_run.items():
+            if run_id_val in runs_by_id:
+                continue
+            receipt_root = str((receipt_meta.get("request") or {}).get("root") or "")
+            if raw_root_filter is not None and receipt_root not in {raw_root_filter, root_filter}:
+                continue
+            total_matching_root_runs += 1
+            created_unix = receipt_meta.get("created_at_unix")
+            updated_unix = receipt_meta.get("updated_at_unix", created_unix)
+            if not isinstance(created_unix, int | float):
+                continue
+            started_dt = datetime.fromtimestamp(float(created_unix), tz=UTC)
+            updated_dt = (
+                datetime.fromtimestamp(float(updated_unix), tz=UTC)
+                if isinstance(updated_unix, int | float)
+                else started_dt
+            )
+            runs_by_id[run_id_val] = {
+                "rowid": 0,
+                "run_id": run_id_val,
+                "root": receipt_root,
+                "started_dt": started_dt,
+                "started_at": _format_utc_timestamp(started_dt),
+                "completed_dt": None,
+                "completed_at": None,
+                "updated_dt": updated_dt,
+                "incomplete": True,
+                "repository_count": len(receipt_meta.get("completed_observations") or {}),
+                "finding_count": None,
+                "duration_ms": (receipt_meta.get("timings") or {}).get("total_ms"),
+                "receipt": receipt_meta,
+                "source": "receipt",
+            }
+
+        baselines: list[dict[str, Any]] = []
+        in_window_complete: list[dict[str, Any]] = []
+        in_window_incomplete: list[dict[str, Any]] = []
+
+        for entry in runs_by_id.values():
+            completed_dt = entry["completed_dt"]
+            if not entry["incomplete"] and completed_dt is not None:
+                if completed_dt < since_dt:
+                    baselines.append(entry)
+                elif since_dt <= completed_dt <= until_dt:
+                    in_window_complete.append(entry)
+            else:
+                eff_dt = entry["updated_dt"] or entry["started_dt"]
+                if (since_dt <= entry["started_dt"] <= until_dt) or (
+                    since_dt <= eff_dt <= until_dt
+                ):
+                    in_window_incomplete.append(entry)
+
+        baselines.sort(key=lambda item: (item["completed_dt"], item["started_dt"], item["rowid"], item["run_id"]))
+        baseline = baselines[-1] if baselines else None
+
+        in_window_all = in_window_complete + in_window_incomplete
+        in_window_all.sort(
+            key=lambda item: (
+                item["completed_dt"] or item["updated_dt"] or item["started_dt"],
+                item["started_dt"],
+                item["rowid"],
+                item["run_id"],
+            )
+        )
+        observation = in_window_all[-1] if in_window_all else None
+
+        baseline_repos, baseline_findings = (
+            self._run_scoped_state(baseline, selectors) if baseline is not None else ([], [])
+        )
+        obs_repos, obs_findings = (
+            self._run_scoped_state(observation, selectors) if observation is not None else ([], [])
+        )
+
+        comparable, status, reason = _classify_comparability(
+            total_matching_root_runs=total_matching_root_runs,
+            baseline=baseline,
+            observation=observation,
+            selectors=selectors,
+            baseline_repos=baseline_repos,
+            obs_repos=obs_repos,
+        )
+
+        diff = _diff_window_findings(
+            comparable=comparable,
+            reason=reason,
+            baseline_findings=baseline_findings,
+            obs_findings=obs_findings,
+        )
+
+        baseline_completed_dt = baseline["completed_dt"] if baseline is not None else None
+        obs_completed_dt = observation["completed_dt"] if observation is not None else None
+        ref_dt = obs_completed_dt or (
+            (observation["updated_dt"] or observation["started_dt"])
+            if observation is not None
+            else until_dt
+        )
+
+        shared_repos = sorted(set(baseline_repos) & set(obs_repos)) if (baseline and observation) else []
+        missing_in_obs = (
+            sorted(set(baseline_repos) - set(obs_repos)) if (baseline and observation) else []
+        )
+        added_in_obs = (
+            sorted(set(obs_repos) - set(baseline_repos)) if (baseline and observation) else []
+        )
+
+        return {
+            "schema": "diagit.window-comparison/v1",
+            "read_only": True,
+            "window": {
+                "since": _format_utc_timestamp(since_dt),
+                "until": _format_utc_timestamp(until_dt),
+            },
+            "selectors": {
+                "root": root,
+                "repositories": list(selectors),
+            },
+            "status": status,
+            "freshness": {
+                "has_baseline_before_window": baseline is not None,
+                "has_observation_in_window": observation is not None,
+                "baseline_before_window_count": len(baselines),
+                "in_window_complete_count": len(in_window_complete),
+                "in_window_incomplete_count": len(in_window_incomplete),
+                "baseline_completed_at": baseline["completed_at"] if baseline else None,
+                "observation_started_at": observation["started_at"] if observation else None,
+                "observation_completed_at": observation["completed_at"] if observation else None,
+                "observation_is_stale": observation is None and baseline is not None,
+                "baseline_to_since_seconds": (
+                    int((since_dt - baseline_completed_dt).total_seconds())
+                    if baseline_completed_dt is not None
+                    else None
+                ),
+                "baseline_to_reference_seconds": (
+                    int((ref_dt - baseline_completed_dt).total_seconds())
+                    if baseline_completed_dt is not None
+                    else None
+                ),
+            },
+            "coverage": {
+                "comparable": comparable,
+                "reason": reason,
+                "baseline_complete": bool(baseline is not None and not baseline["incomplete"]),
+                "observation_complete": bool(
+                    observation is not None and not observation["incomplete"]
+                ),
+                "baseline_repository_count": len(baseline_repos),
+                "observation_repository_count": len(obs_repos),
+                "baseline_repositories": baseline_repos,
+                "observation_repositories": obs_repos,
+                "shared_repositories": shared_repos,
+                "missing_in_observation": missing_in_obs,
+                "added_in_observation": added_in_obs,
+            },
+            "baseline": _summarize_window_run(baseline, baseline_repos, baseline_findings)
+            if baseline is not None
+            else None,
+            "observation": _summarize_window_run(observation, obs_repos, obs_findings)
+            if observation is not None
+            else None,
+            "comparison": diff,
+        }
+
+    def _run_scoped_state(
+        self, run_entry: dict[str, Any], selectors: tuple[str, ...]
+    ) -> tuple[list[str], list[dict[str, Any]]]:
+        run_id = str(run_entry["run_id"])
+        repo_rows = self.connection.execute(
+            "SELECT repository_id FROM repositories WHERE run_id=? ORDER BY repository_id",
+            (run_id,),
+        ).fetchall()
+        repo_ids = [str(row["repository_id"]) for row in repo_rows]
+        receipt = run_entry.get("receipt")
+        if not repo_ids and isinstance(receipt, dict):
+            obs_map = receipt.get("completed_observations") or {}
+            repo_ids = sorted(str(key) for key in obs_map)
+
+        if selectors:
+            scoped_repos = [
+                rid for rid in repo_ids if any(_match_repository_id(rid, pat) for pat in selectors)
+            ]
+        else:
+            scoped_repos = repo_ids
+
+        if not scoped_repos:
+            return [], []
+
+        scoped_set = set(scoped_repos)
+        finding_rows = self.connection.execute(
+            """SELECT repository_id, code, severity, message, fingerprint, evidence_json,
+                      diagnostic_id, category, error_class, retryable
+               FROM findings
+               WHERE run_id=?
+               ORDER BY repository_id, -severity, code, fingerprint, message""",
+            (run_id,),
+        ).fetchall()
+
+        definitions = registry()
+        findings: list[dict[str, Any]] = []
+        if finding_rows:
+            for row in finding_rows:
+                rid = str(row["repository_id"])
+                if rid not in scoped_set:
+                    continue
+                code = str(row["code"])
+                definition = definitions.get(code)
+                findings.append(
+                    {
+                        "repository_id": rid,
+                        "code": code,
+                        "severity": audit_pb2.Severity.Name(row["severity"]),
+                        "message": str(row["message"]),
+                        "fingerprint": str(row["fingerprint"]),
+                        "diagnostic_id": str(
+                            row["diagnostic_id"]
+                            or (definition.diagnostic_id if definition else "")
+                        ),
+                        "category": str(
+                            row["category"] or (definition.category if definition else "")
+                        ),
+                        "error_class": str(
+                            row["error_class"] or (definition.error_class if definition else "")
+                        ),
+                        "retryable": bool(
+                            row["retryable"]
+                            if row["diagnostic_id"]
+                            else (definition.retryable if definition else row["retryable"])
+                        ),
+                        "evidence": json.loads(row["evidence_json"]),
+                    }
+                )
+        elif isinstance(receipt, dict):
+            obs_map = receipt.get("completed_observations") or {}
+            for rid in scoped_repos:
+                entry = obs_map.get(rid) or {}
+                snap = entry.get("snapshot") or {}
+                for raw_item in snap.get("findings") or []:
+                    code = str(raw_item.get("code") or "")
+                    definition = definitions.get(code)
+                    findings.append(
+                        {
+                            "repository_id": rid,
+                            "code": code,
+                            "severity": str(
+                                raw_item.get("severity")
+                                or (definition.severity_name if definition else "SEVERITY_UNSPECIFIED")
+                            ),
+                            "message": str(raw_item.get("message") or ""),
+                            "fingerprint": str(raw_item.get("fingerprint") or ""),
+                            "diagnostic_id": str(
+                                raw_item.get("diagnostic_id")
+                                or (definition.diagnostic_id if definition else "")
+                            ),
+                            "category": str(
+                                raw_item.get("category")
+                                or (definition.category if definition else "")
+                            ),
+                            "error_class": str(
+                                raw_item.get("error_class")
+                                or (definition.error_class if definition else "")
+                            ),
+                            "retryable": bool(
+                                raw_item.get(
+                                    "retryable",
+                                    definition.retryable if definition else False,
+                                )
+                            ),
+                            "evidence": dict(raw_item.get("evidence") or {}),
+                        }
+                    )
+        return scoped_repos, findings
+
+
+def _parse_utc_timestamp(value: str, *, field_name: str = "timestamp") -> datetime:
+    text = value.strip()
+    if not text:
+        raise ValueError(f"{field_name} must not be empty")
+    normalized = f"{text[:-1]}+00:00" if text.endswith(("Z", "z")) else text
+    try:
+        parsed = datetime.fromisoformat(normalized)
+    except ValueError as exc:
+        raise ValueError(f"{field_name} must be a valid ISO-8601 UTC timestamp: {value}") from exc
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise ValueError(f"{field_name} must include UTC ('Z') or explicit timezone offset: {value}")
+    return parsed.astimezone(UTC)
+
+
+def _format_utc_timestamp(value: datetime) -> str:
+    return value.astimezone(UTC).isoformat().replace("+00:00", "Z")
+
+
+def _normalize_selectors(repositories: Sequence[str]) -> tuple[str, ...]:
+    cleaned: list[str] = []
+    for item in repositories:
+        text = str(item).strip()
+        if not text:
+            raise ValueError("repository selector must not be empty")
+        cleaned.append(text)
+    return tuple(cleaned)
+
+
+def _match_repository_id(repository_id: str, pattern: str) -> bool:
+    identifier = repository_id if "/" in pattern else repository_id.rsplit("/", 1)[-1]
+    return fnmatch.fnmatchcase(identifier, pattern)
+
+
+def _classify_comparability(
+    *,
+    total_matching_root_runs: int,
+    baseline: dict[str, Any] | None,
+    observation: dict[str, Any] | None,
+    selectors: tuple[str, ...],
+    baseline_repos: list[str],
+    obs_repos: list[str],
+) -> tuple[bool, str, str]:
+    if total_matching_root_runs == 0:
+        return False, "empty", "empty_store"
+    if baseline is None and observation is None:
+        return False, "empty", "no_runs_before_or_in_window"
+    if baseline is not None and observation is None:
+        return False, "stale_baseline_only", "no_in_window_observation"
+    if baseline is None and observation is not None:
+        if observation["incomplete"]:
+            return False, "partial_observation", "partial_run"
+        if selectors and not obs_repos:
+            return False, "empty_selection", "empty_repository_selection"
+        return False, "no_baseline", "no_baseline"
+    assert baseline is not None and observation is not None
+    if baseline["incomplete"] or observation["incomplete"]:
+        return False, "partial_observation", "partial_run"
+    if baseline["root"] != observation["root"]:
+        return False, "non_comparable", "root_changed"
+    if selectors and not baseline_repos and not obs_repos:
+        return False, "empty_selection", "empty_repository_selection"
+    if set(baseline_repos) != set(obs_repos):
+        return False, "non_comparable", "scope_changed"
+    return True, "comparable", "comparable"
+
+
+def _finding_identity_keys(findings: list[dict[str, Any]]) -> dict[tuple[str, str, str, int], dict[str, Any]]:
+    counts: Counter[tuple[str, str, str]] = Counter()
+    keyed: dict[tuple[str, str, str, int], dict[str, Any]] = {}
+    for item in findings:
+        base = (
+            str(item["repository_id"]),
+            str(item["code"]),
+            str(item["fingerprint"]),
+        )
+        occurrence = counts[base]
+        counts[base] += 1
+        keyed[(base[0], base[1], base[2], occurrence)] = item
+    return keyed
+
+
+def _diff_window_findings(
+    *,
+    comparable: bool,
+    reason: str,
+    baseline_findings: list[dict[str, Any]],
+    obs_findings: list[dict[str, Any]],
+) -> dict[str, Any]:
+    base_map = _finding_identity_keys(baseline_findings)
+    obs_map = _finding_identity_keys(obs_findings)
+
+    if comparable:
+        new_items = [obs_map[k] for k in sorted(set(obs_map) - set(base_map))]
+        resolved_items = [base_map[k] for k in sorted(set(base_map) - set(obs_map))]
+        persistent_items = [obs_map[k] for k in sorted(set(base_map) & set(obs_map))]
+        unknown_items: list[dict[str, Any]] = []
+    else:
+        new_items = []
+        resolved_items = []
+        persistent_items = []
+        all_keys = sorted(set(base_map) | set(obs_map))
+        unknown_items = []
+        for key in all_keys:
+            in_base = key in base_map
+            in_obs = key in obs_map
+            payload = dict(obs_map[key] if in_obs else base_map[key])
+            payload["observed_in"] = (
+                "both" if (in_base and in_obs) else ("observation" if in_obs else "baseline")
+            )
+            payload["reason"] = reason
+            unknown_items.append(payload)
+
+    return {
+        "comparable": comparable,
+        "reason": reason,
+        "new": new_items,
+        "resolved": resolved_items,
+        "persistent": persistent_items,
+        "unknown": unknown_items,
+        "counts": {
+            "new": len(new_items),
+            "resolved": len(resolved_items),
+            "persistent": len(persistent_items),
+            "unknown": len(unknown_items),
+        },
+    }
+
+
+def _summarize_window_run(
+    entry: dict[str, Any],
+    scoped_repos: list[str],
+    scoped_findings: list[dict[str, Any]],
+) -> dict[str, Any]:
+    receipt = entry.get("receipt") or {}
+    coverage = receipt.get("coverage") if isinstance(receipt, dict) else None
+    return {
+        "run_id": entry["run_id"],
+        "root": entry["root"],
+        "started_at": entry["started_at"],
+        "completed_at": entry["completed_at"],
+        "status": "incomplete" if entry["incomplete"] else "complete",
+        "incomplete": entry["incomplete"],
+        "source": entry["source"],
+        "scoped_repository_count": len(scoped_repos),
+        "total_repository_count": entry["repository_count"],
+        "scoped_finding_count": len(scoped_findings),
+        "total_finding_count": entry["finding_count"],
+        "duration_ms": entry["duration_ms"],
+        "repositories": scoped_repos,
+        "coverage": coverage,
+    }
