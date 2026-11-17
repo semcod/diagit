@@ -86,6 +86,7 @@ def test_without_scope_matched_baseline_newest_baseline_still_reports_scope_chan
     finally:
         service.close()
 
+    assert isinstance(result, dict)
     assert result["baseline"]["run_id"] == "run-narrow"
     assert result["status"] == "non_comparable"
     assert result["coverage"]["reason"] == "scope_changed"
