@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from test_window_comparison import _record_run
+
 from diagit.application.service import AuditService
 from diagit.domain import finding
 from diagit.messages import WindowComparison
-
-from test_window_comparison import _record_run
 
 
 def test_narrow_run_after_full_baseline_does_not_hide_scope_matched_baseline(tmp_path: Path) -> None:
