@@ -76,6 +76,33 @@ def _github_provider() -> GitHubCliProvider:
     return GitHubCliProvider(credential_provider=credential)
 
 
+_MAX_QUERY_LIMIT = 1000
+
+
+def _query_limit(value: str) -> int:
+    """argparse type: a page size accepted by the projection (1..1000)."""
+    try:
+        number = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"invalid int value: {value!r}") from None
+    if not 1 <= number <= _MAX_QUERY_LIMIT:
+        raise argparse.ArgumentTypeError(
+            f"must be between 1 and {_MAX_QUERY_LIMIT}; use --offset to page"
+        )
+    return number
+
+
+def _query_offset(value: str) -> int:
+    """argparse type: a non-negative page offset."""
+    try:
+        number = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"invalid int value: {value!r}") from None
+    if number < 0:
+        raise argparse.ArgumentTypeError("must not be negative")
+    return number
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="diagit",
@@ -215,8 +242,8 @@ def _parser() -> argparse.ArgumentParser:
     findings = queries.add_parser("findings")
     findings.add_argument("--code")
     findings.add_argument("--severity")
-    findings.add_argument("--limit", type=int, default=100)
-    findings.add_argument("--offset", type=int, default=0)
+    findings.add_argument("--limit", type=_query_limit, default=100)
+    findings.add_argument("--offset", type=_query_offset, default=0)
     priority = subparsers.add_parser(
         "priority", help="emit typed, non-authorizing Wellmanifest priority inputs"
     )
@@ -229,8 +256,8 @@ def _parser() -> argparse.ArgumentParser:
     worktree_query.add_argument(
         "--present", choices=("present", "missing", "all"), default="present"
     )
-    worktree_query.add_argument("--limit", type=int, default=200)
-    worktree_query.add_argument("--offset", type=int, default=0)
+    worktree_query.add_argument("--limit", type=_query_limit, default=200)
+    worktree_query.add_argument("--offset", type=_query_offset, default=0)
     window_query = queries.add_parser("window")
     window_query.add_argument("--since", required=True)
     window_query.add_argument("--until", required=True)
@@ -259,8 +286,8 @@ def _parser() -> argparse.ArgumentParser:
     remote_findings.add_argument("--organization", required=True)
     remote_findings.add_argument("--code")
     remote_findings.add_argument("--severity")
-    remote_findings.add_argument("--limit", type=int, default=100)
-    remote_findings.add_argument("--offset", type=int, default=0)
+    remote_findings.add_argument("--limit", type=_query_limit, default=100)
+    remote_findings.add_argument("--offset", type=_query_offset, default=0)
     plan = subparsers.add_parser("plan")
     plan_commands = plan.add_subparsers(dest="plan_command", required=True)
     governance = plan_commands.add_parser("governance")
