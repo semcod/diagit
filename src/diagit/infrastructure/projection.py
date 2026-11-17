@@ -827,7 +827,6 @@ class Projection:
                     in_window_incomplete.append(entry)
 
         baselines.sort(key=lambda item: (item["completed_dt"], item["started_dt"], item["rowid"], item["run_id"]))
-        baseline = baselines[-1] if baselines else None
 
         in_window_all = in_window_complete + in_window_incomplete
         in_window_all.sort(
@@ -840,11 +839,14 @@ class Projection:
         )
         observation = in_window_all[-1] if in_window_all else None
 
-        baseline_repos, baseline_findings = (
-            self._run_scoped_state(baseline, selectors) if baseline is not None else ([], [])
-        )
         obs_repos, obs_findings = (
             self._run_scoped_state(observation, selectors) if observation is not None else ([], [])
+        )
+        # A narrower or different-scope audit that happens to finish last before
+        # `since` must not hide the newest baseline covering the same repositories.
+        baseline = self._select_window_baseline(baselines, selectors, obs_repos)
+        baseline_repos, baseline_findings = (
+            self._run_scoped_state(baseline, selectors) if baseline is not None else ([], [])
         )
 
         comparable, status, reason = _classify_comparability(
@@ -936,9 +938,31 @@ class Projection:
             "comparison": diff,
         }
 
-    def _run_scoped_state(
+    def _select_window_baseline(
+        self,
+        baselines: list[dict[str, Any]],
+        selectors: tuple[str, ...],
+        obs_repos: list[str],
+    ) -> dict[str, Any] | None:
+        """Return the newest baseline whose scoped repositories equal the observation's.
+
+        Without such a run the newest baseline is kept, so comparability is still
+        classified (and reported as ``scope_changed``) exactly as before.
+        """
+        if not baselines:
+            return None
+        if obs_repos:
+            wanted = set(obs_repos)
+            candidate: dict[str, Any]
+            for candidate in reversed(baselines):
+                if set(self._run_scoped_repositories(candidate, selectors)) == wanted:
+                    return candidate
+        newest: dict[str, Any] = baselines[-1]
+        return newest
+
+    def _run_scoped_repositories(
         self, run_entry: dict[str, Any], selectors: tuple[str, ...]
-    ) -> tuple[list[str], list[dict[str, Any]]]:
+    ) -> list[str]:
         run_id = str(run_entry["run_id"])
         repo_rows = self.connection.execute(
             "SELECT repository_id FROM repositories WHERE run_id=? ORDER BY repository_id",
@@ -951,11 +975,17 @@ class Projection:
             repo_ids = sorted(str(key) for key in obs_map)
 
         if selectors:
-            scoped_repos = [
+            return [
                 rid for rid in repo_ids if any(_match_repository_id(rid, pat) for pat in selectors)
             ]
-        else:
-            scoped_repos = repo_ids
+        return repo_ids
+
+    def _run_scoped_state(
+        self, run_entry: dict[str, Any], selectors: tuple[str, ...]
+    ) -> tuple[list[str], list[dict[str, Any]]]:
+        run_id = str(run_entry["run_id"])
+        receipt = run_entry.get("receipt")
+        scoped_repos = self._run_scoped_repositories(run_entry, selectors)
 
         if not scoped_repos:
             return [], []
