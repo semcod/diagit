@@ -736,7 +736,15 @@ class AuditService:
             timed_out_count: int,
             skipped_count: int,
         ) -> tuple[dict[str, Any], str]:
-            scanned_val = len(completed_observations)
+            # Desired-inventory reconciliation adds synthetic observations for
+            # expected repositories that are absent locally; they were never
+            # selected or probed, so they must not inflate `scanned` past `total`.
+            if disc_complete:
+                selected_ids = {rid for rid, _ in selected_list}
+                scanned_val = sum(1 for rid in completed_observations if rid in selected_ids)
+            else:
+                scanned_val = len(completed_observations)
+            inventory_only_val = len(completed_observations) - scanned_val
             total_val = len(selected_list) if disc_complete else None
             pending_ids = (
                 [rid for rid, _ in selected_list if rid not in completed_observations]
@@ -753,6 +761,7 @@ class AuditService:
                 "status": status_val,
                 "incomplete": status_val != "complete",
                 "scanned": scanned_val,
+                "inventory_only": inventory_only_val,
                 "total": total_val,
                 "skipped": skipped_count if disc_complete else 0,
                 "timed_out": timed_out_count,
