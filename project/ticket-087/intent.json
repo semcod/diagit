@@ -24,7 +24,7 @@
   "conflictsWith": [],
   "integrationTicket": null,
   "delivery": {
-    "acceptedBaseSha": "dfc494811fa88fdb3aeb87a54464c5aceba7567e",
+    "acceptedBaseSha": "e61f331b185cd667f277774ab90346b423980b83",
     "targetBranch": "main",
     "outcome": "Adopt wellmanifest/new-project 0.20.162 and pin the current wellmanifest/docs revision so the docs checker passes, with standard records rebuilt from verifiable evidence.",
     "nonGoals": [
@@ -66,7 +66,7 @@
         "states": [],
         "evidence": []
       },
-      "rollback": "Restore accepted base dfc494811fa88fdb3aeb87a54464c5aceba7567e; no runtime data is migrated."
+      "rollback": "Restore accepted base e61f331b185cd667f277774ab90346b423980b83; no runtime data is migrated."
     },
     "runtimeDependencies": [],
     "validation": [
