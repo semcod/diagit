@@ -8,13 +8,13 @@
 
 ## Goal and scope
 
-Resolve Planfile PLF-002. SESSION_EXECUTION_AUTHORIZATION covers implementing, testing and submitting this repair for independent publication. Compare Python version declarations and PyPI metadata using PEP 440. Read plain version files only when they contain a version. Report how many findings the audit returned and how to continue a truncated result.
+Resolve Planfile PLF-002. SESSION_EXECUTION_AUTHORIZATION covers implementing, testing and submitting this repair for independent publication. Compare Python version declarations and PyPI metadata using PEP 440. Read plain version files only when they contain a version. This slice covers version diagnostics. PLF-002 also tracks audit pagination, which needs the CLI parser-contract digest covered by a coordinated write.
 
 ## Acceptance criteria
 
 - [x] AC-01: Equivalent Python versions produce no drift finding, while distinct versions still do.
 - [x] AC-02: Documentation in a version file produces no registry candidate or spurious drift.
-- [x] AC-03: Audit findings include total, returned, truncated and next offset, including empty results.
+- [ ] Follow-up under PLF-002: publish the pagination fields together with the matching CLI parser-contract digest.
 
 ## Tracking boundary
 

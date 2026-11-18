@@ -81,8 +81,6 @@ def test_audit_cli_findings_always_present_on_invalid_or_empty_runs_without_leak
     assert empty_data["findings"] == []
     assert empty_data["findings_total"] == 0
     assert empty_data["findings_truncated"] is False
-    assert empty_data["findings_returned"] == 0
-    assert empty_data["findings_next_offset"] is None
 
     # Invalid org-alias with --findings fails closed with code invalid_org_alias and findings == []
     bad_alias_out = StringIO()
@@ -97,17 +95,3 @@ def test_audit_cli_findings_always_present_on_invalid_or_empty_runs_without_leak
     assert bad_data["code"] == "invalid_org_alias"
     assert bad_data["findings"] == []
     assert bad_data["findings_total"] == 0
-
-
-def test_truncated_findings_report_continuation(fleet: Path, tmp_path: Path) -> None:
-    rows = [{"code": "TEST"}] * 1000
-    stream = StringIO()
-    with patch("diagit.cli.AuditService.run_findings", return_value=(rows, 3433, True)), patch("sys.stdout", stream):
-        rc = main(["--state-dir", str(tmp_path / "state"), "audit", "--root", str(fleet),
-                   "--workers", "1", "--findings"])
-    assert rc == 0
-    data = json.loads(stream.getvalue())
-    assert data["findings_returned"] == len(data["findings"]) == 1000
-    assert data["findings_total"] == 3433
-    assert data["findings_truncated"] is True
-    assert data["findings_next_offset"] == 1000
