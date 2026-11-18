@@ -43,7 +43,13 @@
     "standardAdoption": {
       "sourceRepository": "wellmanifest/new-project",
       "fromRevision": "f784faecc05879fcec004eb76073305eb6507a3d",
-      "toRevision": "5d846f305a98f6cddbcaf8f95e7c0d19d7842cc8"
+      "toRevision": "5d846f305a98f6cddbcaf8f95e7c0d19d7842cc8",
+      "managedTargetTakeovers": [
+        {
+          "path": ".githooks/pre-push",
+          "baseDigest": "47abef5cba7ad9d361cea14a809af9b3bc81e09d514c83bdb9a8caac1b533187"
+        }
+      ]
     },
     "budgets": {
       "maxImplementationFiles": 15,

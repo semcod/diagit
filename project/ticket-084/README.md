@@ -33,6 +33,11 @@ the exact check (S4 returns HTTP 403 on this private repository).
 Remaining audit findings (`STD-PACK-LEVEL`): new-project, git-lifecycle,
 merge and validation-attestation need S4; worktrees, logs and docs need S3.
 
+The standard now manages `.githooks/pre-push` (declared takeover). The
+diagit-specific hook only ran `scripts/verify`; that gate still runs as the
+required `verify` check in CI and in OneDev `local-verify`, but no longer on
+every local `git push`.
+
 ## Acceptance criteria
 
 - [ ] AC-1: Goal reports the target up-to-date at 0.20.156.
