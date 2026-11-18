@@ -1,0 +1,96 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-087",
+  "summary": "Adopt new-project 0.20.162 and current docs standard pin",
+  "workstream": "governance",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P1",
+    "origin": "regression"
+  },
+  "allowedPaths": [
+    "project/ticket-087/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    ".githooks/**",
+    ".governance/**",
+    "pyproject.toml"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "e61f331b185cd667f277774ab90346b423980b83",
+    "targetBranch": "main",
+    "outcome": "Adopt wellmanifest/new-project 0.20.162 and pin the current wellmanifest/docs revision so the docs checker passes, with standard records rebuilt from verifiable evidence.",
+    "nonGoals": [
+      "No manual editing of lock digests or managed copies.",
+      "No S4 or S5 evidence: rulesets return HTTP 403 for this private repository.",
+      "No product code changes."
+    ],
+    "complexity": "L",
+    "estimatedMinutes": 90,
+    "standardAdoption": {
+      "sourceRepository": "wellmanifest/new-project",
+      "fromRevision": "5d846f305a98f6cddbcaf8f95e7c0d19d7842cc8",
+      "toRevision": "8e6b51dc91a2ac7e1e771908e0fac5e12da0b9a0"
+    },
+    "budgets": {
+      "maxImplementationFiles": 15,
+      "maxAffectedComponents": 5,
+      "maxPublicInterfaceChanges": 3,
+      "maxRuntimeDependencies": 3
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Goal generates the managed 0.20.162 set; .governance/docs.json moves to docs revision 0714f71 (policy digest verified), and standard-adoption.json plus the DSL manifest are rebound to the new digests.",
+      "components": [
+        {
+          "name": "governance-adoption",
+          "paths": [
+            ".githooks/**",
+            ".governance/**",
+            "pyproject.toml"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Restore accepted base e61f331b185cd667f277774ab90346b423980b83; no runtime data is migrated."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-1",
+        "commands": [
+          "goal governance adopt --target-root . --source-revision 8e6b51dc91a2ac7e1e771908e0fac5e12da0b9a0 --check"
+        ],
+        "evidence": "Goal reports the target up-to-date at 0.20.162."
+      },
+      {
+        "criterion": "AC-2",
+        "commands": [
+          "python3 .governance/standard_pack_check.py --root ."
+        ],
+        "evidence": "Only the four S4 gaps that need hosted rulesets remain."
+      },
+      {
+        "criterion": "AC-3",
+        "commands": [
+          "bash project/governance-check.sh"
+        ],
+        "evidence": "The governance gate passes."
+      }
+    ]
+  }
+}
