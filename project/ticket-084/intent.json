@@ -1,0 +1,107 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-084",
+  "summary": "Adopt new-project 0.20.156 with provable standard levels",
+  "workstream": "governance",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P1",
+    "origin": "regression"
+  },
+  "allowedPaths": [
+    "project/ticket-084/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    ".githooks/**",
+    ".github/workflows/**",
+    ".governance/**",
+    "AGENTS.md",
+    "project/**",
+    "scripts/**",
+    "wellmanifest_governance.py",
+    "pyproject.toml"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "8dd9924074dea61c758ca9fbd553758580e09ebd",
+    "targetBranch": "main",
+    "outcome": "Adopt wellmanifest/new-project 0.20.156 with the official Goal generator and replace self-asserted standard adoption records with levels backed only by verifiable evidence, in audit mode until hosted rulesets can require the exact check (S4).",
+    "nonGoals": [
+      "No manual editing of .governance lock digests or managed copies.",
+      "No S4 or S5 evidence: hosted rulesets return HTTP 403 for this private repository and no runtime receipts exist.",
+      "No change to the catalog profile or to the managed workflows.",
+      "No runtime deployment or service changes."
+    ],
+    "complexity": "L",
+    "estimatedMinutes": 90,
+    "standardAdoption": {
+      "sourceRepository": "wellmanifest/new-project",
+      "fromRevision": "f784faecc05879fcec004eb76073305eb6507a3d",
+      "toRevision": "5d846f305a98f6cddbcaf8f95e7c0d19d7842cc8"
+    },
+    "budgets": {
+      "maxImplementationFiles": 15,
+      "maxAffectedComponents": 5,
+      "maxPublicInterfaceChanges": 3,
+      "maxRuntimeDependencies": 3
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Goal generates the managed 0.20.156 set; the target-owned standard-adoption.json records each pack at the highest level its evidence proves (S3 = CI definition running the conformance command on pull requests) and stays in catalog rollout mode audit, so the remaining profile gaps are reported instead of being hidden by false evidence.",
+      "components": [
+        {
+          "name": "governance-adoption",
+          "paths": [
+            ".governance/**",
+            "AGENTS.md",
+            ".githooks/**",
+            ".github/workflows/**",
+            "project/**",
+            "scripts/**",
+            "wellmanifest_governance.py",
+            "pyproject.toml"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Restore accepted base 8dd9924074dea61c758ca9fbd553758580e09ebd; no runtime data is migrated."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-1",
+        "commands": [
+          "goal governance adopt --target-root . --source-revision 5d846f305a98f6cddbcaf8f95e7c0d19d7842cc8 --check"
+        ],
+        "evidence": "Goal reports the target is up-to-date at 0.20.156."
+      },
+      {
+        "criterion": "AC-2",
+        "commands": [
+          "python3 .governance/standard_pack_check.py --root ."
+        ],
+        "evidence": "No STD-ADOPTION-EVIDENCE or STD-ADOPTION-DRIFT findings; only STD-PACK-LEVEL gaps that need hosted rulesets or new CI gates remain, reported in audit mode."
+      },
+      {
+        "criterion": "AC-3",
+        "commands": [
+          "bash project/governance-check.sh"
+        ],
+        "evidence": "The adopted governance gate passes on the ticket branch."
+      }
+    ]
+  }
+}

@@ -46,8 +46,8 @@ where = ["src"]
 diagit = ["py.typed", "diagnostics.v*.json", "aql/*.aql", "grammars/*.gbnf", "schemas/*.json", "governance/*.json"]
 
 [tool.wellmanifest]
-standard = "0.20.101"
-revision = "f784faecc05879fcec004eb76073305eb6507a3d"
+standard = "0.20.156"
+revision = "5d846f305a98f6cddbcaf8f95e7c0d19d7842cc8"
 gate = "project/governance-check.sh"
 
 [tool.pytest.ini_options]
