@@ -76,7 +76,9 @@
           "project/governance-check.*",
           "project/TICKETS.md",
           "project/ticket-*/**",
-          "dsl-manifest.json"
+          "dsl-manifest.json",
+          "src/diagit/cli.py",
+          "tests/test_audit_cli.py"
         ]
       },
       "infrastructure": {
