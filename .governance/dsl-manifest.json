@@ -28,9 +28,9 @@
   ],
   "source": {
     "repository": "https://github.com/wellmanifest/new-project",
-    "revision": "d31beca68b9964c6af493a44974b247626294b65",
+    "revision": "5d846f305a98f6cddbcaf8f95e7c0d19d7842cc8",
     "path": ".governance/manifest.schema.json",
-    "declaredVersion": "0.20.20",
+    "declaredVersion": "0.20.156",
     "canonical": "json-ast",
     "mediaType": "application/schema+json",
     "selectors": []
@@ -71,7 +71,7 @@
     {
       "path": ".governance/agent-hosts.schema.json",
       "role": "schema",
-      "digest": "sha256:2e7ae89edbb4262a5efa43fd52c5a7f0790e0bbb19f5970bc2074e5175c20117"
+      "digest": "sha256:4cda59d458f774490bada85d1c1b86167e71268cb1a2b8c9bd5126601ddfbb0b"
     },
     {
       "path": ".governance/approval-evidence.schema.json",
@@ -86,12 +86,12 @@
     {
       "path": ".governance/change-evaluation.schema.json",
       "role": "schema",
-      "digest": "sha256:69af6aa537dd3957d9cdc6ff19edb1ac8c8710f798e5255219422547d84fa2d3"
+      "digest": "sha256:0ac0908b551d0d36ec7007f5b23b888b6d11376ea450aae68068f1b0faa9060b"
     },
     {
       "path": ".governance/change-lease.schema.json",
       "role": "schema",
-      "digest": "sha256:f9b8eabf4d66ced63fbb1c5d8ae733f88bcf64016c8f9cf101eb4a17533406c6"
+      "digest": "sha256:10c65de08424aca0e661ffabd61c3c2877296314f901de583548423650445877"
     },
     {
       "path": ".governance/decision-record.schema.json",
@@ -106,7 +106,7 @@
     {
       "path": ".governance/intent.schema.json",
       "role": "schema",
-      "digest": "sha256:6fc23c80f2dde00c9aa4d50e2896599a612df179417c65b267c92071647ab252"
+      "digest": "sha256:b0a75ee7b580425fd453a0bb93bfbd442930dadec625aef48bebae18e8e963a9"
     },
     {
       "path": ".governance/lock.schema.json",
@@ -116,7 +116,7 @@
     {
       "path": ".governance/manifest.schema.json",
       "role": "normative-source",
-      "digest": "sha256:6caeb5295678e15427daacc92c60c2a06d2279964ed965e08207b11a2b846f3e"
+      "digest": "sha256:2194aa771caa7d84d2f4b5b8bdd5b7c06182ffcd0cb910a86a8228326967a9da"
     },
     {
       "path": ".governance/remediation-intent.schema.json",
@@ -126,7 +126,7 @@
     {
       "path": ".governance/required-checks.schema.json",
       "role": "schema",
-      "digest": "sha256:465f004d0e30f21e60e59c8b7860cc33db059e383e272e3caa267df7f24437f5"
+      "digest": "sha256:70675a17bf251c4a41a4483e27d76acb7379c6eea1f61abd52177493989c9683"
     },
     {
       "path": ".governance/standard-adoption.schema.json",
@@ -146,17 +146,17 @@
     {
       "path": ".governance/ticket-allocation-receipt.schema.json",
       "role": "schema",
-      "digest": "sha256:e3827eca95cdb833345964f0705a5aa8dc84c54cc369778bfb8b611419b191b2"
+      "digest": "sha256:c1cf2107a127aa1051e8ea73faa463247fa1e571cb2722d2dbc7c60f6369383c"
     },
     {
       "path": ".governance/ticket-allocation-request.schema.json",
       "role": "schema",
-      "digest": "sha256:b3796ee4670bf78ab088f7a691edafe9630db2aa7a57663c12705ebc8c83df05"
+      "digest": "sha256:4d38efa172b12411d88c824ba13210a19ecd75b84aa239961c520c3ce5aee2aa"
     },
     {
       "path": ".governance/ticket-allocation.schema.json",
       "role": "schema",
-      "digest": "sha256:bf05d64066f902a19f3d1d5359105c22b77c6538e27f29903f28c9b7a503fe13"
+      "digest": "sha256:a0e92bb340ea6f6ffc1a292af1c13ab18b734c726cad8a3a28b3bf201630c6ca"
     },
     {
       "path": ".governance/work-classification.schema.json",
@@ -171,17 +171,17 @@
     {
       "path": ".governance/worktrees.schema.json",
       "role": "schema",
-      "digest": "sha256:bb5989c19ee33d9beafa34576ef568ef70384a664ccf763ac2e29dde3a464756"
+      "digest": "sha256:6b57184758bdceda5cd5ea98889427af1a762dd0afe801ac8e1279d26ccb2cb8"
     },
     {
       "path": ".governance/governance_check.py",
       "role": "parser-contract",
-      "digest": "sha256:c3b3ec686dd90c74c9d861c9c464f1d8dc1d0b0a6b937936101541fa76bb0ae0"
+      "digest": "sha256:a7bfd191ecfb4f4cd160046530c324a1d0b25bd7521bba164e50ac3a56007510"
     },
     {
       "path": ".governance/decision_record.py",
       "role": "parser-contract",
-      "digest": "sha256:6fccde7e49c5115769a7f94a7c2e10040f1317ac53e322f47a3e68780e73eac1"
+      "digest": "sha256:7127229c4ccb9014fef225ddb94304d1e91f7e041fc7fd7d36fcb568d66c4245"
     }
   ],
   "namespaces": [
