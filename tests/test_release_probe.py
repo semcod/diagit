@@ -211,3 +211,27 @@ def test_python_release_findings_detect_desync_direct_git_and_unreleased_commits
     assert plan["target_version"] == "0.2.1"
     assert bump_patch_version("0.2.0") == "0.2.1"
 
+
+
+def test_equivalent_pep440_spellings_have_no_version_drift(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text('[project]\nname="demo"\nversion="0.1.0-dev"\n')
+    (tmp_path / "VERSION").write_text("0.1.0.dev0\n")
+    assert "PYTHON_VERSION_FILES_DESYNC" not in {
+        f.code for f in derive_release_findings(tmp_path, "")
+    }
+    with patch("diagit.infrastructure.release_probe._registry_version",
+               return_value=("published", "0.1.0.dev0")):
+        assert derive_registry_findings(tmp_path) == []
+    (tmp_path / "VERSION").write_text("0.2.0\n")
+    assert "PYTHON_VERSION_FILES_DESYNC" in {
+        f.code for f in derive_release_findings(tmp_path, "")
+    }
+
+
+def test_python_version_file_ignores_documentation(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text('[project]\nname="demo"\ndynamic=["version"]\n')
+    for filename in ("VERSION", "VERSION.md"):
+        (tmp_path / filename).write_text("# Release notes\n\nVersion 1.0 is in progress.")
+    assert package_candidates(tmp_path) == []
+    (tmp_path / "version.txt").write_text("2.0.0\n")
+    assert package_candidates(tmp_path) == [PackageCandidate("pypi", "demo", "2.0.0")]
