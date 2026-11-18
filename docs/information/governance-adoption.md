@@ -3,19 +3,19 @@
   "schema": "wellmanifest.docs/document/v1",
   "id": "governance-adoption",
   "kind": "information",
-  "version": 2,
+  "version": 3,
   "title": "Published governance adoption in Diagit",
   "status": "proposed",
-  "owner": "subactor/diagit",
+  "owner": "semcod/diagit",
   "created": "2026-09-10",
-  "updated": "2026-09-10",
-  "review_after": "2026-09-17",
+  "updated": "2026-11-18",
+  "review_after": "2027-02-18",
   "source_revision": "86e9587857ec48efdfae4d899d71839da488383c",
   "affected_repositories": [
-    "subactor/diagit"
+    "semcod/diagit"
   ],
   "evidence": [
-    "https://github.com/subactor/diagit/issues/46",
+    "https://github.com/semcod/diagit/issues/46",
     "https://github.com/wellmanifest/new-project/tree/d31beca68b9964c6af493a44974b247626294b65"
   ]
 }
@@ -31,7 +31,7 @@ Adopt the authenticated Wellmanifest/new-project 0.20.20 release on the current 
 <!-- docs:section scope -->
 ## Scope
 
-HOME remains subactor/diagit; governance is ADOPT wellmanifest/new-project. The Goal adoption generator used published revision d31beca68b9964c6af493a44974b247626294b65. Product source, dependencies and the existing request DSL are unchanged. The initial target ownership map assigns the packaging entrypoints and adopted DSL binding to integration; the accepted base had no governance ownership manifest.
+HOME remains subactor/diagit; governance is ADOPT wellmanifest/new-project. The Goal adoption generator used published revision d31beca68b9964c6af493a44974b247626294b65. Product source, dependencies and the existing request DSL are unchanged. The initial target ownership map assigns the packaging entrypoints and adopted DSL binding to integration; the accepted base had no governance ownership manifest. The repository has since moved to semcod/diagit.
 
 <!-- docs:section content -->
 ## Implementation
