@@ -28,9 +28,9 @@
   ],
   "source": {
     "repository": "https://github.com/wellmanifest/new-project",
-    "revision": "5d846f305a98f6cddbcaf8f95e7c0d19d7842cc8",
+    "revision": "8e6b51dc91a2ac7e1e771908e0fac5e12da0b9a0",
     "path": ".governance/manifest.schema.json",
-    "declaredVersion": "0.20.156",
+    "declaredVersion": "0.20.162",
     "canonical": "json-ast",
     "mediaType": "application/schema+json",
     "selectors": []
