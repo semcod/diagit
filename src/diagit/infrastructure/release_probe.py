@@ -92,6 +92,25 @@ def _git(repo: Path, *args: str) -> str:
     return result.stdout.strip() if result.returncode == 0 else ""
 
 
+def _version_identity(value: str) -> Version | str:
+    try:
+        return Version(value)
+    except InvalidVersion:
+        return value
+
+
+def _read_python_version_file(path: Path) -> str:
+    try:
+        with path.open(encoding="utf-8") as stream:
+            value = stream.read(4097)
+    except (OSError, UnicodeError):
+        return ""
+    if len(value) > 4096:
+        return ""
+    value = value.strip()
+    return value if isinstance(_version_identity(value), Version) else ""
+
+
 def _derive_python_release_findings(
     repo: Path, head_sha: str, policy: GoalReleasePolicy | None
 ) -> list[audit_pb2.Finding]:
@@ -108,12 +127,7 @@ def _derive_python_release_findings(
 
     pkg_name = str(project.get("name") or repo.name).strip()
     pyproject_ver = str(project.get("version") or "").strip()
-    version_file_ver = ""
-    if (repo / "VERSION").is_file():
-        try:
-            version_file_ver = (repo / "VERSION").read_text(encoding="utf-8").strip()
-        except (OSError, UnicodeError):
-            version_file_ver = ""
+    version_file_ver = _read_python_version_file(repo / "VERSION")
 
     init_versions: dict[str, str] = {}
     for init_p in list(repo.glob("*/__init__.py")) + list(repo.glob("src/*/__init__.py")):
@@ -142,7 +156,7 @@ def _derive_python_release_findings(
         declared_versions = {
             v for v in (pyproject_ver, version_file_ver, *init_versions.values()) if v
         }
-    if len(declared_versions) > 1:
+    if len({_version_identity(value) for value in declared_versions}) > 1:
         evidence: dict[str, str] = {"package": pkg_name}
         if pyproject_ver:
             evidence["pyproject"] = pyproject_ver
@@ -281,10 +295,7 @@ def _python_version(repo: Path, project: dict[str, object]) -> str:
     if isinstance(version, str) and version.strip():
         return version.strip()
     for name in ("VERSION", "version.txt"):
-        try:
-            value = (repo / name).read_text(encoding="utf-8").strip()
-        except (OSError, UnicodeError):
-            continue
+        value = _read_python_version_file(repo / name)
         if value:
             return value
     return ""
@@ -398,6 +409,8 @@ def derive_registry_findings(repo: Path) -> list[audit_pb2.Finding]:
                 )
             )
         elif registry_version != candidate.version:
+            if candidate.ecosystem == "pypi" and _version_identity(candidate.version) == _version_identity(registry_version):
+                continue
             code = (
                 "PACKAGE_REGISTRY_VERSION_BEHIND"
                 if _compare_versions(candidate.version, registry_version) > 0
