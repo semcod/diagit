@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from diagit.cli import main
+from diagit.domain import finding
 
 
 def test_audit_cli_default_output(fleet: Path, tmp_path: Path) -> None:
@@ -29,6 +30,8 @@ def test_audit_cli_with_findings(fleet: Path, tmp_path: Path) -> None:
     assert data["status"] == "complete"
     assert "findings" in data
     assert isinstance(data["findings"], list)
+    assert data["findings_returned"] == len(data["findings"]) == data["findings_total"]
+    assert data["findings_next_offset"] is None
 
 
 def test_audit_cli_with_severity_filter(fleet: Path, tmp_path: Path) -> None:
@@ -81,6 +84,8 @@ def test_audit_cli_findings_always_present_on_invalid_or_empty_runs_without_leak
     assert empty_data["findings"] == []
     assert empty_data["findings_total"] == 0
     assert empty_data["findings_truncated"] is False
+    assert empty_data["findings_returned"] == 0
+    assert empty_data["findings_next_offset"] is None
 
     # Invalid org-alias with --findings fails closed with code invalid_org_alias and findings == []
     bad_alias_out = StringIO()
@@ -94,4 +99,30 @@ def test_audit_cli_findings_always_present_on_invalid_or_empty_runs_without_leak
     assert bad_data["status"] == "failed"
     assert bad_data["code"] == "invalid_org_alias"
     assert bad_data["findings"] == []
-    assert bad_data["findings_total"] == 0
+    assert bad_data["findings_total"] == bad_data["findings_returned"] == 0
+    assert bad_data["findings_next_offset"] is None
+
+
+def test_truncated_findings_report_continuation(fleet: Path, tmp_path: Path) -> None:
+    state_args = ["--state-dir", str(tmp_path / "state")]
+    findings = [
+        finding("PACKAGE_NOT_PUBLISHED", evidence={"package": f"package-{index}"})
+        for index in range(1005)
+    ]
+    audit_output = StringIO()
+    with (
+        patch("diagit.infrastructure.git_probe.derive_release_findings", return_value=findings),
+        patch("sys.stdout", audit_output),
+    ):
+        assert main([*state_args, "audit", "--root", str(fleet), "--workers", "1", "--findings"]) == 0
+    audit = json.loads(audit_output.getvalue())
+    assert audit["findings_returned"] == len(audit["findings"]) == 1000
+    assert audit["findings_truncated"] is True
+    assert audit["findings_next_offset"] == audit["findings_returned"]
+
+    next_page = StringIO()
+    with patch("sys.stdout", next_page):
+        assert main([*state_args, "query", "findings", "--offset", str(audit["findings_next_offset"])]) == 0
+    remaining = json.loads(next_page.getvalue())
+    assert remaining
+    assert len(remaining) + audit["findings_returned"] == audit["findings_total"]

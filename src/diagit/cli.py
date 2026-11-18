@@ -509,7 +509,9 @@ def _dispatch(
                 findings_data, findings_total, findings_truncated = [], 0, False
             audit_result["findings"] = findings_data
             audit_result["findings_total"] = findings_total
+            audit_result["findings_returned"] = len(findings_data)
             audit_result["findings_truncated"] = findings_truncated
+            audit_result["findings_next_offset"] = len(findings_data) if findings_truncated else None
             if findings_truncated:
                 print(
                     f"diagit: showing {len(findings_data)} of {findings_total} findings"
