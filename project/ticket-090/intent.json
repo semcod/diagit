@@ -1,0 +1,26 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-090",
+  "summary": "Ticket radar counts only live change leases; report expired or stale leases separately",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-090/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "src/diagit/infrastructure/lease_state.py",
+    "src/diagit/infrastructure/ticket_radar.py",
+    "tests/test_lease_state.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null
+}

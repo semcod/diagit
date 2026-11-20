@@ -17,6 +17,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from diagit.infrastructure.lease_state import count_leases
+
 SCHEMA = "wellmanifest.ticket-backlog-radar/v1"
 RADAR_AXES = ("closed", "queued", "in_progress", "open", "unblocked", "worktree_hygiene")
 AXIS_LABELS = {
@@ -52,6 +54,7 @@ class TicketCounts:
     closed: int = 0
     active_worktrees: int = 0
     active_leases: int = 0
+    stale_leases: int = 0
     blockers: dict[str, int] = field(default_factory=lambda: {k: 0 for k in BLOCKER_KEYS})
 
     def add(self, other: TicketCounts) -> None:
@@ -63,6 +66,7 @@ class TicketCounts:
         self.closed += other.closed
         self.active_worktrees += other.active_worktrees
         self.active_leases += other.active_leases
+        self.stale_leases += other.stale_leases
         for key in BLOCKER_KEYS:
             self.blockers[key] = self.blockers.get(key, 0) + other.blockers.get(key, 0)
 
@@ -123,6 +127,7 @@ class TicketCounts:
             "closed": self.closed,
             "active_worktrees": self.active_worktrees,
             "active_leases": self.active_leases,
+            "stale_leases": self.stale_leases,
             "blockers": dict(self.blockers),
             "axes": axes,
             "health_score": health_score,
@@ -333,7 +338,7 @@ def inspect_repository_ticket_radar(repo_path: Path) -> dict[str, Any]:
     leases_dir = repo_path / ".subactor" / "leases"
     if leases_dir.is_dir():
         with contextlib.suppress(OSError):
-            counts.active_leases = sum(1 for p in leases_dir.glob("*.json") if p.is_file())
+            counts.active_leases, counts.stale_leases = count_leases(leases_dir)
 
     seen_ids: set[str] = set()
     closed_ids: set[str] = set()
@@ -538,9 +543,10 @@ def build_fleet_ticket_radar(
             closed=int(rep.get("closed", 0)),
             active_worktrees=int(rep.get("active_worktrees", 0)),
             active_leases=int(rep.get("active_leases", 0)),
+            stale_leases=int(rep.get("stale_leases", 0)),
             blockers={k: int((rep.get("blockers") or {}).get(k, 0)) for k in BLOCKER_KEYS},
         )
-        if rc.total == 0 and rc.active_worktrees == 0 and rc.active_leases == 0:
+        if rc.total == 0 and rc.active_worktrees == 0 and rc.active_leases == 0 and rc.stale_leases == 0:
             continue
         fleet_counts.add(rc)
         org_buckets.setdefault(rep["organization"], TicketCounts()).add(rc)
