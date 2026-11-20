@@ -60,6 +60,7 @@ from diagit.messages import (
     WindowComparison,
     WorktreeReport,
 )
+from diagit.urtlog_bridge import record_diagit_snapshots
 from diagit.v1 import audit_pb2
 
 _ALIAS_GROUP_EVIDENCE_LIMIT = 64
@@ -1403,6 +1404,11 @@ class AuditService:
         req_obj = dict(receipt.get("request") or {})
         raw_aliases = req_obj.get("organization_aliases")
         aliases_out = dict(raw_aliases) if isinstance(raw_aliases, dict) else {}
+        if os.environ.get("URTLOG_STATE_DIR"):
+            record_diagit_snapshots(
+                snapshots,
+                observed_at=str(receipt.get("completed_at") or receipt.get("updated_at") or "") or None,
+            )
         return {
             "status": status_str,
             "incomplete": status_str != "complete",
