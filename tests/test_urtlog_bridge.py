@@ -81,20 +81,20 @@ class TestDiagitUrtlogBridge(unittest.TestCase):
 
     @unittest.skipUnless(importlib.util.find_spec("urtlog") is not None, "urtlog not installed")
     def test_records_findings_when_urtlog_available(self) -> None:
-        from urtlog import AccessContext, UrtClient
+        urtlog_mod = importlib.import_module("urtlog")
 
         snap = audit_pb2.RepositorySnapshot(repository_id="semcod/diagit", path="/tmp/repo")
         snap.findings.append(finding("PROBE_FAILED"))
         with tempfile.TemporaryDirectory() as tmp:
             count = record_diagit_snapshots([snap], state_dir=Path(tmp))
             self.assertEqual(count, 1)
-            ctx = AccessContext(
+            ctx = urtlog_mod.AccessContext(
                 "heyasa",
                 roles=frozenset({"assistant"}),
                 groups=frozenset({"ops"}),
                 max_sensitivity="internal",
             )
-            with UrtClient(Path(tmp), source="diagit", repository="semcod/diagit") as client:
+            with urtlog_mod.UrtClient(Path(tmp), source="diagit", repository="semcod/diagit") as client:
                 rows = client.store.query(ctx, source="diagit", op_prefix="op/diagit/fleet/")
                 self.assertEqual(len(rows), 1)
                 self.assertEqual(rows[0]["repository"], "semcod/diagit")
