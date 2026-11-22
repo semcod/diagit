@@ -11,6 +11,7 @@ Everything here is read-only. Repair is a control plan with an authority grant
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 import re
@@ -101,25 +102,15 @@ def entries(repo: Path, default_ref: str | None) -> list[WorktreeEntry]:
     raw = _out(repo, "worktree", "list", "--porcelain")
     if not raw:
         raise WorktreeProbeError(f"git worktree list produced nothing for {repo}")
-    found: list[WorktreeEntry] = []
+    parsed: list[tuple[Path, str, str]] = []
     path: Path | None = None
     head = branch = ""
+
     def flush() -> None:
         nonlocal path, head, branch
         if path is None:
             return
-        present = path.is_dir()
-        dirty = _dirty(path) if present else False
-        # A checkout already contained in the default branch, with nothing
-        # uncommitted, contributes nothing to any merge. It is a leftover, not
-        # a writer, and pairing it with live branches buries the real findings.
-        if not present:
-            writer = False
-        elif dirty or default_ref is None or not head:
-            writer = True
-        else:
-            writer = not _is_ancestor(repo, head, default_ref)
-        found.append(WorktreeEntry(path, head, branch, present, dirty, writer))
+        parsed.append((path, head, branch))
         path, head, branch = None, "", ""
 
     for line in raw.splitlines():
@@ -131,7 +122,26 @@ def entries(repo: Path, default_ref: str | None) -> list[WorktreeEntry]:
         elif line.startswith("branch "):
             branch = line.removeprefix("branch ").removeprefix("refs/heads/")
     flush()
-    return found
+
+    def _inspect_one(item: tuple[Path, str, str]) -> WorktreeEntry:
+        wt_path, wt_head, wt_branch = item
+        present = wt_path.is_dir()
+        dirty = _dirty(wt_path) if present else False
+        # A checkout already contained in the default branch, with nothing
+        # uncommitted, contributes nothing to any merge. It is a leftover, not
+        # a writer, and pairing it with live branches buries the real findings.
+        if not present:
+            writer = False
+        elif dirty or default_ref is None or not wt_head:
+            writer = True
+        else:
+            writer = not _is_ancestor(repo, wt_head, default_ref)
+        return WorktreeEntry(wt_path, wt_head, wt_branch, present, dirty, writer)
+
+    if len(parsed) > 2:
+        with ThreadPoolExecutor(max_workers=min(8, len(parsed))) as pool:
+            return list(pool.map(_inspect_one, parsed))
+    return [_inspect_one(item) for item in parsed]
 
 
 def merge_conflicts(repo: Path, left: str, right: str) -> tuple[str, ...] | None:
