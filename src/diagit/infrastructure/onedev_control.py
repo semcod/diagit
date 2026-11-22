@@ -6,6 +6,7 @@ import base64
 import json
 import os
 import re
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Protocol, cast
 from urllib.error import HTTPError
@@ -15,6 +16,32 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 _REPOSITORY = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 DEFAULT_ONEDEV_TIMEOUT = 120
 DEFAULT_MAX_STATUS_BYTES = 16 * 1024 * 1024
+
+
+def resolve_onedev_password_file(
+    explicit: Path | None = None,
+    *,
+    home: Path | None = None,
+    env: Mapping[str, str] | None = None,
+) -> Path:
+    """Resolve the OneDev password file from explicit flag, env var, XDG/system paths, or legacy default."""
+    if explicit is not None:
+        return explicit
+    environ = env if env is not None else os.environ
+    env_path = (environ.get("ONEDEV_AGENT_PASSWORD_FILE") or "").strip()
+    if env_path:
+        return Path(env_path).expanduser()
+    home_dir = Path(home).expanduser() if home is not None else Path.home()
+    candidates = (
+        home_dir / ".config" / "onedev-agent" / "admin-password",
+        home_dir / ".config" / "onedev-agent" / "onedev-admin-password",
+        Path("/etc/onedev-agent/admin-password"),
+        Path("secrets/onedev-admin-password"),
+    )
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return candidates[0]
 
 
 class OneDevControlError(RuntimeError):

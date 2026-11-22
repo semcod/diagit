@@ -9,6 +9,7 @@ import signal
 import sys
 import threading
 import time
+from datetime import UTC
 from pathlib import Path
 from typing import Any
 
@@ -21,7 +22,11 @@ from diagit.application.watch_service import WatchRequest, WatchService
 from diagit.diagnostics import diagnostic, diagnostics_catalog, responsibility_boundary
 from diagit.dsl import dispatch_dsl, grammar_text, parse_dsl
 from diagit.infrastructure.github import GitHubCliProvider
-from diagit.infrastructure.onedev_control import OneDevControlClient
+from diagit.infrastructure.onedev_control import (
+    OneDevControlClient,
+    OneDevControlError,
+    resolve_onedev_password_file,
+)
 from diagit.messages import (
     AuditFleet,
     AuditForgeAccounts,
@@ -46,6 +51,87 @@ from diagit.uri import parse_process_uri
 def default_state_dir() -> Path:
     base = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local" / "state"))
     return Path(os.environ.get("DIAGIT_STATE_DIR", base / "diagit"))
+
+
+def _lease_freshness_map(repo_path: Path) -> dict[str, str]:
+    from datetime import datetime
+
+    leases_dir = repo_path / ".subactor" / "leases"
+    if not leases_dir.is_dir():
+        return {}
+    now = datetime.now(UTC)
+    by_worktree: dict[str, str] = {}
+    for lf in leases_dir.glob("*.json"):
+        try:
+            data = json.loads(lf.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(data, dict):
+            continue
+        wt_id = str(data.get("worktreeId") or "").strip()
+        if not wt_id:
+            continue
+        phase = str(data.get("phase") or "").lower()
+        if phase in {"released", "merged", "closed", "cancelled", "completed"}:
+            by_worktree[wt_id] = "terminal"
+            continue
+        exp = str(data.get("expiresAt") or "").strip()
+        if exp:
+            try:
+                exp_dt = datetime.fromisoformat(exp)
+                if exp_dt.tzinfo is None:
+                    exp_dt = exp_dt.replace(tzinfo=UTC)
+                by_worktree[wt_id] = "expired" if exp_dt < now else "live"
+                continue
+            except ValueError:
+                pass
+        by_worktree[wt_id] = "live"
+    return by_worktree
+
+
+def _collect_worktree_details(
+    root: Path,
+    *,
+    layout: str = "auto",
+    repositories: tuple[str, ...] = (),
+    excluded_repositories: tuple[str, ...] = (),
+    dirty_only: bool = False,
+) -> dict[str, Any]:
+    from diagit.infrastructure.git_probe import discover_repositories
+    from diagit.infrastructure.worktree_probe import entries
+
+    repos = discover_repositories(
+        root,
+        (),
+        repositories,
+        excluded_repositories,
+        layout,
+    )
+    rows: list[dict[str, Any]] = []
+    freshness_counts = {"live": 0, "expired": 0, "terminal": 0, "none": 0}
+    for repo_path in repos:
+        repo_id = f"{repo_path.parent.name}/{repo_path.name}"
+        lease_map = _lease_freshness_map(repo_path)
+        for wt in entries(repo_path, None):
+            lease_state = lease_map.get(wt.path.name, "none") if wt.path != repo_path else "primary"
+            if lease_state in freshness_counts:
+                freshness_counts[lease_state] += 1
+            if dirty_only and not wt.dirty:
+                continue
+            rows.append({
+                "repository": repo_id,
+                "path": str(wt.path),
+                "branch": wt.branch,
+                "present": wt.present,
+                "dirty": wt.dirty,
+                "writer": wt.writer,
+                "lease_freshness": lease_state,
+            })
+    return {
+        "worktrees": rows,
+        "count": len(rows),
+        "lease_freshness": freshness_counts,
+    }
 
 
 def _github_provider() -> GitHubCliProvider:
@@ -233,6 +319,8 @@ def _parser() -> argparse.ArgumentParser:
     worktrees.add_argument("--workers", type=int, default=min(32, (os.cpu_count() or 4) * 2))
     worktrees.add_argument("--repository", action="append", dest="repositories")
     worktrees.add_argument("--exclude-repository", action="append", dest="excluded_repositories")
+    worktrees.add_argument("--details", action="store_true", help="include per-worktree details and lease freshness")
+    worktrees.add_argument("--dirty-only", action="store_true", help="filter detailed worktrees to dirty checkouts")
 
     query = subparsers.add_parser("query")
     queries = query.add_subparsers(dest="query", required=True)
@@ -336,7 +424,7 @@ def _parser() -> argparse.ArgumentParser:
     apply.add_argument(
         "--onedev-password-file",
         type=Path,
-        default=Path(os.environ.get("ONEDEV_AGENT_PASSWORD_FILE", "secrets/onedev-admin-password")),
+        default=None,
     )
     onedev = subparsers.add_parser("onedev")
     onedev.add_argument("action", choices=["status", "monitor"])
@@ -345,7 +433,7 @@ def _parser() -> argparse.ArgumentParser:
     onedev.add_argument(
         "--onedev-password-file",
         type=Path,
-        default=Path(os.environ.get("ONEDEV_AGENT_PASSWORD_FILE", "secrets/onedev-admin-password")),
+        default=None,
     )
     forge = subparsers.add_parser("forge")
     forge_commands = forge.add_subparsers(dest="forge_command", required=True)
@@ -532,7 +620,7 @@ def _dispatch(
                 audit_result["_has_severity_error"] = False
         return audit_result
     if args.command == "worktrees":
-        return service.execute(
+        summary = service.execute(
             ObserveWorktrees(
                 root=args.root,
                 workers=args.workers,
@@ -541,6 +629,15 @@ def _dispatch(
                 layout=args.layout,
             )
         )
+        if (getattr(args, "details", False) or getattr(args, "dirty_only", False)) and isinstance(summary, dict):
+            summary["details"] = _collect_worktree_details(
+                args.root,
+                layout=args.layout,
+                repositories=tuple(args.repositories or ()),
+                excluded_repositories=tuple(args.excluded_repositories or ()),
+                dirty_only=bool(getattr(args, "dirty_only", False)),
+            )
+        return summary
     if args.command == "rebuild":
         return service.execute(RebuildProjection())
     if args.command == "query":
@@ -657,7 +754,16 @@ def _control_dispatch(
     if args.command == "apply":
         return service.apply_plan(args.plan, args.authority_file)
     if args.command == "onedev":
-        return service.audit_onedev() if args.action == "status" else service.monitor_onedev()
+        try:
+            return service.audit_onedev() if args.action == "status" else service.monitor_onedev()
+        except OneDevControlError as exc:
+            pw_path = getattr(getattr(service, "onedev", None), "password_file", None)
+            return {
+                "status": "unconfigured",
+                "error_code": "ONEDEV_CONTROL_UNAVAILABLE",
+                "message": str(exc),
+                "password_file": str(pw_path) if pw_path is not None else None,
+            }
     process = parse_process_uri(args.process_uri)
     if isinstance(process, AuditOrganization):
         return service.audit_organization(process.organization)
@@ -681,7 +787,7 @@ def main(argv: list[str] | None = None) -> int:
         operator_onedev = OneDevControlClient(
             os.environ.get("ONEDEV_AGENT_URL", "http://127.0.0.1:6612"),
             os.environ.get("ONEDEV_AGENT_USER", "onedev-admin"),
-            Path(os.environ.get("ONEDEV_AGENT_PASSWORD_FILE", "secrets/onedev-admin-password")),
+            resolve_onedev_password_file(None),
         )
         control = ControlService(args.state_dir, _github_provider(), operator_onedev)
         try:
@@ -832,7 +938,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.command in {"remote", "plan", "apply", "onedev"} or remote_uri:
         onedev = None
         if args.command in {"apply", "onedev"}:
-            onedev = OneDevControlClient(args.onedev_url, args.onedev_user, args.onedev_password_file)
+            onedev = OneDevControlClient(
+                args.onedev_url,
+                args.onedev_user,
+                resolve_onedev_password_file(getattr(args, "onedev_password_file", None)),
+            )
         control = ControlService(args.state_dir, _github_provider(), onedev)
         try:
             result = _control_dispatch(control, args)
@@ -860,7 +970,7 @@ def main(argv: list[str] | None = None) -> int:
         ):
             return 1
     if isinstance(result, dict) and (
-        result.get("status") in {"failed", "incomplete", "cancelled"}
+        result.get("status") in {"failed", "incomplete", "cancelled", "unconfigured"}
         or bool(result.get("incomplete"))
     ):
         return 1

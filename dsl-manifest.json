@@ -86,7 +86,7 @@
     {
       "path": "src/diagit/cli.py",
       "role": "parser-contract",
-      "digest": "sha256:8e4106feb59c4aca7f855eb3e08a669136c25b6166121b52d98c21310f1c8a21"
+      "digest": "sha256:01cd7fc286d300c59279e1f8f715bcc49846be5f813c51966f06c307e2396440"
     },
     {
       "path": "src/diagit/schemas/diagnostic-registry.v2.schema.json",
