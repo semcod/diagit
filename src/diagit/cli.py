@@ -9,6 +9,7 @@ import signal
 import sys
 import threading
 import time
+from datetime import UTC
 from pathlib import Path
 from typing import Any
 
@@ -53,12 +54,12 @@ def default_state_dir() -> Path:
 
 
 def _lease_freshness_map(repo_path: Path) -> dict[str, str]:
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     leases_dir = repo_path / ".subactor" / "leases"
     if not leases_dir.is_dir():
         return {}
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     by_worktree: dict[str, str] = {}
     for lf in leases_dir.glob("*.json"):
         try:
@@ -77,9 +78,9 @@ def _lease_freshness_map(repo_path: Path) -> dict[str, str]:
         exp = str(data.get("expiresAt") or "").strip()
         if exp:
             try:
-                exp_dt = datetime.fromisoformat(exp.replace("Z", "+00:00"))
+                exp_dt = datetime.fromisoformat(exp)
                 if exp_dt.tzinfo is None:
-                    exp_dt = exp_dt.replace(tzinfo=timezone.utc)
+                    exp_dt = exp_dt.replace(tzinfo=UTC)
                 by_worktree[wt_id] = "expired" if exp_dt < now else "live"
                 continue
             except ValueError:

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 import subprocess
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -64,8 +64,8 @@ def test_diagit_worktrees_details_dirty_only_and_parallel_entries(tmp_path: Path
 
     leases = repo / ".subactor" / "leases"
     leases.mkdir(parents=True)
-    past = (datetime.now(timezone.utc) - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    future = (datetime.now(timezone.utc) + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    past = (datetime.now(UTC) - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    future = (datetime.now(UTC) + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
     (leases / "ticket-1--clean.json").write_text(json.dumps({"worktreeId": "ticket-1--clean", "phase": "claimed", "expiresAt": past}), encoding="utf-8")
     (leases / "ticket-2--dirty.json").write_text(json.dumps({"worktreeId": "ticket-2--dirty", "phase": "claimed", "expiresAt": future}), encoding="utf-8")
 
