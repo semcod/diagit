@@ -12,6 +12,7 @@
     "project/ticket-093/**",
     "TODO.md",
     "project/TICKETS.md",
+    "dsl-manifest.json",
     "src/diagit/cli.py",
     "src/diagit/infrastructure/onedev_control.py",
     "src/diagit/infrastructure/worktree_probe.py",
