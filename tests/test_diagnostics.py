@@ -14,7 +14,8 @@ from diagit.v1 import audit_pb2
 
 def test_registry_has_unique_stable_ids_and_packaged_schema() -> None:
     definitions = registry()
-    assert len(definitions) == 59
+    assert len(definitions) == 60
+    assert definitions["PYTHON_UV_LOCK_VERSION_DRIFT"].diagnostic_id == "DIAGIT-REL-013"
     assert len({item.diagnostic_id for item in definitions.values()}) == len(definitions)
     assert files("diagit").joinpath("diagnostics.v1.json").is_file()
     assert files("diagit").joinpath("diagnostics.v2.json").is_file()

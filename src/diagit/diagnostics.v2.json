@@ -490,6 +490,15 @@
       "message": "Repository contains source code commits since the latest release tag."
     },
     {
+      "id": "DIAGIT-REL-013",
+      "code": "PYTHON_UV_LOCK_VERSION_DRIFT",
+      "category": "release-state",
+      "severity": "ERROR",
+      "error_class": "integrity",
+      "retryable": false,
+      "message": "The local project version in uv.lock differs from the declared pyproject.toml version."
+    },
+    {
       "id": "DIAGIT-SKILL-001",
       "code": "STANDARD_CONFORMANCE_AUDIT_REQUIRED",
       "category": "skill-governance",

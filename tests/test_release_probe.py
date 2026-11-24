@@ -235,3 +235,35 @@ def test_python_version_file_ignores_documentation(tmp_path: Path) -> None:
     assert package_candidates(tmp_path) == []
     (tmp_path / "version.txt").write_text("2.0.0\n")
     assert package_candidates(tmp_path) == [PackageCandidate("pypi", "demo", "2.0.0")]
+
+
+@pytest.mark.parametrize("source", ["editable", "virtual"])
+def test_uv_root_lock_drift_reports_both_versions(tmp_path: Path, source: str) -> None:
+    (tmp_path / "pyproject.toml").write_text('[project]\nname="Koru_CLI"\nversion="0.1.463"\n')
+    (tmp_path / "uv.lock").write_text(
+        '[[package]]\nname="koru-cli"\nversion="0.1.461"\n' + f'source = {{ {source} = "." }}\n'
+    )
+    result, = derive_release_findings(tmp_path, "")
+    assert result.code == "PYTHON_UV_LOCK_VERSION_DRIFT"
+    assert dict(result.evidence) == {"package": "Koru_CLI", "pyproject": "0.1.463", "uv.lock": "0.1.461"}
+    plan = inspect_release_remediation_plan(tmp_path, check_registry=False)
+    assert plan["target_version"] == "0.1.463"
+
+
+@pytest.mark.parametrize(("source", "version"), [
+    ('{ editable = "." }', "1.0.0"), ('{ editable = "child" }', "3.0"),
+    ('{ registry = "https://pypi.org/simple" }', "3.0"),
+])
+def test_equivalent_or_unrelated_uv_versions_are_ignored(tmp_path: Path, source: str, version: str) -> None:
+    (tmp_path / "pyproject.toml").write_text('[project]\nname="demo"\nversion="1.0"\n')
+    (tmp_path / "uv.lock").write_text(f'[[package]]\nname="demo"\nversion="{version}"\nsource={source}\n')
+    assert derive_release_findings(tmp_path, "") == []
+
+
+def test_dynamic_version_and_malformed_lock_do_not_produce_version_evidence(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text('[project]\nname="demo"\ndynamic=["version"]\n')
+    (tmp_path / "uv.lock").write_text('[[package]]\nname="demo"\nversion="1.2"\nsource={editable="."}\n')
+    assert derive_release_findings(tmp_path, "") == []
+    (tmp_path / "pyproject.toml").write_text('[project]\nname="demo"\nversion="1.0"\n')
+    (tmp_path / "uv.lock").write_text("[[unparseable")
+    assert derive_release_findings(tmp_path, "") == []
