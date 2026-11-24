@@ -12,6 +12,7 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
+from packaging.utils import canonicalize_name
 from packaging.version import InvalidVersion, Version
 
 from diagit.domain import finding
@@ -111,6 +112,27 @@ def _read_python_version_file(path: Path) -> str:
     return value if isinstance(_version_identity(value), Version) else ""
 
 
+def _locked_root_version(repo: Path, name: str) -> str | None:
+    """Read the local project's version, excluding registry and workspace dependencies."""
+    try:
+        with (repo / "uv.lock").open("rb") as stream:
+            packages = tomllib.load(stream).get("package")
+    except (OSError, UnicodeError, tomllib.TOMLDecodeError):
+        return None
+    if not isinstance(packages, list):
+        return None
+    normalized = canonicalize_name(name)
+    for package in packages:
+        if not isinstance(package, dict) or not isinstance(package.get("name"), str):
+            continue
+        if package.get("source") not in ({"editable": "."}, {"virtual": "."}):
+            continue
+        if canonicalize_name(package["name"]) == normalized:
+            value = package.get("version")
+            return value if isinstance(value, str) and value else None
+    return None
+
+
 def _derive_python_release_findings(
     repo: Path, head_sha: str, policy: GoalReleasePolicy | None
 ) -> list[audit_pb2.Finding]:
@@ -144,6 +166,12 @@ def _derive_python_release_findings(
                 init_versions[str(init_p.relative_to(repo))] = val
 
     results: list[audit_pb2.Finding] = []
+    if pyproject_ver and isinstance(project.get("name"), str):
+        locked = _locked_root_version(repo, pkg_name)
+        if locked and _version_identity(locked) != _version_identity(pyproject_ver):
+            results.append(finding("PYTHON_UV_LOCK_VERSION_DRIFT", evidence={
+                "package": pkg_name, "pyproject": pyproject_ver, "uv.lock": locked,
+            }))
     gov_check = repo / ".governance" / "governance_check.py"
     has_workstream_split = (
         gov_check.is_file()
