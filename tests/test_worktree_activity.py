@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -278,18 +279,16 @@ def test_observation_shares_worker_budget(
             checkout = tmp_path / f"{repository.name}-{index}"
             git(repository, "worktree", "add", "-b", f"sample-{index}", str(checkout))
 
-    repository_pool = fleet_service.ThreadPoolExecutor
-    checkout_pool = worktree_probe.ThreadPoolExecutor
     repository_pools: list[int] = []
     checkout_pools: list[int] = []
 
-    def track_repository_pool(*, max_workers: int):
+    def track_repository_pool(*, max_workers: int) -> ThreadPoolExecutor:
         repository_pools.append(max_workers)
-        return repository_pool(max_workers=max_workers)
+        return ThreadPoolExecutor(max_workers=max_workers)
 
-    def track_checkout_pool(*, max_workers: int):
+    def track_checkout_pool(*, max_workers: int) -> ThreadPoolExecutor:
         checkout_pools.append(max_workers)
-        return checkout_pool(max_workers=max_workers)
+        return ThreadPoolExecutor(max_workers=max_workers)
 
     monkeypatch.setattr(fleet_service, "ThreadPoolExecutor", track_repository_pool)
     monkeypatch.setattr(worktree_probe, "ThreadPoolExecutor", track_checkout_pool)
