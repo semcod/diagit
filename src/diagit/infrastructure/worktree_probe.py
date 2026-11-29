@@ -94,7 +94,9 @@ def _is_ancestor(repo: Path, older: str, newer: str) -> bool:
     return _git(repo, "merge-base", "--is-ancestor", older, newer)[0] == 0
 
 
-def entries(repo: Path, default_ref: str | None, *, workers: int = 8) -> list[WorktreeEntry]:
+def entries(
+    repo: Path, default_ref: str | None, *, workers: int = 8, include_counts: bool = False
+) -> list[WorktreeEntry]:
     """Every worktree this repository registers, present or not."""
     raw = _out(repo, "worktree", "list", "--porcelain")
     if not raw:
@@ -123,8 +125,9 @@ def entries(repo: Path, default_ref: str | None, *, workers: int = 8) -> list[Wo
     def _inspect_one(item: tuple[Path, str, str]) -> WorktreeEntry:
         wt_path, wt_head, wt_branch = item
         present = wt_path.is_dir()
-        changed, untracked = _counts(wt_path) if present else (0, 0)
-        dirty = bool(changed or untracked)
+        status = _out(wt_path, "status", "--porcelain=v1", "--untracked-files=all") if present else ""
+        dirty = bool(status.strip())
+        changed, untracked = _count_status(status) if include_counts else (0, 0)
         # A checkout already contained in the default branch, with nothing
         # uncommitted, contributes nothing to any merge. It is a leftover, not
         # a writer, and pairing it with live branches buries the real findings.
@@ -430,11 +433,8 @@ def derive_worktree_findings(repo: Path) -> list[audit_pb2.Finding]:
     return findings
 
 
-def _counts(path: Path) -> tuple[int, int]:
-    """Changed and untracked file counts for one checkout."""
-    code, text = _git(path, "status", "--porcelain=v1", "--untracked-files=all")
-    if code != 0:
-        return 0, 0
+def _count_status(text: str) -> tuple[int, int]:
+    """Changed and untracked file counts from a status observation."""
     changed = untracked = 0
     for line in text.splitlines():
         if not line:
@@ -497,7 +497,7 @@ def observe_worktrees(
     """
     default_ref = _default_ref(repo)
     snapshots: list[audit_pb2.WorktreeSnapshot] = []
-    for item in entries(repo, default_ref, workers=workers):
+    for item in entries(repo, default_ref, workers=workers, include_counts=True):
         snapshot = audit_pb2.WorktreeSnapshot(
             repository_id=repository_id,
             path=str(item.path),
