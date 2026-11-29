@@ -491,7 +491,7 @@ def test_partial_cli_findings_severity_fail_on_error_progress_and_truncation(
         service.close()
 
 
-def test_resume_finishes_pending_work_without_rerunning_completed_observations_and_handles_repeat_and_incomplete_discovery(
+def test_resume_reuses_completed_observations_after_cancellation_and_discovery_timeout(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fleet_root = tmp_path / "fleet"
@@ -505,16 +505,20 @@ def test_resume_finishes_pending_work_without_rerunning_completed_observations_a
     def _logged_inspect_first(repo: Path, root: Path, *, check_registries: bool = False) -> audit_pb2.RepositorySnapshot:
         with probed_log.open("a", encoding="utf-8") as handle:
             handle.write(f"attempt1:{repo.name}\n")
-        if repo.name == "beta":
-            time.sleep(5.0)
         return real_inspect(repo, root, check_registries=check_registries)
 
     monkeypatch.setattr("diagit.infrastructure.git_probe.inspect_repository", _logged_inspect_first)
     service = AuditService(state_dir)
     try:
         cmd = AuditFleet(fleet_root, workers=1, layout="fleet")
-        first = service.execute(cmd, budget_seconds=0.65)
-        assert first["status"] == "incomplete"
+        stop = threading.Event()
+
+        def _stop_after_first_observation(scanned: int, _total: int, _repository: str) -> None:
+            if scanned == 1:
+                stop.set()
+
+        first = service.execute(cmd, progress=_stop_after_first_observation, cancel_event=stop)
+        assert first["status"] == "cancelled"
         assert first["scanned"] == 1
         cursor = first["resume_cursor"]
         receipt_before = json.loads(Path(first["receipt_path"]).read_text(encoding="utf-8"))
@@ -526,7 +530,7 @@ def test_resume_finishes_pending_work_without_rerunning_completed_observations_a
             return real_inspect(repo, root, check_registries=check_registries)
 
         monkeypatch.setattr("diagit.infrastructure.git_probe.inspect_repository", _logged_inspect_second)
-        resumed = service.execute(cmd, resume=cursor, budget_seconds=5.0)
+        resumed = service.execute(cmd, resume=cursor)
         assert resumed["status"] == "complete"
         assert resumed["incomplete"] is False
         assert resumed["resumed"] is True
@@ -535,6 +539,7 @@ def test_resume_finishes_pending_work_without_rerunning_completed_observations_a
         assert resumed["total"] == 2
 
         lines = probed_log.read_text(encoding="utf-8").splitlines()
+        assert "attempt1:beta" not in lines
         assert "attempt2:alpha" not in lines
         assert "attempt2:beta" in lines
 
@@ -570,7 +575,6 @@ def test_resume_finishes_pending_work_without_rerunning_completed_observations_a
         d2 = service_disc.execute(
             AuditFleet(fleet_root, workers=1, layout="fleet"),
             resume=d1["resume_cursor"],
-            budget_seconds=5.0,
         )
         assert d2["status"] == "complete"
         assert d2["discovery_complete"] is True
