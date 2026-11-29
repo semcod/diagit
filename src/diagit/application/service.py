@@ -192,11 +192,11 @@ def _shared_stash_serialized(repositories: list[Path]) -> dict[str, bytes]:
 
 
 def _worktrees_or_empty(
-    path: Path, repository_id: str
+    path: Path, repository_id: str, *, workers: int
 ) -> list[audit_pb2.WorktreeSnapshot]:
     """A repository that cannot be read must not silence the rest of the fleet."""
     try:
-        return observe_worktrees(path, repository_id)
+        return observe_worktrees(path, repository_id, workers=workers)
     except (WorktreeProbeError, subprocess.SubprocessError, OSError, ValueError):
         return []
 
@@ -1468,10 +1468,15 @@ class AuditService:
             )
         ]
         snapshots: list[audit_pb2.WorktreeSnapshot] = []
-        with ThreadPoolExecutor(max_workers=max(1, command.workers)) as pool:
+        worker_budget = max(1, command.workers)
+        repository_workers = max(1, min(worker_budget, len(discoveries)))
+        # Each active repository gets a share of the caller's Git probe budget.
+        checkout_workers = worker_budget // repository_workers
+        with ThreadPoolExecutor(max_workers=repository_workers) as pool:
             futures = {
                 pool.submit(
-                    _worktrees_or_empty, discovery.path, discovery.repository_id
+                    _worktrees_or_empty, discovery.path, discovery.repository_id,
+                    workers=checkout_workers,
                 ): discovery
                 for discovery in discoveries
             }
