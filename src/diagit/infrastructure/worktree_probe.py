@@ -97,7 +97,7 @@ def _dirty(path: Path) -> bool:
     return bool(code == 0 and text.strip())
 
 
-def entries(repo: Path, default_ref: str | None) -> list[WorktreeEntry]:
+def entries(repo: Path, default_ref: str | None, *, workers: int = 8) -> list[WorktreeEntry]:
     """Every worktree this repository registers, present or not."""
     raw = _out(repo, "worktree", "list", "--porcelain")
     if not raw:
@@ -138,8 +138,9 @@ def entries(repo: Path, default_ref: str | None) -> list[WorktreeEntry]:
             writer = not _is_ancestor(repo, wt_head, default_ref)
         return WorktreeEntry(wt_path, wt_head, wt_branch, present, dirty, writer)
 
-    if len(parsed) > 2:
-        with ThreadPoolExecutor(max_workers=min(8, len(parsed))) as pool:
+    pool_workers = min(8, max(1, workers), len(parsed))
+    if len(parsed) > 2 and pool_workers > 1:
+        with ThreadPoolExecutor(max_workers=pool_workers) as pool:
             return list(pool.map(_inspect_one, parsed))
     return [_inspect_one(item) for item in parsed]
 
@@ -484,7 +485,9 @@ def _ticket_ref(branch: str) -> str:
     return f"ticket-{int(match.group('number')):03d}" if match else ""
 
 
-def observe_worktrees(repo: Path, repository_id: str) -> list[audit_pb2.WorktreeSnapshot]:
+def observe_worktrees(
+    repo: Path, repository_id: str, *, workers: int = 8
+) -> list[audit_pb2.WorktreeSnapshot]:
     """Per-checkout working state: where work sits, committed or not.
 
     `derive_worktree_findings` answers "is this set of checkouts damaged".
@@ -493,7 +496,7 @@ def observe_worktrees(repo: Path, repository_id: str) -> list[audit_pb2.Worktree
     """
     default_ref = _default_ref(repo)
     snapshots: list[audit_pb2.WorktreeSnapshot] = []
-    for item in entries(repo, default_ref):
+    for item in entries(repo, default_ref, workers=workers):
         snapshot = audit_pb2.WorktreeSnapshot(
             repository_id=repository_id,
             path=str(item.path),

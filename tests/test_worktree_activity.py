@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -254,3 +255,50 @@ def test_worktree_present_filter_is_closed_across_message_uri_and_cli() -> None:
 def test_uri_refuses_an_unknown_parameter() -> None:
     with pytest.raises(InvalidProcessUri):
         parse_process_uri("diagit://fleet/worktrees?root=/tmp/x&depth=2")
+
+
+@pytest.mark.parametrize(
+    ("workers", "repository_count", "expected_checkout_pools"),
+    [(1, 2, []), (3, 1, [3]), (5, 2, [2, 2])],
+)
+def test_observation_shares_worker_budget(
+    fleet: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    workers: int, repository_count: int, expected_checkout_pools: list[int],
+) -> None:
+    from diagit.application import service as fleet_service
+    from diagit.infrastructure import worktree_probe
+
+    repositories = [fleet / "example" / "demo"]
+    if repository_count == 2:
+        second = fleet / "example" / "second"
+        shutil.copytree(repositories[0], second)
+        repositories.append(second)
+    for repository in repositories:
+        for index in range(2):
+            checkout = tmp_path / f"{repository.name}-{index}"
+            git(repository, "worktree", "add", "-b", f"sample-{index}", str(checkout))
+
+    repository_pool = fleet_service.ThreadPoolExecutor
+    checkout_pool = worktree_probe.ThreadPoolExecutor
+    repository_pools: list[int] = []
+    checkout_pools: list[int] = []
+
+    def track_repository_pool(*, max_workers: int):
+        repository_pools.append(max_workers)
+        return repository_pool(max_workers=max_workers)
+
+    def track_checkout_pool(*, max_workers: int):
+        checkout_pools.append(max_workers)
+        return checkout_pool(max_workers=max_workers)
+
+    monkeypatch.setattr(fleet_service, "ThreadPoolExecutor", track_repository_pool)
+    monkeypatch.setattr(worktree_probe, "ThreadPoolExecutor", track_checkout_pool)
+    service = AuditService(tmp_path / "budget-state")
+    try:
+        result = service.execute(ObserveWorktrees(fleet, workers=workers, layout="fleet"))
+    finally:
+        service.close()
+
+    assert result["worktree_count"] == 3 * repository_count
+    assert repository_pools == [min(workers, repository_count)]
+    assert checkout_pools == expected_checkout_pools
