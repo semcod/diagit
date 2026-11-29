@@ -49,13 +49,29 @@ def test_primary_checkout_is_observed(repo: Path) -> None:
     assert observed[0].dirty is False
 
 
-def test_uncommitted_work_is_counted_not_flagged(repo: Path) -> None:
+def test_uncommitted_work_is_counted_not_flagged(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from diagit.infrastructure import worktree_probe
+
+    original = worktree_probe._git
+    status_calls: list[Path] = []
+
+    def track_status(
+        path: Path, *args: str, extra_env: dict[str, str] | None = None
+    ) -> tuple[int, str]:
+        if args and args[0] == "status":
+            status_calls.append(path)
+        return original(path, *args, extra_env=extra_env)
+
+    monkeypatch.setattr(worktree_probe, "_git", track_status)
     (repo / "file.txt").write_text("two\n", encoding="utf-8")
     (repo / "new.txt").write_text("fresh\n", encoding="utf-8")
     observed = observe_worktrees(repo, "demo/demo")[0]
     assert observed.dirty is True
     assert observed.changed_files == 1
     assert observed.untracked_files == 1
+    assert status_calls == [repo]
 
 
 def test_unpushed_commits_are_visible_against_the_default_branch(

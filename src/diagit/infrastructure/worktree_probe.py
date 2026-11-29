@@ -54,6 +54,8 @@ class WorktreeEntry:
     present: bool
     dirty: bool
     writer: bool
+    changed_files: int = 0
+    untracked_files: int = 0
 
 
 def _git(
@@ -92,12 +94,9 @@ def _is_ancestor(repo: Path, older: str, newer: str) -> bool:
     return _git(repo, "merge-base", "--is-ancestor", older, newer)[0] == 0
 
 
-def _dirty(path: Path) -> bool:
-    code, text = _git(path, "status", "--porcelain=v1", "--untracked-files=all")
-    return bool(code == 0 and text.strip())
-
-
-def entries(repo: Path, default_ref: str | None, *, workers: int = 8) -> list[WorktreeEntry]:
+def entries(
+    repo: Path, default_ref: str | None, *, workers: int = 8, include_counts: bool = False
+) -> list[WorktreeEntry]:
     """Every worktree this repository registers, present or not."""
     raw = _out(repo, "worktree", "list", "--porcelain")
     if not raw:
@@ -126,7 +125,9 @@ def entries(repo: Path, default_ref: str | None, *, workers: int = 8) -> list[Wo
     def _inspect_one(item: tuple[Path, str, str]) -> WorktreeEntry:
         wt_path, wt_head, wt_branch = item
         present = wt_path.is_dir()
-        dirty = _dirty(wt_path) if present else False
+        status = _out(wt_path, "status", "--porcelain=v1", "--untracked-files=all") if present else ""
+        dirty = bool(status.strip())
+        changed, untracked = _count_status(status) if include_counts else (0, 0)
         # A checkout already contained in the default branch, with nothing
         # uncommitted, contributes nothing to any merge. It is a leftover, not
         # a writer, and pairing it with live branches buries the real findings.
@@ -136,7 +137,10 @@ def entries(repo: Path, default_ref: str | None, *, workers: int = 8) -> list[Wo
             writer = True
         else:
             writer = not _is_ancestor(repo, wt_head, default_ref)
-        return WorktreeEntry(wt_path, wt_head, wt_branch, present, dirty, writer)
+        return WorktreeEntry(
+            wt_path, wt_head, wt_branch, present, dirty, writer,
+            changed_files=changed, untracked_files=untracked,
+        )
 
     pool_workers = min(8, max(1, workers), len(parsed))
     if len(parsed) > 2 and pool_workers > 1:
@@ -429,11 +433,8 @@ def derive_worktree_findings(repo: Path) -> list[audit_pb2.Finding]:
     return findings
 
 
-def _counts(path: Path) -> tuple[int, int]:
-    """Changed and untracked file counts for one checkout."""
-    code, text = _git(path, "status", "--porcelain=v1", "--untracked-files=all")
-    if code != 0:
-        return 0, 0
+def _count_status(text: str) -> tuple[int, int]:
+    """Changed and untracked file counts from a status observation."""
     changed = untracked = 0
     for line in text.splitlines():
         if not line:
@@ -496,7 +497,7 @@ def observe_worktrees(
     """
     default_ref = _default_ref(repo)
     snapshots: list[audit_pb2.WorktreeSnapshot] = []
-    for item in entries(repo, default_ref, workers=workers):
+    for item in entries(repo, default_ref, workers=workers, include_counts=True):
         snapshot = audit_pb2.WorktreeSnapshot(
             repository_id=repository_id,
             path=str(item.path),
@@ -505,10 +506,11 @@ def observe_worktrees(
             present=item.present,
             dirty=item.dirty,
             writer=item.writer,
+            changed_files=item.changed_files,
+            untracked_files=item.untracked_files,
             ticket_ref=_ticket_ref(item.branch),
         )
         if item.present:
-            snapshot.changed_files, snapshot.untracked_files = _counts(item.path)
             snapshot.ahead, snapshot.behind = _divergence(item.path, item.branch, default_ref)
             snapshot.last_commit_unix = _last_commit_unix(item.path)
         snapshots.append(snapshot)
