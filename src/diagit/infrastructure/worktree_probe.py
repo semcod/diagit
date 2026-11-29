@@ -54,6 +54,8 @@ class WorktreeEntry:
     present: bool
     dirty: bool
     writer: bool
+    changed_files: int = 0
+    untracked_files: int = 0
 
 
 def _git(
@@ -92,11 +94,6 @@ def _is_ancestor(repo: Path, older: str, newer: str) -> bool:
     return _git(repo, "merge-base", "--is-ancestor", older, newer)[0] == 0
 
 
-def _dirty(path: Path) -> bool:
-    code, text = _git(path, "status", "--porcelain=v1", "--untracked-files=all")
-    return bool(code == 0 and text.strip())
-
-
 def entries(repo: Path, default_ref: str | None, *, workers: int = 8) -> list[WorktreeEntry]:
     """Every worktree this repository registers, present or not."""
     raw = _out(repo, "worktree", "list", "--porcelain")
@@ -126,7 +123,8 @@ def entries(repo: Path, default_ref: str | None, *, workers: int = 8) -> list[Wo
     def _inspect_one(item: tuple[Path, str, str]) -> WorktreeEntry:
         wt_path, wt_head, wt_branch = item
         present = wt_path.is_dir()
-        dirty = _dirty(wt_path) if present else False
+        changed, untracked = _counts(wt_path) if present else (0, 0)
+        dirty = bool(changed or untracked)
         # A checkout already contained in the default branch, with nothing
         # uncommitted, contributes nothing to any merge. It is a leftover, not
         # a writer, and pairing it with live branches buries the real findings.
@@ -136,7 +134,10 @@ def entries(repo: Path, default_ref: str | None, *, workers: int = 8) -> list[Wo
             writer = True
         else:
             writer = not _is_ancestor(repo, wt_head, default_ref)
-        return WorktreeEntry(wt_path, wt_head, wt_branch, present, dirty, writer)
+        return WorktreeEntry(
+            wt_path, wt_head, wt_branch, present, dirty, writer,
+            changed_files=changed, untracked_files=untracked,
+        )
 
     pool_workers = min(8, max(1, workers), len(parsed))
     if len(parsed) > 2 and pool_workers > 1:
@@ -505,10 +506,11 @@ def observe_worktrees(
             present=item.present,
             dirty=item.dirty,
             writer=item.writer,
+            changed_files=item.changed_files,
+            untracked_files=item.untracked_files,
             ticket_ref=_ticket_ref(item.branch),
         )
         if item.present:
-            snapshot.changed_files, snapshot.untracked_files = _counts(item.path)
             snapshot.ahead, snapshot.behind = _divergence(item.path, item.branch, default_ref)
             snapshot.last_commit_unix = _last_commit_unix(item.path)
         snapshots.append(snapshot)
