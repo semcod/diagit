@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -113,7 +114,7 @@ def test_resolve_effective_workers_env_overrides_and_fail_open() -> None:
         == 12
     )
 
-    def _broken_loadavg():
+    def _broken_loadavg() -> tuple[float, float, float]:
         raise OSError("procfs unavailable")
 
     assert (
@@ -127,11 +128,11 @@ def test_resolve_effective_workers_env_overrides_and_fail_open() -> None:
 
 
 def test_audit_service_invokes_worker_budget_for_fleet_and_worktrees(
-    fleet: Path, tmp_path: Path, monkeypatch
+    fleet: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     seen_requests: list[int] = []
 
-    def _fake_budget(requested: int, **kwargs) -> int:
+    def _fake_budget(requested: int, **kwargs: object) -> int:
         seen_requests.append(requested)
         return 1
 
@@ -201,7 +202,7 @@ def test_cli_audit_applies_default_and_explicit_load_ceiling(
     seen_commands: list[AuditFleet] = []
     orig_execute = AuditService.execute
 
-    def _spy_execute(self, command, **kwargs):
+    def _spy_execute(self: AuditService, command: Any, **kwargs: Any) -> dict[str, Any]:
         if isinstance(command, AuditFleet):
             seen_commands.append(command)
         return orig_execute(self, command, **kwargs)
