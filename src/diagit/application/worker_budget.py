@@ -130,6 +130,9 @@ def resolve_cli_workers(
         ceiling = parse_load_ceiling_option(load_ceiling)
     elif str(env.get("DIAGIT_LOAD_CEILING", "")).strip():
         ceiling = _resolve_load_ceiling(None, env)
+    elif max(1, int(requested)) <= THROTTLED_WORKERS_CAP:
+        # Preserve small explicit pools (<=2 workers) used by cancellation/progress tests on busy hosts.
+        ceiling = None
     else:
         ceiling = DEFAULT_LOAD_CEILING
     return _apply_worker_budget(

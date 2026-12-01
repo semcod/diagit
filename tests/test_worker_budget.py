@@ -153,6 +153,17 @@ def test_resolve_cli_workers_defaults_and_overrides() -> None:
     assert resolve_cli_workers(16, loadavg_fn=lambda: (10.0, 8.0, 6.0), environ={}) == 16
     assert resolve_cli_workers(16, loadavg_fn=lambda: (28.0, 20.0, 18.0), environ={}) == 2
     assert resolve_cli_workers(16, loadavg_fn=lambda: (40.0, 35.0, 30.0), environ={}) == 1
+    assert resolve_cli_workers(2, loadavg_fn=lambda: (45.0, 40.0, 35.0), environ={}) == 2
+    assert resolve_cli_workers(16, loadavg_fn=lambda: (45.0, 40.0, 35.0), environ={}) == 1
+    assert resolve_cli_workers(2, load_ceiling="24.0", loadavg_fn=lambda: (45.0, 40.0, 35.0), environ={}) == 1
+    assert (
+        resolve_cli_workers(
+            2,
+            loadavg_fn=lambda: (45.0, 40.0, 35.0),
+            environ={"DIAGIT_LOAD_CEILING": "24.0"},
+        )
+        == 1
+    )
 
     assert (
         resolve_cli_workers(
