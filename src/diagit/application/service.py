@@ -22,6 +22,7 @@ from typing import Any
 
 from google.protobuf.json_format import MessageToDict, ParseDict, ParseError
 
+from diagit.application.worker_budget import resolve_effective_workers
 from diagit.desired_inventory import (
     DesiredInventory,
     DesiredInventoryError,
@@ -969,8 +970,9 @@ class AuditService:
         timed_out_repo_ids: set[str] = set()
 
         if pending_items:
+            effective_workers = resolve_effective_workers(command.workers)
             if not bounded_mode:
-                with ThreadPoolExecutor(max_workers=max(1, command.workers)) as pool:
+                with ThreadPoolExecutor(max_workers=effective_workers) as pool:
                     futures = {
                         pool.submit(
                             _inspect_or_failure, path, root, command.check_registries
@@ -1103,7 +1105,7 @@ class AuditService:
                 stop_reason, unstarted = run_pool_in_process_groups(
                     pending_items,
                     _worker_task,
-                    max_workers=max(1, command.workers),
+                    max_workers=effective_workers,
                     deadline=deadline,
                     cancel_event=cancel_event,
                     on_result=_on_repo_result,
@@ -1468,7 +1470,7 @@ class AuditService:
             )
         ]
         snapshots: list[audit_pb2.WorktreeSnapshot] = []
-        worker_budget = max(1, command.workers)
+        worker_budget = resolve_effective_workers(command.workers)
         repository_workers = max(1, min(worker_budget, len(discoveries)))
         # Each active repository gets a share of the caller's Git probe budget.
         checkout_workers = worker_budget // repository_workers
