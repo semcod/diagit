@@ -1,11 +1,20 @@
 """Tests for load-aware worker budgeting in fleet and worktree audit pools."""
 from __future__ import annotations
 
+import json
+import os
 from pathlib import Path
 
+import pytest
+
+from diagit import cli
 from diagit.application import service as service_module
 from diagit.application.service import AuditService
-from diagit.application.worker_budget import resolve_effective_workers
+from diagit.application.worker_budget import (
+    parse_load_ceiling_option,
+    resolve_cli_workers,
+    resolve_effective_workers,
+)
 from diagit.messages import AuditFleet, ObserveWorktrees
 
 
@@ -137,3 +146,109 @@ def test_audit_service_invokes_worker_budget_for_fleet_and_worktrees(
         assert seen_requests == [6, 5]
     finally:
         svc.close()
+
+
+def test_resolve_cli_workers_defaults_and_overrides() -> None:
+    assert resolve_cli_workers(16, loadavg_fn=lambda: (10.0, 8.0, 6.0), environ={}) == 16
+    assert resolve_cli_workers(16, loadavg_fn=lambda: (28.0, 20.0, 18.0), environ={}) == 2
+    assert resolve_cli_workers(16, loadavg_fn=lambda: (40.0, 35.0, 30.0), environ={}) == 1
+
+    assert (
+        resolve_cli_workers(
+            16,
+            loadavg_fn=lambda: (40.0, 35.0, 30.0),
+            environ={"DIAGIT_LOAD_CEILING": "off"},
+        )
+        == 16
+    )
+    assert (
+        resolve_cli_workers(
+            16,
+            load_ceiling="off",
+            loadavg_fn=lambda: (40.0, 35.0, 30.0),
+            environ={"DIAGIT_LOAD_CEILING": "10"},
+        )
+        == 16
+    )
+    assert (
+        resolve_cli_workers(
+            16,
+            load_ceiling="off",
+            loadavg_fn=lambda: (40.0, 35.0, 30.0),
+            environ={"DIAGIT_MAX_WORKERS": "4"},
+        )
+        == 4
+    )
+    assert (
+        resolve_cli_workers(
+            16,
+            load_ceiling="12.5",
+            loadavg_fn=lambda: (15.0, 12.0, 10.0),
+            environ={},
+        )
+        == 2
+    )
+    assert parse_load_ceiling_option("auto") == 24.0
+    assert parse_load_ceiling_option("0") is None
+    for bad in ("bogus", "-5", "", "nan", "inf"):
+        with pytest.raises(ValueError, match="load_ceiling"):
+            resolve_cli_workers(4, load_ceiling=bad, environ={})
+
+
+def test_cli_audit_applies_default_and_explicit_load_ceiling(
+    fleet: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    seen_commands: list[AuditFleet] = []
+    orig_execute = AuditService.execute
+
+    def _spy_execute(self, command, **kwargs):
+        if isinstance(command, AuditFleet):
+            seen_commands.append(command)
+        return orig_execute(self, command, **kwargs)
+
+    monkeypatch.delenv("DIAGIT_LOAD_CEILING", raising=False)
+    monkeypatch.delenv("DIAGIT_MAX_WORKERS", raising=False)
+    monkeypatch.setattr(os, "getloadavg", lambda: (30.0, 30.0, 30.0))
+    monkeypatch.setattr(AuditService, "execute", _spy_execute)
+
+    rc_default = cli.main(
+        ["--state-dir", str(tmp_path / "s1"), "audit", "--root", str(fleet), "--workers", "16"]
+    )
+    assert rc_default == 0
+    _ = capsys.readouterr()
+
+    rc_off = cli.main(
+        [
+            "--state-dir",
+            str(tmp_path / "s2"),
+            "audit",
+            "--root",
+            str(fleet),
+            "--workers",
+            "16",
+            "--load-ceiling",
+            "off",
+        ]
+    )
+    assert rc_off == 0
+    _ = capsys.readouterr()
+
+    assert [cmd.workers for cmd in seen_commands] == [2, 16]
+
+    rc_bad = cli.main(
+        [
+            "--state-dir",
+            str(tmp_path / "s3"),
+            "audit",
+            "--root",
+            str(fleet),
+            "--workers",
+            "16",
+            "--load-ceiling",
+            "nope",
+        ]
+    )
+    assert rc_bad == 1
+    bad_payload = json.loads(capsys.readouterr().out)
+    assert bad_payload["status"] == "failed"
+    assert bad_payload["code"] == "invalid_argument"
