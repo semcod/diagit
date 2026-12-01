@@ -19,6 +19,7 @@ from diagit.application.control_service import ControlService
 from diagit.application.forge_service import ForgeTwinService
 from diagit.application.service import AuditService
 from diagit.application.watch_service import WatchRequest, WatchService
+from diagit.application.worker_budget import resolve_cli_workers
 from diagit.diagnostics import diagnostic, diagnostics_catalog, responsibility_boundary
 from diagit.dsl import dispatch_dsl, grammar_text, parse_dsl
 from diagit.infrastructure.github import GitHubCliProvider
@@ -218,6 +219,12 @@ def _parser() -> argparse.ArgumentParser:
     )
     audit.add_argument("--workers", type=int, default=min(32, (os.cpu_count() or 4) * 2))
     audit.add_argument(
+        "--load-ceiling",
+        dest="load_ceiling",
+        default=None,
+        help="1-minute load average ceiling for automatic worker throttling (default: 24.0, 'off' to disable; overrides DIAGIT_LOAD_CEILING)",
+    )
+    audit.add_argument(
         "--organization",
         action="append",
         dest="organizations",
@@ -288,6 +295,12 @@ def _parser() -> argparse.ArgumentParser:
     watch.add_argument("--root", type=Path, default=Path.home() / "github")
     watch.add_argument("--layout", choices=("auto", "fleet", "organization"), default="auto")
     watch.add_argument("--workers", type=int, default=min(32, (os.cpu_count() or 4) * 2))
+    watch.add_argument(
+        "--load-ceiling",
+        dest="load_ceiling",
+        default=None,
+        help="1-minute load average ceiling for automatic worker throttling (default: 24.0, 'off' to disable; overrides DIAGIT_LOAD_CEILING)",
+    )
     watch.add_argument("--organization", action="append", dest="organizations")
     watch.add_argument(
         "--org-alias",
@@ -317,6 +330,12 @@ def _parser() -> argparse.ArgumentParser:
         "--layout", choices=("auto", "fleet", "organization"), default="auto"
     )
     worktrees.add_argument("--workers", type=int, default=min(32, (os.cpu_count() or 4) * 2))
+    worktrees.add_argument(
+        "--load-ceiling",
+        dest="load_ceiling",
+        default=None,
+        help="1-minute load average ceiling for automatic worker throttling (default: 24.0, 'off' to disable; overrides DIAGIT_LOAD_CEILING)",
+    )
     worktrees.add_argument("--repository", action="append", dest="repositories")
     worktrees.add_argument("--exclude-repository", action="append", dest="excluded_repositories")
     worktrees.add_argument("--details", action="store_true", help="include per-worktree details and lease freshness")
@@ -542,10 +561,14 @@ def _dispatch(
                     )
 
             try:
+                effective_workers = resolve_cli_workers(
+                    args.workers,
+                    load_ceiling=getattr(args, "load_ceiling", None),
+                )
                 audit_result = service.execute(
                     AuditFleet(
                         root=args.root,
-                        workers=args.workers,
+                        workers=effective_workers,
                         organizations=tuple(args.organizations or ()),
                         repositories=tuple(args.repositories or ()),
                         excluded_repositories=tuple(args.excluded_repositories or ()),
@@ -620,10 +643,22 @@ def _dispatch(
                 audit_result["_has_severity_error"] = False
         return audit_result
     if args.command == "worktrees":
+        try:
+            effective_workers = resolve_cli_workers(
+                args.workers,
+                load_ceiling=getattr(args, "load_ceiling", None),
+            )
+        except ValueError as exc:
+            return {
+                "status": "failed",
+                "incomplete": False,
+                "code": "invalid_argument",
+                "message": str(exc),
+            }
         summary = service.execute(
             ObserveWorktrees(
                 root=args.root,
-                workers=args.workers,
+                workers=effective_workers,
                 repositories=tuple(args.repositories or ()),
                 excluded_repositories=tuple(args.excluded_repositories or ()),
                 layout=args.layout,
@@ -796,7 +831,7 @@ def main(argv: list[str] | None = None) -> int:
                 args.state_dir,
                 audit,
                 control,
-                workers=min(32, (os.cpu_count() or 4) * 2),
+                workers=resolve_cli_workers(min(32, (os.cpu_count() or 4) * 2)),
             ).run()
         finally:
             control.close()
@@ -813,13 +848,32 @@ def main(argv: list[str] | None = None) -> int:
         audit_service = AuditService(args.state_dir)
         control_service = ControlService(args.state_dir, _github_provider())
         try:
+            try:
+                effective_workers = resolve_cli_workers(
+                    args.workers,
+                    load_ceiling=getattr(args, "load_ceiling", None),
+                )
+            except ValueError as exc:
+                print(
+                    json.dumps(
+                        {
+                            "status": "failed",
+                            "incomplete": False,
+                            "code": "invalid_argument",
+                            "message": str(exc),
+                        },
+                        indent=2,
+                        sort_keys=True,
+                    )
+                )
+                return 1
             watch_result = WatchService(audit_service, control_service).run(
                 WatchRequest(
                     source=args.source,
                     output_dir=args.output_dir,
                     root=args.root,
                     layout=args.layout,
-                    workers=args.workers,
+                    workers=effective_workers,
                     organizations=tuple(args.organizations or ()),
                     repositories=tuple(args.repositories or ()),
                     excluded_repositories=tuple(args.excluded_repositories or ()),
