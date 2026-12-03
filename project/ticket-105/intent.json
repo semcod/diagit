@@ -1,0 +1,74 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-105",
+  "summary": "Bump uritime-urtlog floor to 0.4.2 via wellman deps sync",
+  "workstream": "integration",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P2",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-105/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "pyproject.toml"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [
+    "python"
+  ],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "targetBranch": "main",
+    "acceptedBaseSha": "a76e7e093c09c2e9223ed2ef681c3abf636efe80",
+    "outcome": "Update optional urtlog dependency floor in pyproject.toml to >=0.4.2 via wellman deps sync.",
+    "complexity": "XS",
+    "estimatedMinutes": 10,
+    "budgets": {
+      "maxImplementationFiles": 1,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "runtimeDependencies": [],
+    "nonGoals": [
+      "Modifying application logic or unrelated configuration."
+    ],
+    "architecture": {
+      "status": "accepted",
+      "decision": "Bump uritime-urtlog floor in [project.optional-dependencies].urtlog using wellman deps sync --workspace-root ~/github --pypi --package uritime-urtlog --apply.",
+      "components": [
+        {
+          "name": "packaging-dependencies",
+          "paths": [
+            "pyproject.toml"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the commit bumping uritime-urtlog>=0.4.2 in pyproject.toml."
+    },
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "pytest -q",
+          "./project/governance-check.sh --base origin/main"
+        ],
+        "evidence": "Repository test suite and governance checks pass after bumping uritime-urtlog>=0.4.2."
+      }
+    ]
+  }
+}
