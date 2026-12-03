@@ -78,7 +78,8 @@
           "project/ticket-*/**",
           "dsl-manifest.json",
           "src/diagit/cli.py",
-          "tests/test_audit_cli.py"
+          "tests/test_audit_cli.py",
+          "deployment.json"
         ]
       },
       "infrastructure": {
