@@ -1,0 +1,89 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-107",
+  "summary": "Refresh uv.lock to match pyproject 0.12.5 and current dependency floors",
+  "workstream": "integration",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P1",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-107/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "uv.lock"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "4e892ee14698f7ca8a13eb1c5a94b3028cb30d42",
+    "targetBranch": "main",
+    "outcome": "uv.lock records diagit 0.12.5, the declared urtlog extra and the declared wellmanifest-priority source, so uv lock --check passes and a frozen install resolves exactly what pyproject.toml declares.",
+    "nonGoals": [
+      "No change to pyproject.toml dependency specifiers, extras or the supported Python range.",
+      "No product code, test, CLI or documentation change.",
+      "No runtime, container or fleet activation change."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 30,
+    "budgets": {
+      "maxImplementationFiles": 1,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Regenerate uv.lock with uv lock against the committed pyproject.toml; the lock is the only implementation file.",
+      "components": [
+        {
+          "name": "dependency-lock",
+          "paths": [
+            "uv.lock"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the uv.lock change; the previous lock revision is the parent commit of this ticket branch."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "uv lock --check"
+        ],
+        "evidence": "uv lock --check resolves the declared dependency set and reports no pending lockfile update."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "uv sync --frozen --no-dev --all-extras --no-editable",
+          ".venv/bin/python -c \"import importlib.metadata as m; print(m.version('diagit'))\"",
+          ".venv/bin/python -c \"import urtlog\""
+        ],
+        "evidence": "The frozen install reports diagit 0.12.5 and imports urtlog from the locked uritime-urtlog 0.4.2."
+      },
+      {
+        "criterion": "AC-03",
+        "commands": [
+          "WELLMANIFEST_GOVERNANCE_ACTIVE=1 ./project/governance-check.sh --base <merge-base> --changed-file uv.lock"
+        ],
+        "evidence": "GOV-PASS for the exact changed file set of this ticket."
+      }
+    ]
+  }
+}

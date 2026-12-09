@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.11"
 resolution-markers = [
     "python_full_version >= '3.15'",
@@ -445,7 +445,7 @@ wheels = [
 
 [[package]]
 name = "diagit"
-version = "0.12.1"
+version = "0.12.5"
 source = { editable = "." }
 dependencies = [
     { name = "packaging" },
@@ -465,6 +465,9 @@ test = [
     { name = "pytest" },
     { name = "ruff" },
 ]
+urtlog = [
+    { name = "uritime-urtlog" },
+]
 
 [package.metadata]
 requires-dist = [
@@ -477,9 +480,10 @@ requires-dist = [
     { name = "ruff", marker = "extra == 'test'", specifier = ">=0.12" },
     { name = "subactor-credential-vault", specifier = ">=0.2.1,<0.5" },
     { name = "subactor-subllm", marker = "extra == 'advisory'", specifier = ">=0.1" },
-    { name = "wellmanifest-priority", git = "https://github.com/wellmanifest/priority.git?rev=79817f204247769186f5e2cc916fc518d4430d71" },
+    { name = "uritime-urtlog", marker = "extra == 'urtlog'", specifier = ">=0.4.2" },
+    { name = "wellmanifest-priority", specifier = ">=0.1.0.dev0,<0.2" },
 ]
-provides-extras = ["test", "advisory"]
+provides-extras = ["test", "advisory", "urtlog"]
 
 [[package]]
 name = "distro"
@@ -2293,6 +2297,15 @@ wheels = [
 ]
 
 [[package]]
+name = "uritime-urtlog"
+version = "0.4.2"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/d6/86/952712564fdd32b799bf907dbb6c296e9b0c529e66e92a7832e5a748b93f/uritime_urtlog-0.4.2.tar.gz", hash = "sha256:dff7ff0b7fd9352cebb087edf7e08f8ba07bb6834735dcef37813638174b7257", size = 431630, upload-time = "2026-12-03T19:22:13.166Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/90/c8/7ea889bd384daac1a49828388c324a5dc1caa7981171c3f6c2c9b77cb7a1/uritime_urtlog-0.4.2-py3-none-any.whl", hash = "sha256:6d8fc16478bdb4b80e5265d33c3689e4d3006432562ba06f4232c3370f110f24", size = 301652, upload-time = "2026-12-03T19:22:11.382Z" },
+]
+
+[[package]]
 name = "urllib3"
 version = "2.7.0"
 source = { registry = "https://pypi.org/simple" }
@@ -2304,7 +2317,11 @@ wheels = [
 [[package]]
 name = "wellmanifest-priority"
 version = "0.1.0.dev0"
-source = { git = "https://github.com/wellmanifest/priority.git?rev=79817f204247769186f5e2cc916fc518d4430d71#79817f204247769186f5e2cc916fc518d4430d71" }
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/73/92/be356b26805fdda319cf6a12e0878411fe186f45db14dc87fbf0fd406f6f/wellmanifest_priority-0.1.0.dev0.tar.gz", hash = "sha256:53b6e38ff5c6b02f3f768cd3d3e1027559e2bae11fd41336018e75867dd6f399", size = 30170, upload-time = "2026-09-25T13:41:52.061Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/d2/c9/6dde24ef3d75a603eb452778eeb30c23bb1b0f68da2d8adfa633d958784e/wellmanifest_priority-0.1.0.dev0-py3-none-any.whl", hash = "sha256:718bfa315af57fd519b875adf5372cc4bd2c439a9161e32ef34f56c1f6c8bb22", size = 20852, upload-time = "2026-09-25T13:41:50.432Z" },
+]
 
 [[package]]
 name = "yarl"
