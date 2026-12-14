@@ -76,7 +76,7 @@
     {
       "path": "src/diagit/api.py",
       "role": "serializer-contract",
-      "digest": "sha256:131d884ec5647ce329da31ec93809e96c29c008e3b7ec9144ea609911cb7c69a"
+      "digest": "sha256:f21a93343f9b5fb7fe3b484a74d596edea732c77c2aee9b9fc1b7511acada207"
     },
     {
       "path": "src/diagit/shell.py",
@@ -86,7 +86,7 @@
     {
       "path": "src/diagit/cli.py",
       "role": "parser-contract",
-      "digest": "sha256:34ea1b3aebad0c27a9369908b86434782d58b76104eb2fbdd9042253b1eea9cc"
+      "digest": "sha256:57f2f994da73ffde974edfd302a98f48b045a189c70c95dfafc5fc7e2dc91371"
     },
     {
       "path": "src/diagit/schemas/diagnostic-registry.v2.schema.json",
