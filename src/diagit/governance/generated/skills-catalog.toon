@@ -1,0 +1,13 @@
+# wellmanifest.registry/toon@1 projection=SKILLS_CATALOG_V1 schema=wellmanifest.poa/registry/v1
+entries[11]{id,uri,source_kind,effects}:
+  skill.repository.bootstrap.v1,poa-process://skill.repository.bootstrap.v1,poa-process,read
+  skill.repository.governed-remediation.v1,poa-process://skill.repository.governed-remediation.v1,poa-process,read
+  skill.repository.preserve-stash.v1,poa-process://skill.repository.preserve-stash.v1,poa-process,read
+  skill.repository.profile-apply.v1,poa-process://skill.repository.profile-apply.v1,poa-process,read
+  skill.repository.profile-validate.v1,poa-process://skill.repository.profile-validate.v1,poa-process,read
+  skill.repository.register-mirror.v1,poa-process://skill.repository.register-mirror.v1,poa-process,read
+  skill.repository.repair.v1,poa-process://skill.repository.repair.v1,poa-process,read
+  skill.repository.resolve-ambiguity.v1,poa-process://skill.repository.resolve-ambiguity.v1,poa-process,read
+  skill.repository.secret-intake.v1,poa-process://skill.repository.secret-intake.v1,poa-process,read
+  skill.repository.select-license.v1,poa-process://skill.repository.select-license.v1,poa-process,read
+  skill.repository.update.v1,poa-process://skill.repository.update.v1,poa-process,read

@@ -1,0 +1,135 @@
+{
+  "authority": "catalog_only_no_execution_grant",
+  "entries": [
+    {
+      "content_sha256": "sha256:4f4e03a8feb36641daee6791f9a807833d680c86dffb9a5dd8f45305cd5053dd",
+      "effects": [
+        "read"
+      ],
+      "id": "skill.repository.bootstrap.v1",
+      "source_id": "SKILLS_ENTRIES",
+      "source_kind": "poa-process",
+      "source_path": "src/diagit/governance/skills-agent-catalog-v1.json",
+      "uri": "poa-process://skill.repository.bootstrap.v1"
+    },
+    {
+      "content_sha256": "sha256:4f4e03a8feb36641daee6791f9a807833d680c86dffb9a5dd8f45305cd5053dd",
+      "effects": [
+        "read"
+      ],
+      "id": "skill.repository.governed-remediation.v1",
+      "source_id": "SKILLS_ENTRIES",
+      "source_kind": "poa-process",
+      "source_path": "src/diagit/governance/skills-agent-catalog-v1.json",
+      "uri": "poa-process://skill.repository.governed-remediation.v1"
+    },
+    {
+      "content_sha256": "sha256:4f4e03a8feb36641daee6791f9a807833d680c86dffb9a5dd8f45305cd5053dd",
+      "effects": [
+        "read"
+      ],
+      "id": "skill.repository.preserve-stash.v1",
+      "source_id": "SKILLS_ENTRIES",
+      "source_kind": "poa-process",
+      "source_path": "src/diagit/governance/skills-agent-catalog-v1.json",
+      "uri": "poa-process://skill.repository.preserve-stash.v1"
+    },
+    {
+      "content_sha256": "sha256:4f4e03a8feb36641daee6791f9a807833d680c86dffb9a5dd8f45305cd5053dd",
+      "effects": [
+        "read"
+      ],
+      "id": "skill.repository.profile-apply.v1",
+      "source_id": "SKILLS_ENTRIES",
+      "source_kind": "poa-process",
+      "source_path": "src/diagit/governance/skills-agent-catalog-v1.json",
+      "uri": "poa-process://skill.repository.profile-apply.v1"
+    },
+    {
+      "content_sha256": "sha256:4f4e03a8feb36641daee6791f9a807833d680c86dffb9a5dd8f45305cd5053dd",
+      "effects": [
+        "read"
+      ],
+      "id": "skill.repository.profile-validate.v1",
+      "source_id": "SKILLS_ENTRIES",
+      "source_kind": "poa-process",
+      "source_path": "src/diagit/governance/skills-agent-catalog-v1.json",
+      "uri": "poa-process://skill.repository.profile-validate.v1"
+    },
+    {
+      "content_sha256": "sha256:4f4e03a8feb36641daee6791f9a807833d680c86dffb9a5dd8f45305cd5053dd",
+      "effects": [
+        "read"
+      ],
+      "id": "skill.repository.register-mirror.v1",
+      "source_id": "SKILLS_ENTRIES",
+      "source_kind": "poa-process",
+      "source_path": "src/diagit/governance/skills-agent-catalog-v1.json",
+      "uri": "poa-process://skill.repository.register-mirror.v1"
+    },
+    {
+      "content_sha256": "sha256:4f4e03a8feb36641daee6791f9a807833d680c86dffb9a5dd8f45305cd5053dd",
+      "effects": [
+        "read"
+      ],
+      "id": "skill.repository.repair.v1",
+      "source_id": "SKILLS_ENTRIES",
+      "source_kind": "poa-process",
+      "source_path": "src/diagit/governance/skills-agent-catalog-v1.json",
+      "uri": "poa-process://skill.repository.repair.v1"
+    },
+    {
+      "content_sha256": "sha256:4f4e03a8feb36641daee6791f9a807833d680c86dffb9a5dd8f45305cd5053dd",
+      "effects": [
+        "read"
+      ],
+      "id": "skill.repository.resolve-ambiguity.v1",
+      "source_id": "SKILLS_ENTRIES",
+      "source_kind": "poa-process",
+      "source_path": "src/diagit/governance/skills-agent-catalog-v1.json",
+      "uri": "poa-process://skill.repository.resolve-ambiguity.v1"
+    },
+    {
+      "content_sha256": "sha256:4f4e03a8feb36641daee6791f9a807833d680c86dffb9a5dd8f45305cd5053dd",
+      "effects": [
+        "read"
+      ],
+      "id": "skill.repository.secret-intake.v1",
+      "source_id": "SKILLS_ENTRIES",
+      "source_kind": "poa-process",
+      "source_path": "src/diagit/governance/skills-agent-catalog-v1.json",
+      "uri": "poa-process://skill.repository.secret-intake.v1"
+    },
+    {
+      "content_sha256": "sha256:4f4e03a8feb36641daee6791f9a807833d680c86dffb9a5dd8f45305cd5053dd",
+      "effects": [
+        "read"
+      ],
+      "id": "skill.repository.select-license.v1",
+      "source_id": "SKILLS_ENTRIES",
+      "source_kind": "poa-process",
+      "source_path": "src/diagit/governance/skills-agent-catalog-v1.json",
+      "uri": "poa-process://skill.repository.select-license.v1"
+    },
+    {
+      "content_sha256": "sha256:4f4e03a8feb36641daee6791f9a807833d680c86dffb9a5dd8f45305cd5053dd",
+      "effects": [
+        "read"
+      ],
+      "id": "skill.repository.update.v1",
+      "source_id": "SKILLS_ENTRIES",
+      "source_kind": "poa-process",
+      "source_path": "src/diagit/governance/skills-agent-catalog-v1.json",
+      "uri": "poa-process://skill.repository.update.v1"
+    }
+  ],
+  "entry_count": 11,
+  "generated_by": "wellmanifest-registry/0.1.0",
+  "grants_execution_authority": false,
+  "projection_id": "SKILLS_CATALOG_V1",
+  "schema": "wellmanifest.registry/projection/v1",
+  "source_dsl": "src/diagit/governance/skills-catalog.registry.policy",
+  "spec_sha256": "sha256:ffbfd7cf07f6c6cab0ab7e358977f2147a3cc6219856cbc2874bed8bd052c502",
+  "target_schema": "wellmanifest.poa/registry/v1",
+  "ttl": null
+}

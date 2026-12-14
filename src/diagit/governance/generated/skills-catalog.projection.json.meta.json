@@ -1,0 +1,23 @@
+{
+  "artifactSha256": "sha256:395ca5b2d84066978b5bb633d4477b40bbca616b4e57337637ee84518a1ebdea",
+  "entryCount": 11,
+  "extraArtifacts": [
+    {
+      "artifactSha256": "sha256:cbcc7bd58b58d16d2ccd41940ef14720861bc4288bee1dfb7baad0ba6d5218de",
+      "format": "toon@1",
+      "path": "src/diagit/governance/generated/skills-catalog.toon"
+    }
+  ],
+  "generator": {
+    "name": "wellmanifest-registry",
+    "version": "0.1.0"
+  },
+  "projectionId": "SKILLS_CATALOG_V1",
+  "schema": "wellmanifest.registry/sidecar/v1",
+  "semanticSha256": "sha256:461a922b6a49f50e7f68f876fc1edeb4b13c0ad9f7d90be351b89bd56224cb15",
+  "source": "src/diagit/governance/skills-catalog.registry.policy",
+  "specSha256": "sha256:ffbfd7cf07f6c6cab0ab7e358977f2147a3cc6219856cbc2874bed8bd052c502",
+  "target": "src/diagit/governance/generated/skills-catalog.projection.json",
+  "targetFormat": "repo-json@1",
+  "targetSchema": "wellmanifest.poa/registry/v1"
+}
