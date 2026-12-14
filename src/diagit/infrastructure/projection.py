@@ -10,6 +10,7 @@ from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 from google.protobuf.json_format import MessageToDict, ParseDict
 
@@ -69,8 +70,19 @@ CREATE TABLE IF NOT EXISTS forge_account_twins (
 
 
 class Projection:
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, *, read_only: bool = False) -> None:
         self.path = path
+        self.read_only = read_only
+        if read_only:
+            if path.is_file():
+                self.connection = sqlite3.connect(
+                    f"file:{quote(str(path), safe='/')}?mode=ro", uri=True
+                )
+            else:
+                self.connection = sqlite3.connect(":memory:")
+                self.connection.executescript(_SCHEMA)
+            self.connection.row_factory = sqlite3.Row
+            return
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.connection = sqlite3.connect(path)
         self.connection.row_factory = sqlite3.Row

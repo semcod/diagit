@@ -573,3 +573,50 @@ def test_window_comparison_repository_selectors_and_read_only_guarantee(tmp_path
             assert api_payload == bare
     finally:
         service.close()
+
+
+def test_window_query_on_immutable_projection_store_does_not_write(tmp_path: Path) -> None:
+    state_dir = tmp_path / "state"
+    service = AuditService(state_dir)
+    try:
+        _record_run(
+            service,
+            run_id="run-immutable-baseline",
+            root="/nonexistent-fleet",
+            started_at="2026-10-31T06:30:00Z",
+            completed_at="2026-10-31T06:31:00Z",
+            repos={"org-a/alpha": [finding("NO_LICENSE", evidence={"repo": "alpha"})]},
+        )
+        _record_run(
+            service,
+            run_id="run-immutable",
+            root="/nonexistent-fleet",
+            started_at="2026-10-31T07:10:00Z",
+            completed_at="2026-10-31T07:11:00Z",
+            repos={"org-a/alpha": []},
+        )
+        projection_file = state_dir / "projection.sqlite3"
+        before = projection_file.read_bytes()
+    finally:
+        service.close()
+
+    projection_file.chmod(0o444)
+    state_dir.chmod(0o555)
+    try:
+        read_only = AuditService(state_dir, read_only=True)
+        try:
+            result = read_only.query(
+                WindowComparison(
+                    since="2026-10-31T07:00:00Z",
+                    until="2026-10-31T08:00:00Z",
+                )
+            )
+        finally:
+            read_only.close()
+        assert isinstance(result, dict)
+        assert result["read_only"] is True
+        assert result["status"] in {"comparable", "covered"}
+        assert projection_file.read_bytes() == before
+    finally:
+        state_dir.chmod(0o755)
+        projection_file.chmod(0o644)

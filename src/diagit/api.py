@@ -89,7 +89,9 @@ class DiagitApiHandler(BaseHTTPRequestHandler):
     def _service_query(
         self, message: FleetSummary | Findings | RepositoryReport | WindowComparison
     ) -> object:
-        service = AuditService(self.server.state_dir)
+        service = AuditService(
+            self.server.state_dir, read_only=isinstance(message, WindowComparison)
+        )
         try:
             result = service.query(message)
         finally:
