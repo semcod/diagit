@@ -320,12 +320,14 @@ def _snapshots_findings_dicts(
 
 
 class AuditService:
-    def __init__(self, state_dir: Path) -> None:
+    def __init__(self, state_dir: Path, *, read_only: bool = False) -> None:
         self.state_dir = state_dir.expanduser().resolve()
         self.receipts_dir = self.state_dir / "receipts"
-        self.store = EventStore(self.state_dir / "events.pb")
-        self.projection = Projection(self.state_dir / "projection.sqlite3")
-        self.projection.apply(self.store.events(after_sequence=self.projection.last_sequence))
+        self.store = None if read_only else EventStore(self.state_dir / "events.pb")
+        self.projection = Projection(self.state_dir / "projection.sqlite3", read_only=read_only)
+        if not read_only:
+            assert self.store is not None
+            self.projection.apply(self.store.events(after_sequence=self.projection.last_sequence))
         self._last_run_snapshots_by_id: dict[str, list[audit_pb2.RepositorySnapshot]] = {}
         self._last_run_id: str | None = None
 

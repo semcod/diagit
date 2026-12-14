@@ -1003,7 +1003,10 @@ def main(argv: list[str] | None = None) -> int:
         finally:
             control.close()
     else:
-        audit_service = AuditService(args.state_dir)
+        audit_service = AuditService(
+            args.state_dir,
+            read_only=args.command == "query" and getattr(args, "query", None) == "window",
+        )
         try:
             result = _dispatch(audit_service, args)
         finally:
