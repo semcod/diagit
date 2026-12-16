@@ -171,6 +171,7 @@ def _read(plan: dict[str, Any], state: Path) -> dict[str, Any]:
     try:
         # Pin the page and its count to the same run if a new audit finishes mid-query.
         service.projection.connection.execute("BEGIN")
+        data: dict[str, Any] | list[dict[str, Any]] | None
         if isinstance(message, RepositoryReport):
             data = service.projection.repository(message.repository_id, include_audit=True)
         else:

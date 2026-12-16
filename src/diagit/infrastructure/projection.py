@@ -483,7 +483,7 @@ class Projection:
         ).fetchone()
         if row is None:
             return None
-        snapshot = json.loads(row[0])
+        snapshot: dict[str, Any] = json.loads(row[0])
         if include_audit:
             snapshot["audit"] = {"run_id": row[1], "root": row[2], "completed_at": row[3]}
         return snapshot
