@@ -1,0 +1,80 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-119",
+  "summary": "Use the run and repository key for bounded saved report lookups",
+  "workstream": "application",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-119/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "src/diagit/infrastructure/projection.py",
+    "tests/test_repository_lookup.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "4da9afe231f5d28bf643a87a2442d1fd784dd8e7",
+    "targetBranch": "main",
+    "outcome": "Use the run and repository key for bounded saved report lookups",
+    "nonGoals": [
+      "No remote inference, shell execution, GitHub sync, or publication of any wheel."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 40,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 1,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Use the composite repository key from completed runs for saved report reads. Reuse existing SQLite indexes with no projection migration.",
+      "components": [
+        {
+          "name": "ask",
+          "paths": [
+            "src/diagit/infrastructure/projection.py",
+            "tests/test_repository_lookup.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert this ticket to restore the previous interface."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest -q tests/test_repository_lookup.py"
+        ],
+        "evidence": "Return the latest completed report containing the requested repository, including sparse and missing reports."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python -m pytest -q tests/test_repository_lookup.py"
+        ],
+        "evidence": "Verify the lookup avoids a full snapshot scan and measure operation count using a read-only projection."
+      }
+    ]
+  }
+}
