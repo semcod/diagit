@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shlex
 import sqlite3
 import subprocess
 import sys
@@ -170,7 +171,10 @@ def _read(plan: dict[str, Any], state: Path) -> dict[str, Any]:
     try:
         # Pin the page and its count to the same run if a new audit finishes mid-query.
         service.projection.connection.execute("BEGIN")
-        data = service.query(message)
+        if isinstance(message, RepositoryReport):
+            data = service.projection.repository(message.repository_id, include_audit=True)
+        else:
+            data = service.query(message)
         if isinstance(message, Findings) and isinstance(data, list):
             total = service.projection.findings_total(message.code, message.severity)
             end = message.offset + len(data)
@@ -182,6 +186,17 @@ def _read(plan: dict[str, Any], state: Path) -> dict[str, Any]:
         if data.get("repository_id") != plan["argv"][-1]:
             raise ValueError("Raport dotyczy innego repozytorium.")
         info = _freshness(plan["argv"][-1], data)
+        audit = data.pop("audit")
+        info["audit"] = {
+            "source": "diagit.audit_projection",
+            "run_id": audit["run_id"],
+            "completed_at": audit["completed_at"],
+            "head": data.get("head_sha"),
+        }
+        info["recheck_argv"] = [
+            "diagit", "--state-dir", str(state.expanduser().resolve()), "audit",
+            "--root", audit["root"], f"--repository={message.repository_id}", "--workers", "1",
+        ]
     return {**plan, **info, "executed": True, "data": data}
 
 
@@ -210,6 +225,10 @@ def _text(result: dict[str, Any]) -> str:
                 )
         elif result["freshness"] == "unknown":
             lines.append("Nie sprawdzono lokalnego HEAD.")
+        if audit := result.get("audit"):
+            lines.append(f"Zapisano audyt {audit['run_id']} o {audit['completed_at']}.")
+        if result["freshness"] != "same_commit" and result.get("recheck_argv"):
+            lines.append("Ponów audyt poleceniem " + shlex.join(result["recheck_argv"]))
         data = data.get("findings", [])
         label = (
             "Problemy w historycznym raporcie" if result["freshness"] == "stale" else "Problemy w raporcie"
