@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path, PurePosixPath
-from urllib.parse import parse_qs, unquote, urlsplit
+from urllib.parse import SplitResult, parse_qs, unquote, urlsplit
 
 from diagit.messages import (
     AuditFleet,
@@ -40,13 +40,9 @@ class InvalidProcessUri(ValueError):
     pass
 
 
-def parse_process_uri(uri: str) -> Process:
-    parsed = urlsplit(uri)
-    if parsed.scheme != "diagit" or parsed.fragment:
-        raise InvalidProcessUri("URI must use diagit:// and must not contain a fragment")
-    path = PurePosixPath(unquote(parsed.path))
-    parts = tuple(part for part in path.parts if part != "/")
-    query = parse_qs(parsed.query, strict_parsing=True)
+def _parse_fleet(
+    parsed: SplitResult, parts: tuple[str, ...], query: dict[str, list[str]]
+) -> Process | None:
     if parsed.netloc == "fleet" and parts == ("audit",):
         if set(query) - {"root", "workers", "layout"}:
             raise InvalidProcessUri("unsupported audit query parameter")
@@ -92,10 +88,28 @@ def parse_process_uri(uri: str) -> Process:
             limit=int(query.get("limit", ["100"])[0]),
             offset=int(query.get("offset", ["0"])[0]),
         )
+    return None
+
+
+def _parse_repository(
+    parsed: SplitResult, parts: tuple[str, ...], query: dict[str, list[str]]
+) -> Process | None:
     if parsed.netloc == "repository" and len(parts) == 4 and parts[2:] == ("query", "report") and not query:
         return RepositoryReport(repository_id=f"{parts[0]}/{parts[1]}")
+    return None
+
+
+def _parse_projection(
+    parsed: SplitResult, parts: tuple[str, ...], query: dict[str, list[str]]
+) -> Process | None:
     if parsed.netloc == "projection" and parts == ("rebuild",) and not query:
         return RebuildProjection()
+    return None
+
+
+def _parse_forge(
+    parsed: SplitResult, parts: tuple[str, ...], query: dict[str, list[str]]
+) -> Process | None:
     if parsed.netloc == "forge" and parts == ("audit",):
         if set(query) - {"providers", "max_items"}:
             raise InvalidProcessUri("unsupported forge audit query parameter")
@@ -107,6 +121,12 @@ def parse_process_uri(uri: str) -> Process:
         required = tuple(filter(None, query.get("requires", [""])[0].split(",")))
         preferred = query.get("prefer_self_managed", ["false"])[0].lower() in {"1", "true", "yes"}
         return RecommendForgeProvider(required, query.get("visibility", [""])[0], preferred)
+    return None
+
+
+def _parse_github(
+    parsed: SplitResult, parts: tuple[str, ...], query: dict[str, list[str]]
+) -> Process | None:
     if parsed.netloc == "github" and len(parts) == 2 and parts[1] == "audit" and not query:
         return AuditOrganization(parts[0])
     if parsed.netloc == "github" and parts[1:] == ("query", "summary") and len(parts) == 3 and not query:
@@ -121,4 +141,29 @@ def parse_process_uri(uri: str) -> Process:
             limit=int(query.get("limit", ["100"])[0]),
             offset=int(query.get("offset", ["0"])[0]),
         )
+    return None
+
+
+def parse_process_uri(uri: str) -> Process:
+    parsed = urlsplit(uri)
+    if parsed.scheme != "diagit" or parsed.fragment:
+        raise InvalidProcessUri("URI must use diagit:// and must not contain a fragment")
+    path = PurePosixPath(unquote(parsed.path))
+    parts = tuple(part for part in path.parts if part != "/")
+    query = parse_qs(parsed.query, strict_parsing=True)
+    message = _parse_fleet(parsed, parts, query)
+    if message is not None:
+        return message
+    message = _parse_repository(parsed, parts, query)
+    if message is not None:
+        return message
+    message = _parse_projection(parsed, parts, query)
+    if message is not None:
+        return message
+    message = _parse_forge(parsed, parts, query)
+    if message is not None:
+        return message
+    message = _parse_github(parsed, parts, query)
+    if message is not None:
+        return message
     raise InvalidProcessUri("URI is not in the diagit process catalog")
