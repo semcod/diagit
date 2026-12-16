@@ -341,6 +341,9 @@ def _parser() -> argparse.ArgumentParser:
     worktrees.add_argument("--details", action="store_true", help="include per-worktree details and lease freshness")
     worktrees.add_argument("--dirty-only", action="store_true", help="filter detailed worktrees to dirty checkouts")
 
+    ask = subparsers.add_parser("ask", help="preview a read-only query as CLI and DSL with optional ApiFit")
+    ask.add_argument("prompt", help="e.g. show summary or pokaż repozytorium semcod/diagit")
+
     query = subparsers.add_parser("query")
     queries = query.add_subparsers(dest="query", required=True)
     queries.add_parser("summary")
@@ -836,6 +839,10 @@ def main(argv: list[str] | None = None) -> int:
         finally:
             control.close()
             audit.close()
+    if args.command == "ask":
+        from diagit.ask import main as preview_main
+
+        return preview_main(["--", args.prompt])
     if args.command == "grammar":
         print(grammar_text(), end="")
         return 0

@@ -126,3 +126,20 @@ def test_truncated_findings_report_continuation(fleet: Path, tmp_path: Path) -> 
     remaining = json.loads(next_page.getvalue())
     assert remaining
     assert len(remaining) + audit["findings_returned"] == audit["findings_total"]
+
+
+def test_ask_delegates_one_prompt_without_opening_state(tmp_path: Path) -> None:
+    state = tmp_path / "absent"
+    prompt = "pokaż repozytorium semcod/diagit"
+    with patch("diagit.ask.main", return_value=0) as preview, patch(
+        "diagit.cli.AuditService", side_effect=AssertionError
+    ):
+        assert main(["--state-dir", str(state), "ask", prompt]) == 0
+    preview.assert_called_once_with(["--", prompt])
+    assert not state.exists()
+
+
+def test_ask_preserves_preview_refusal() -> None:
+    with patch("diagit.ask.main", return_value=2) as preview:
+        assert main(["ask", "COMMAND REBUILD"]) == 2
+    preview.assert_called_once_with(["--", "COMMAND REBUILD"])
