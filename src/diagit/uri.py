@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path, PurePosixPath
-from urllib.parse import parse_qs, unquote, urlsplit
+from urllib.parse import SplitResult, parse_qs, unquote, urlsplit
 
 from diagit.messages import (
     AuditFleet,
@@ -40,7 +40,9 @@ class InvalidProcessUri(ValueError):
     pass
 
 
-def _parse_fleet(parsed, parts, query):
+def _parse_fleet(
+    parsed: SplitResult, parts: tuple[str, ...], query: dict[str, list[str]]
+) -> Process | None:
     if parsed.netloc == "fleet" and parts == ("audit",):
         if set(query) - {"root", "workers", "layout"}:
             raise InvalidProcessUri("unsupported audit query parameter")
@@ -49,7 +51,7 @@ def _parse_fleet(parsed, parts, query):
         layout = query.get("layout", ["auto"])[0]
         if layout not in {"auto", "fleet", "organization"}:
             raise InvalidProcessUri("audit layout must be auto, fleet, or organization")
-        return True, AuditFleet(root=root, workers=workers, layout=layout)
+        return AuditFleet(root=root, workers=workers, layout=layout)
     if parsed.netloc == "fleet" and parts == ("worktrees",):
         if set(query) - {"root", "workers", "layout", "repositories"}:
             raise InvalidProcessUri("unsupported worktree observation query parameter")
@@ -59,7 +61,7 @@ def _parse_fleet(parsed, parts, query):
         if layout not in {"auto", "fleet", "organization"}:
             raise InvalidProcessUri("worktree layout must be auto, fleet, or organization")
         repositories = tuple(filter(None, query.get("repositories", [""])[0].split(",")))
-        return True, ObserveWorktrees(
+        return ObserveWorktrees(
             root=root, workers=workers, layout=layout, repositories=repositories
         )
     if parsed.netloc == "fleet" and parts == ("query", "worktrees"):
@@ -68,7 +70,7 @@ def _parse_fleet(parsed, parts, query):
         present = query.get("present", ["present"])[0]
         if present not in {"present", "missing", "all"}:
             raise InvalidProcessUri("worktree present filter must be present, missing, or all")
-        return True, WorktreeReport(
+        return WorktreeReport(
             repository_id=query.get("repository", [None])[0],
             dirty_only=query.get("dirty_only", ["false"])[0].lower() in {"1", "true", "yes"},
             limit=int(query.get("limit", ["200"])[0]),
@@ -76,62 +78,70 @@ def _parse_fleet(parsed, parts, query):
             present=present,
         )
     if parsed.netloc == "fleet" and parts == ("query", "summary") and not query:
-        return True, FleetSummary()
+        return FleetSummary()
     if parsed.netloc == "fleet" and parts == ("query", "findings"):
         if set(query) - {"code", "severity", "limit", "offset"}:
             raise InvalidProcessUri("unsupported findings query parameter")
-        return True, Findings(
+        return Findings(
             code=query.get("code", [None])[0],
             severity=query.get("severity", [None])[0],
             limit=int(query.get("limit", ["100"])[0]),
             offset=int(query.get("offset", ["0"])[0]),
         )
-    return False, None
+    return None
 
 
-def _parse_repository(parsed, parts, query):
+def _parse_repository(
+    parsed: SplitResult, parts: tuple[str, ...], query: dict[str, list[str]]
+) -> Process | None:
     if parsed.netloc == "repository" and len(parts) == 4 and parts[2:] == ("query", "report") and not query:
-        return True, RepositoryReport(repository_id=f"{parts[0]}/{parts[1]}")
-    return False, None
+        return RepositoryReport(repository_id=f"{parts[0]}/{parts[1]}")
+    return None
 
 
-def _parse_projection(parsed, parts, query):
+def _parse_projection(
+    parsed: SplitResult, parts: tuple[str, ...], query: dict[str, list[str]]
+) -> Process | None:
     if parsed.netloc == "projection" and parts == ("rebuild",) and not query:
-        return True, RebuildProjection()
-    return False, None
+        return RebuildProjection()
+    return None
 
 
-def _parse_forge(parsed, parts, query):
+def _parse_forge(
+    parsed: SplitResult, parts: tuple[str, ...], query: dict[str, list[str]]
+) -> Process | None:
     if parsed.netloc == "forge" and parts == ("audit",):
         if set(query) - {"providers", "max_items"}:
             raise InvalidProcessUri("unsupported forge audit query parameter")
         providers = tuple(filter(None, query.get("providers", ["github,gitlab,gitea,bitbucket"])[0].split(",")))
-        return True, AuditForgeAccounts(providers=providers, max_items=int(query.get("max_items", ["1000"])[0]))
+        return AuditForgeAccounts(providers=providers, max_items=int(query.get("max_items", ["1000"])[0]))
     if parsed.netloc == "forge" and parts == ("query", "recommend"):
         if set(query) - {"requires", "visibility", "prefer_self_managed"}:
             raise InvalidProcessUri("unsupported forge recommendation query parameter")
         required = tuple(filter(None, query.get("requires", [""])[0].split(",")))
         preferred = query.get("prefer_self_managed", ["false"])[0].lower() in {"1", "true", "yes"}
-        return True, RecommendForgeProvider(required, query.get("visibility", [""])[0], preferred)
-    return False, None
+        return RecommendForgeProvider(required, query.get("visibility", [""])[0], preferred)
+    return None
 
 
-def _parse_github(parsed, parts, query):
+def _parse_github(
+    parsed: SplitResult, parts: tuple[str, ...], query: dict[str, list[str]]
+) -> Process | None:
     if parsed.netloc == "github" and len(parts) == 2 and parts[1] == "audit" and not query:
-        return True, AuditOrganization(parts[0])
+        return AuditOrganization(parts[0])
     if parsed.netloc == "github" and parts[1:] == ("query", "summary") and len(parts) == 3 and not query:
-        return True, OrganizationSummary(parts[0])
+        return OrganizationSummary(parts[0])
     if parsed.netloc == "github" and parts[1:] == ("query", "findings") and len(parts) == 3:
         if set(query) - {"code", "severity", "limit", "offset"}:
             raise InvalidProcessUri("unsupported findings query parameter")
-        return True, OrganizationFindings(
+        return OrganizationFindings(
             organization=parts[0],
             code=query.get("code", [None])[0],
             severity=query.get("severity", [None])[0],
             limit=int(query.get("limit", ["100"])[0]),
             offset=int(query.get("offset", ["0"])[0]),
         )
-    return False, None
+    return None
 
 
 def parse_process_uri(uri: str) -> Process:
@@ -141,19 +151,19 @@ def parse_process_uri(uri: str) -> Process:
     path = PurePosixPath(unquote(parsed.path))
     parts = tuple(part for part in path.parts if part != "/")
     query = parse_qs(parsed.query, strict_parsing=True)
-    found, value = _parse_fleet(parsed, parts, query)
-    if found:
-        return value
-    found, value = _parse_repository(parsed, parts, query)
-    if found:
-        return value
-    found, value = _parse_projection(parsed, parts, query)
-    if found:
-        return value
-    found, value = _parse_forge(parsed, parts, query)
-    if found:
-        return value
-    found, value = _parse_github(parsed, parts, query)
-    if found:
-        return value
+    message = _parse_fleet(parsed, parts, query)
+    if message is not None:
+        return message
+    message = _parse_repository(parsed, parts, query)
+    if message is not None:
+        return message
+    message = _parse_projection(parsed, parts, query)
+    if message is not None:
+        return message
+    message = _parse_forge(parsed, parts, query)
+    if message is not None:
+        return message
+    message = _parse_github(parsed, parts, query)
+    if message is not None:
+        return message
     raise InvalidProcessUri("URI is not in the diagit process catalog")
