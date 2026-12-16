@@ -1,0 +1,88 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-116",
+  "summary": "Read Diagit snapshots from bounded ApiFit requests and show freshness",
+  "workstream": "application",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-116/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "src/diagit/ask.py",
+    "src/diagit/ask_read.py",
+    "tests/test_apifit_ask.py",
+    "tests/test_ask_read.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "42d1208d2daae1a58aa0c381fc1f2eecf37de3ca",
+    "targetBranch": "main",
+    "outcome": "Read Diagit snapshots from bounded ApiFit requests and show freshness",
+    "nonGoals": [
+      "No remote inference, shell execution, GitHub sync, or publication of any wheel."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 40,
+    "budgets": {
+      "maxImplementationFiles": 4,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 1,
+      "maxRuntimeDependencies": 1
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Resolve bounded read-only requests to native data. Preserve non-executing previews and avoid invoking shells or dispatching unknown commands.",
+      "components": [
+        {
+          "name": "ask",
+          "paths": [
+            "src/diagit/ask.py",
+            "src/diagit/ask_read.py",
+            "tests/test_apifit_ask.py",
+            "tests/test_ask_read.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [
+        "Read Diagit snapshots from bounded ApiFit requests and show freshness"
+      ],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert this ticket to restore the previous interface."
+    },
+    "runtimeDependencies": [
+      "apifit==0.4.1 (optional offline pilot, Python 3.11+)"
+    ],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest -q tests/test_apifit_ask.py tests/test_ask_read.py"
+        ],
+        "evidence": "Read actual data for supported natural-language queries with human and machine output, respecting project or snapshot scope."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python -m pytest -q tests/test_apifit_ask.py tests/test_ask_read.py"
+        ],
+        "evidence": "Verify explicit preview, explanations and refusals without unauthorized operations or writes to project data."
+      }
+    ]
+  }
+}
