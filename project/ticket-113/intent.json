@@ -1,0 +1,88 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-113",
+  "summary": "Preview read-only Diagit queries from Polish and English with ApiFit",
+  "workstream": "application",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-113/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "src/diagit/ask.py",
+    "src/diagit/cli.py",
+    "tests/apifit/requirements.txt",
+    "tests/test_apifit_ask.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "33dacfa62fea04ce2759f1d93fbdb5e7bedaec20",
+    "targetBranch": "main",
+    "outcome": "Preview read-only Diagit queries from Polish and English with ApiFit",
+    "nonGoals": [
+      "No dispatch from previews, no global dependency or public package resolution for ApiFit."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 25,
+    "budgets": {
+      "maxImplementationFiles": 4,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 1,
+      "maxRuntimeDependencies": 1
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Use ApiFit to select read-only queries and verify the corresponding fenced Diagit DSL with the native parser before returning a preview.",
+      "components": [
+        {
+          "name": "ask",
+          "paths": [
+            "src/diagit/ask.py",
+            "src/diagit/cli.py",
+            "tests/apifit/requirements.txt",
+            "tests/test_apifit_ask.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [
+        "Preview read-only Diagit queries from Polish and English with ApiFit"
+      ],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert this ticket commit or omit the optional preview package."
+    },
+    "runtimeDependencies": [
+      "apifit==0.4.1 (optional offline pilot, Python 3.11+)"
+    ],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest -q tests/test_apifit_ask.py tests/test_cli_query_bounds.py tests/test_dsl.py tests/test_audit_cli.py"
+        ],
+        "evidence": "The optional python -m diagit.ask command maps summary, findings and repository prompts in Polish and English to matching CLI arguments and typed DSL queries."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python -m pytest -q tests/test_apifit_ask.py tests/test_cli_query_bounds.py tests/test_dsl.py tests/test_audit_cli.py"
+        ],
+        "evidence": "Unsupported or conflicting output and missing ApiFit stop the preview. No preview invokes a command, model or service. Existing commands remain available without ApiFit."
+      }
+    ]
+  }
+}
