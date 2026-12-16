@@ -341,9 +341,14 @@ def _parser() -> argparse.ArgumentParser:
     worktrees.add_argument("--details", action="store_true", help="include per-worktree details and lease freshness")
     worktrees.add_argument("--dirty-only", action="store_true", help="filter detailed worktrees to dirty checkouts")
 
-    ask = subparsers.add_parser("ask", help="preview a read-only query as CLI and DSL with optional ApiFit")
-    ask.add_argument("prompt", help="e.g. show summary or pokaż repozytorium semcod/diagit")
-
+    ask = subparsers.add_parser(
+        "ask", help="read a saved audit via ApiFit (no new audit or state writes)", allow_abbrev=False
+    )
+    ask.add_argument("prompt", help="e.g. show summary or pokaż to repozytorium")
+    ask.add_argument("--preview", action="store_true", help="print the CLI/DSL plan without reading data")
+    ask.add_argument("--explain", action="store_true", help="explain the selected query without reading data")
+    ask.add_argument("--json", action="store_true", help="emit structured JSON")
+    ask.add_argument("--no-fallback", action="store_true", help="disable local model selection")
     query = subparsers.add_parser("query")
     queries = query.add_subparsers(dest="query", required=True)
     queries.add_parser("summary")
@@ -840,9 +845,16 @@ def main(argv: list[str] | None = None) -> int:
             control.close()
             audit.close()
     if args.command == "ask":
-        from diagit.ask import main as preview_main
+        from diagit.ask_read import run as ask_read
 
-        return preview_main(["--", args.prompt])
+        return ask_read(
+            args.prompt,
+            args.state_dir,
+            preview_only=args.preview,
+            explain=args.explain,
+            as_json=args.json,
+            no_fallback=args.no_fallback,
+        )
     if args.command == "grammar":
         print(grammar_text(), end="")
         return 0

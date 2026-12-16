@@ -128,18 +128,25 @@ def test_truncated_findings_report_continuation(fleet: Path, tmp_path: Path) -> 
     assert len(remaining) + audit["findings_returned"] == audit["findings_total"]
 
 
-def test_ask_delegates_one_prompt_without_opening_state(tmp_path: Path) -> None:
+def test_ask_routes_query_and_options(tmp_path: Path) -> None:
     state = tmp_path / "absent"
     prompt = "pokaż repozytorium semcod/diagit"
-    with patch("diagit.ask.main", return_value=0) as preview, patch(
-        "diagit.cli.AuditService", side_effect=AssertionError
-    ):
+    with patch("diagit.ask_read.run", return_value=0) as read:
         assert main(["--state-dir", str(state), "ask", prompt]) == 0
-    preview.assert_called_once_with(["--", prompt])
+        read.assert_called_once_with(
+            prompt, state, preview_only=False, explain=False, as_json=False, no_fallback=False
+        )
+        assert main(
+            ["--state-dir", str(state), "ask", "--preview", prompt, "--json", "--explain", "--no-fallback"]
+        ) == 0
+        read.assert_called_with(
+            prompt, state, preview_only=True, explain=True, as_json=True, no_fallback=True
+        )
     assert not state.exists()
 
 
-def test_ask_preserves_preview_refusal() -> None:
-    with patch("diagit.ask.main", return_value=2) as preview:
-        assert main(["ask", "COMMAND REBUILD"]) == 2
-    preview.assert_called_once_with(["--", "COMMAND REBUILD"])
+def test_ask_preserves_refusal(tmp_path: Path) -> None:
+    state = tmp_path / "absent"
+    with patch("diagit.ask_read.AuditService", side_effect=AssertionError):
+        assert main(["--state-dir", str(state), "ask", "COMMAND REBUILD"]) == 2
+    assert not state.exists()

@@ -1,0 +1,86 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-117",
+  "summary": "Wire Diagit ask read mode and preview options into the CLI and DSL manifest",
+  "workstream": "governance",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-117/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "dsl-manifest.json",
+    "src/diagit/cli.py",
+    "tests/test_audit_cli.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "606a79131edef558c22b7d9a47944ead6672423f",
+    "targetBranch": "main",
+    "outcome": "Wire Diagit ask read mode and preview options into the CLI and DSL manifest",
+    "nonGoals": [
+      "No remote inference, shell execution, GitHub sync, or publication of any wheel."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 40,
+    "budgets": {
+      "maxImplementationFiles": 3,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 1,
+      "maxRuntimeDependencies": 1
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Expose the tested ask read path and its explicit preview, explanation and JSON flags, then refresh the parser digest.",
+      "components": [
+        {
+          "name": "ask",
+          "paths": [
+            "dsl-manifest.json",
+            "src/diagit/cli.py",
+            "tests/test_audit_cli.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [
+        "Wire Diagit ask read mode and preview options into the CLI and DSL manifest"
+      ],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert this ticket to restore the previous interface."
+    },
+    "runtimeDependencies": [
+      "apifit==0.4.1 (optional offline pilot, Python 3.11+)"
+    ],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest -q tests/test_audit_cli.py"
+        ],
+        "evidence": "Read actual data for supported natural-language queries with human and machine output, respecting project or snapshot scope."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python -m pytest -q tests/test_audit_cli.py"
+        ],
+        "evidence": "Verify explicit preview, explanations and refusals without unauthorized operations or writes to project data."
+      }
+    ]
+  }
+}
