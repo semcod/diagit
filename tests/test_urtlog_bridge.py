@@ -44,7 +44,7 @@ class TestDiagitUrtlogBridge(unittest.TestCase):
                 client.store.append.assert_called_once_with(record)
                 client.store.append.reset_mock()
 
-                def move_head(*_args, **_kwargs):
+                def move_head(*_args: object, **_kwargs: object) -> list[SimpleNamespace]:
                     subprocess.run([*commit, "after snapshot"], check=True)
                     return [record]
 
