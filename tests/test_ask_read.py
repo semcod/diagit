@@ -26,9 +26,18 @@ def test_read_and_recheck(
     data = json.loads(capsys.readouterr().out)
     assert data["freshness"] == "same_commit"
     assert data["executed"] and data["data"]["repository_id"] == "example/demo"
+    assert data["audit"]["source"] == "diagit.audit_projection"
+    assert data["audit"]["head"] == data["local_head"]
+    assert data["audit"]["completed_at"]
+    assert data["recheck_argv"] == [
+        "diagit", "--state-dir", str(state), "audit", "--root", str(fleet),
+        "--repository=example/demo", "--workers", "1",
+    ]
     subprocess.run(["git", "commit", "--allow-empty", "-m", "next"], check=True, capture_output=True)
     assert run("show repository example/demo", state) == 0
-    assert "Nieaktualny raport" in capsys.readouterr().out
+    text = capsys.readouterr().out
+    assert "Nieaktualny raport" in text
+    assert "Ponów audyt poleceniem" in text
     assert run("show summary", state) == 0
     assert "repozytoria: 1" in capsys.readouterr().out
     assert run("pokaż problemy", state, as_json=True) == 0

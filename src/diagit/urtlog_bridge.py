@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import importlib
 import os
+import subprocess
 from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
@@ -91,6 +92,7 @@ def record_diagit_findings(
     *,
     state_dir: Path | str | None = None,
     sensitivity: str = "internal",
+    _audit_targets: Mapping[str, tuple[Path, str]] | None = None,
 ) -> int:
     """Persist normalized Diagit findings into urtlog when opt-in is active; returns recorded count."""
     target_dir = resolve_state_dir(state_dir)
@@ -119,8 +121,16 @@ def record_diagit_findings(
             return 0
         client = sdk_mod.UrtClient(state_dir=target_dir, source="diagit", repository="semcod/diagit")
         try:
+            verified: dict[str, bool] = {}
             recorded = 0
             for record in records:
+                if _audit_targets is not None:
+                    repo = record.repository or ""
+                    if repo not in verified:
+                        target = _audit_targets.get(repo)
+                        verified[repo] = target is not None and _snapshot_matches(*target)
+                    if not verified[repo]:
+                        continue
                 client.store.append(record)
                 recorded += 1
             return recorded
@@ -128,6 +138,21 @@ def record_diagit_findings(
             client.close()
     except (OSError, ValueError, TypeError, AttributeError, RuntimeError, KeyError):
         return 0
+
+
+def _snapshot_matches(path: Path, head: str) -> bool:
+    if not path.is_absolute() or not head:
+        return False
+    try:
+        if path.resolve() != path:
+            return False
+        current = subprocess.run(
+            ["git", "-C", str(path), "rev-parse", "--show-toplevel", "HEAD"],
+            capture_output=True, text=True, timeout=3, check=False,
+        )
+    except (OSError, UnicodeError, subprocess.TimeoutExpired):
+        return False
+    return current.returncode == 0 and current.stdout.splitlines() == [str(path), head]
 
 
 def record_diagit_snapshots(
@@ -140,5 +165,16 @@ def record_diagit_snapshots(
     """Convenience helper converting protobuf snapshots and recording them into urtlog."""
     if resolve_state_dir(state_dir) is None:
         return 0
-    report = build_report_from_snapshots(snapshots, observed_at=observed_at)
-    return record_diagit_findings(report, state_dir=state_dir, sensitivity=sensitivity)
+    selected = [snapshot for snapshot in snapshots if snapshot.findings]
+    audit_targets: dict[str, tuple[Path, str]] = {}
+    ambiguous: set[str] = set()
+    for snapshot in selected:
+        target = (Path(snapshot.path), snapshot.head_sha)
+        if audit_targets.setdefault(snapshot.repository_id, target) != target:
+            ambiguous.add(snapshot.repository_id)
+    for repo in ambiguous:
+        del audit_targets[repo]
+    report = build_report_from_snapshots(selected, observed_at=observed_at)
+    return record_diagit_findings(
+        report, state_dir=state_dir, sensitivity=sensitivity, _audit_targets=audit_targets,
+    )
