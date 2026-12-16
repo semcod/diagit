@@ -6,7 +6,7 @@ import fnmatch
 import json
 import sqlite3
 from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -965,8 +965,8 @@ class Projection:
             return None
         if obs_repos:
             wanted = set(obs_repos)
-            candidate: dict[str, Any]
-            for candidate in reversed(baselines):
+            newest_first: Iterator[dict[str, Any]] = reversed(baselines)
+            for candidate in newest_first:
                 if set(self._run_scoped_repositories(candidate, selectors)) == wanted:
                     return candidate
         newest: dict[str, Any] = baselines[-1]
