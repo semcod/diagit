@@ -6,14 +6,21 @@ import json
 import sqlite3
 import subprocess
 import sys
+import tomllib
 from importlib import import_module
 from pathlib import Path
 from typing import Any
 
+from packaging.utils import canonicalize_name
+from packaging.version import Version
+
 from diagit.application.service import AuditService
 from diagit.ask import preview
 from diagit.dsl import parse_dsl
+from diagit.infrastructure.release_probe import _locked_root_version
 from diagit.messages import Findings, FleetSummary, RepositoryReport
+
+_LOCK_DRIFT = "PYTHON_UV_LOCK_VERSION_DRIFT"
 
 
 def _git(directory: Path, *args: str) -> str | None:
@@ -96,6 +103,37 @@ def _resolve(prompt: str, allow_model: bool) -> dict[str, Any]:
     return {**preview(phrase), "source": "d1:2b"}
 
 
+def _lock_check(root: Path, data: dict[str, Any]) -> dict[str, Any] | None:
+    """Recheck only the reported root package, without starting an audit or invoking uv."""
+    for row in data.get("findings", []):
+        if row.get("code") == _LOCK_DRIFT:
+            package = row.get("evidence", {}).get("package")
+            break
+    else:
+        return None
+    if not isinstance(package, str) or not package:
+        return None
+    try:
+        for filename, limit in (("pyproject.toml", 1024**2), ("uv.lock", 16 * 1024**2)):
+            path = root / filename
+            if path.is_symlink() or not path.is_file() or path.stat().st_size > limit:
+                return None
+        with (root / "pyproject.toml").open("rb") as stream:
+            project = tomllib.load(stream).get("project")
+        if not isinstance(project, dict):
+            return None
+        name, declared = project.get("name"), project.get("version")
+        if not isinstance(name, str) or canonicalize_name(name) != canonicalize_name(package):
+            return None
+        locked = _locked_root_version(root, name)
+        if not locked or not isinstance(declared, str):
+            return None
+        matches = Version(declared) == Version(locked)
+    except (OSError, ValueError, RecursionError):
+        return None
+    return {"pyproject": declared.strip(), "uv.lock": locked.strip(), "matches": matches}
+
+
 def _freshness(repo: str, data: dict[str, Any]) -> dict[str, Any]:
     # Only inspect the caller's repository or an exact match under the workspace.
     current = _current()
@@ -104,13 +142,21 @@ def _freshness(repo: str, data: dict[str, Any]) -> dict[str, Any]:
     else:
         workspace = (Path.home() / "github").resolve()
         root = (workspace / repo).resolve()
-        if not root.is_relative_to(workspace) or str(root) != data.get("path"):
+        if root != workspace / repo or not root.is_relative_to(workspace):
             return {"freshness": "unknown"}
+    if str(root) != data.get("path"):
+        return {"freshness": "unknown"}
     head = _git(root, "--verify", "HEAD") if (root / ".git").exists() else None
     reported = data.get("head_sha")
     if not head or not reported:
         return {"freshness": "unknown"}
-    return {"local_head": head, "freshness": "same_commit" if head == reported else "stale"}
+    if head == reported:
+        return {"local_head": head, "freshness": "same_commit"}
+    info: dict[str, Any] = {"local_head": head, "freshness": "stale"}
+    check = _lock_check(root, data)
+    if check and head == _git(root, "--verify", "HEAD"):
+        info["local_lock_check"] = check
+    return info
 
 
 def _read(plan: dict[str, Any], state: Path) -> dict[str, Any]:
@@ -120,11 +166,18 @@ def _read(plan: dict[str, Any], state: Path) -> dict[str, Any]:
     if not (state.expanduser() / "projection.sqlite3").is_file():
         raise ValueError("Brak zapisanego audytu Diagit. Sprawdź --state-dir.")
     service = AuditService(state, read_only=True)
+    info: dict[str, Any] = {}
     try:
+        # Pin the page and its count to the same run if a new audit finishes mid-query.
+        service.projection.connection.execute("BEGIN")
         data = service.query(message)
+        if isinstance(message, Findings) and isinstance(data, list):
+            total = service.projection.findings_total(message.code, message.severity)
+            end = message.offset + len(data)
+            info["findings_total"] = total
+            info["findings_next_offset"] = end if end < total else None
     finally:
         service.close()
-    info: dict[str, Any] = {}
     if isinstance(message, RepositoryReport) and isinstance(data, dict):
         if data.get("repository_id") != plan["argv"][-1]:
             raise ValueError("Raport dotyczy innego repozytorium.")
@@ -150,11 +203,28 @@ def _text(result: dict[str, Any]) -> str:
         )
         if result["freshness"] == "stale":
             lines.append(f"Nieaktualny raport. Lokalny HEAD: {result['local_head'][:12]}.")
+            if check := result.get("local_lock_check"):
+                status = "wersje zgodne" if check["matches"] else "wersje różne"
+                lines.append(
+                    f"Lokalnie: pyproject.toml {check['pyproject']} · uv.lock {check['uv.lock']} · {status}."
+                )
         elif result["freshness"] == "unknown":
             lines.append("Nie sprawdzono lokalnego HEAD.")
         data = data.get("findings", [])
-    lines.append(f"Problemy w raporcie: {len(data)}")
-    lines.extend(f"{row.get('severity')} {row.get('code')}  {row.get('message')}" for row in data)
+        label = (
+            "Problemy w historycznym raporcie" if result["freshness"] == "stale" else "Problemy w raporcie"
+        )
+        lines.append(f"{label}: {len(data)}")
+    else:
+        lines.append(f"Ostatni audyt · pokazano {len(data)} z {result['findings_total']} wyników")
+    for row in data:
+        if row.get("code") == _LOCK_DRIFT and result.get("local_lock_check", {}).get("matches"):
+            lines.append(f"{_LOCK_DRIFT} · różnica wersji nie występuje w lokalnych plikach.")
+            continue
+        prefix = f"{row['repository_id']} · " if "repository_id" in row else ""
+        lines.append(f"{prefix}{row.get('severity')} {row.get('code')}  {row.get('message')}")
+    if result.get("findings_next_offset") is not None:
+        lines.append(f"Następna strona: diagit query findings --offset {result['findings_next_offset']}")
     return "\n".join(lines)
 
 
@@ -170,9 +240,15 @@ def run(
     try:
         result = _resolve(prompt, not (preview_only or no_fallback))
         if explain:
+            scope = {
+                "diagit.query.findings": "Problemy ze wszystkich repozytoriów ostatniego audytu.",
+                "diagit.query.summary": "Podsumowanie ostatniego audytu.",
+                "diagit.query.repo": "Ostatni zapisany raport wskazanego repozytorium.",
+            }[result["operation"]]
+            flags = "--explain i --preview" if preview_only else "--explain"
             result["explanation"] = (
                 f"{result.get('source', 'ApiFit')} → {result['operation']}. "
-                "Źródło: zapisany audyt. Nie odczytano danych."
+                f"{scope} Nie odczytano danych. Aby wyświetlić wyniki, pomiń {flags}."
             )
         elif not preview_only:
             result = _read(result, state)

@@ -1,0 +1,82 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-118",
+  "summary": "Distinguish stale audit findings from local checks in Diagit ask",
+  "workstream": "application",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-118/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "src/diagit/ask_read.py",
+    "tests/test_ask_read.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "1c19a235f344a7715ef1bcf9c45509b95fc1ec8c",
+    "targetBranch": "main",
+    "outcome": "Distinguish stale audit findings from local checks in Diagit ask",
+    "nonGoals": [
+      "No remote inference, shell execution, GitHub sync, or publication of any wheel."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 40,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 1,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Separate historical findings from bounded verification of local Python lock versions. Explain the scope and pagination of saved findings without running an audit.",
+      "components": [
+        {
+          "name": "ask",
+          "paths": [
+            "src/diagit/ask_read.py",
+            "tests/test_ask_read.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [
+        "Distinguish stale audit findings from local checks in Diagit ask"
+      ],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert this ticket to restore the previous interface."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m pytest -q tests/test_ask_read.py"
+        ],
+        "evidence": "Label stale findings and report local version evidence only for a matching checkout. Preserve the saved report."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python -m pytest -q tests/test_ask_read.py"
+        ],
+        "evidence": "Explain the read-free mode and verify repository names, totals and pagination for the latest audit."
+      }
+    ]
+  }
+}
