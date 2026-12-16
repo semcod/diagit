@@ -472,9 +472,12 @@ class Projection:
         return result
 
     def repository(self, repository_id: str) -> dict[str, Any] | None:
+        # SQLite keeps CROSS JOIN in this order. Probe the existing (run_id,
+        # repository_id) key once per run instead of scanning every snapshot.
+        # A newer completed run may cover a different subset of repositories.
         row = self.connection.execute(
-            """SELECT repositories.snapshot_json FROM repositories
-            JOIN runs USING (run_id) WHERE repositories.repository_id=?
+            """SELECT repositories.snapshot_json FROM runs
+            CROSS JOIN repositories USING (run_id) WHERE repositories.repository_id=?
             AND runs.completed_at IS NOT NULL ORDER BY runs.completed_at DESC LIMIT 1""",
             (repository_id,),
         ).fetchone()
