@@ -7,6 +7,7 @@ import json
 import os
 import subprocess
 from pathlib import Path
+from typing import Any
 from unittest import mock
 
 import pytest
@@ -15,8 +16,8 @@ from diagit.domain import finding
 from diagit.urtlog_bridge import record_diagit_snapshots
 from diagit.v1 import audit_pb2
 
-pytest.importorskip("urtlog.store")
-from urtlog.store import UrtLogStore
+# urtlog is optional: CI without it skips these tests (and mypy sees no import).
+UrtLogStore = pytest.importorskip("urtlog.store").UrtLogStore
 
 SCOPE = {"URTLOG_INCIDENT_OWNER": "semcod", "URTLOG_INCIDENT_ENVIRONMENT": "workstation"}
 # The version-conflict vocabulary semcod/monag uses for the same lock-file drift.
@@ -27,7 +28,7 @@ PIN_DRIFT = {
 }
 
 
-def fingerprint(record: dict) -> str:
+def fingerprint(record: dict[str, Any]) -> str:
     """diagnosticFindingIdentity().fingerprint from subactor/observability incident-evidence.mjs."""
     values = [record[k] for k in ("schema", "owner", "repository", "environment",
                                   "resource", "cause", "expected", "observed")]
@@ -45,7 +46,7 @@ def repo(tmp_path: Path) -> tuple[Path, str]:
     return root, subprocess.check_output([*git, "rev-parse", "HEAD"], text=True).strip()
 
 
-def recorded(tmp_path: Path, root: Path, head: str, codes: list[str], env: dict[str, str]) -> list[dict]:
+def recorded(tmp_path: Path, root: Path, head: str, codes: list[str], env: dict[str, str]) -> list[dict[str, Any]]:
     snapshot = audit_pb2.RepositorySnapshot(repository_id="semcod/demo", path=str(root), head_sha=head)
     snapshot.findings.extend(finding(code) for code in codes)
     state = tmp_path / "urtlog"
@@ -61,10 +62,10 @@ def recorded(tmp_path: Path, root: Path, head: str, codes: list[str], env: dict[
         return [store.get_record(row[0]).metadata for row in rows]
 
 
-def test_current_head_findings_carry_one_d03_record_each(tmp_path, repo):
+def test_current_head_findings_carry_one_d03_record_each(tmp_path: Path, repo: tuple[Path, str]) -> None:
     root, head = repo
     metas = recorded(tmp_path, root, head, ["PROBE_FAILED", "PYTHON_UV_LOCK_VERSION_DRIFT"], SCOPE)
-    by_code = {m["code"]: m.get("diagnostic_finding") for m in metas}
+    by_code: dict[str, dict[str, Any]] = {m["code"]: m["diagnostic_finding"] for m in metas}
     probe, drift = by_code["probe_failed"], by_code["python_uv_lock_version_drift"]
     assert (probe["producer"], probe["repository"], probe["resource"], probe["cause"], probe["impact"]) == (
         "diagit", "semcod/demo", "repository", "probe-failed", "critical")
@@ -72,14 +73,14 @@ def test_current_head_findings_carry_one_d03_record_each(tmp_path, repo):
     assert probe["valid_until"] > probe["observed_at"]
 
 
-def test_monag_and_diagit_report_one_fingerprint_for_a_lock_file_drift(tmp_path, repo):
+def test_monag_and_diagit_report_one_fingerprint_for_a_lock_file_drift(tmp_path: Path, repo: tuple[Path, str]) -> None:
     root, head = repo
     drift = recorded(tmp_path, root, head, ["PYTHON_UV_LOCK_VERSION_DRIFT"], SCOPE)[0]["diagnostic_finding"]
     monag = {**drift, "producer": "monag", "occurrence": "ni:///sha-256;" + "0" * 64}
     assert fingerprint(monag) == fingerprint(drift)
 
 
-def test_informational_findings_and_unconfigured_hosts_get_no_record(tmp_path, repo):
+def test_informational_findings_and_unconfigured_hosts_get_no_record(tmp_path: Path, repo: tuple[Path, str]) -> None:
     root, head = repo
     info = recorded(tmp_path, root, head, ["PR_GREEN_MERGEABLE"], SCOPE)
     assert info and all("diagnostic_finding" not in m for m in info)
@@ -87,6 +88,6 @@ def test_informational_findings_and_unconfigured_hosts_get_no_record(tmp_path, r
     assert plain and all("diagnostic_finding" not in m for m in plain)
 
 
-def test_report_about_an_old_commit_records_nothing(tmp_path, repo):
+def test_report_about_an_old_commit_records_nothing(tmp_path: Path, repo: tuple[Path, str]) -> None:
     root, _head = repo
     assert recorded(tmp_path, root, "0" * 40, ["PROBE_FAILED"], SCOPE) == []
