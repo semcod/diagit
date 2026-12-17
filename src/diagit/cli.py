@@ -190,17 +190,7 @@ def _query_offset(value: str) -> int:
     return number
 
 
-def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
-        prog="diagit",
-        description=(
-            "Read-only Git repository, worktree, branch, and remote-topology auditor "
-            "(live executor and service liveness belongs to monag)"
-        ),
-    )
-    parser.add_argument("--state-dir", type=Path, default=default_state_dir())
-    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
-    subparsers = parser.add_subparsers(dest="command")
+def _add_audit_parser(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     audit = subparsers.add_parser(
         "audit",
         help="audit local Git repositories, worktrees, branches, and remote topology",
@@ -288,6 +278,9 @@ def _parser() -> argparse.ArgumentParser:
         default=None,
         help="resume an incomplete audit from a persisted <run_id>:<digest> cursor",
     )
+
+
+def _add_watch_parser(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     watch = subparsers.add_parser(
         "watch", help="repeat audits and prepare deduplicated repair plans"
     )
@@ -322,6 +315,9 @@ def _parser() -> argparse.ArgumentParser:
         default=1,
         help="number of cycles; 0 runs until interrupted",
     )
+
+
+def _add_worktrees_parser(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     worktrees = subparsers.add_parser(
         "worktrees", help="observe the working state of every linked checkout"
     )
@@ -341,6 +337,8 @@ def _parser() -> argparse.ArgumentParser:
     worktrees.add_argument("--details", action="store_true", help="include per-worktree details and lease freshness")
     worktrees.add_argument("--dirty-only", action="store_true", help="filter detailed worktrees to dirty checkouts")
 
+
+def _add_ask_parser(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     ask = subparsers.add_parser(
         "ask", help="read a saved audit via ApiFit (no new audit or state writes)", allow_abbrev=False
     )
@@ -349,6 +347,9 @@ def _parser() -> argparse.ArgumentParser:
     ask.add_argument("--explain", action="store_true", help="explain the selected query without reading data")
     ask.add_argument("--json", action="store_true", help="emit structured JSON")
     ask.add_argument("--no-fallback", action="store_true", help="disable local model selection")
+
+
+def _add_query_parsers(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     query = subparsers.add_parser("query")
     queries = query.add_subparsers(dest="query", required=True)
     queries.add_parser("summary")
@@ -378,9 +379,15 @@ def _parser() -> argparse.ArgumentParser:
     window_query.add_argument("--until", required=True)
     window_query.add_argument("--repository", action="append", dest="repositories")
     window_query.add_argument("--root")
+
+
+def _add_uri_parsers(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     uri = subparsers.add_parser("uri")
     uri.add_argument("process_uri")
     subparsers.add_parser("rebuild")
+
+
+def _add_diagnostics_parsers(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     diagnostics = subparsers.add_parser("diagnostics")
     diagnostic_commands = diagnostics.add_subparsers(dest="diagnostic_command", required=True)
     diagnostic_commands.add_parser("list")
@@ -390,6 +397,9 @@ def _parser() -> argparse.ArgumentParser:
     )
     diagnostic_show = diagnostic_commands.add_parser("show")
     diagnostic_show.add_argument("code")
+
+
+def _add_remote_parsers(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     remote = subparsers.add_parser("remote")
     remote_commands = remote.add_subparsers(dest="remote_command", required=True)
     remote_audit = remote_commands.add_parser("audit")
@@ -403,6 +413,9 @@ def _parser() -> argparse.ArgumentParser:
     remote_findings.add_argument("--severity")
     remote_findings.add_argument("--limit", type=_query_limit, default=100)
     remote_findings.add_argument("--offset", type=_query_offset, default=0)
+
+
+def _add_plan_parsers(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     plan = subparsers.add_parser("plan")
     plan_commands = plan.add_subparsers(dest="plan_command", required=True)
     governance = plan_commands.add_parser("governance")
@@ -442,6 +455,9 @@ def _parser() -> argparse.ArgumentParser:
     restore.add_argument("--tag", required=True)
     restore.add_argument("--expected-head", required=True)
     restore.add_argument("--output", type=Path, required=True)
+
+
+def _add_apply_parser(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     apply = subparsers.add_parser("apply")
     apply.add_argument("plan", type=Path)
     apply.add_argument("--authority-file", type=Path, required=True)
@@ -453,6 +469,9 @@ def _parser() -> argparse.ArgumentParser:
         type=Path,
         default=None,
     )
+
+
+def _add_onedev_parser(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     onedev = subparsers.add_parser("onedev")
     onedev.add_argument("action", choices=["status", "monitor"])
     onedev.add_argument("--onedev-url", default=os.environ.get("ONEDEV_AGENT_URL", "http://127.0.0.1:6612"))
@@ -462,6 +481,9 @@ def _parser() -> argparse.ArgumentParser:
         type=Path,
         default=None,
     )
+
+
+def _add_forge_parsers(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     forge = subparsers.add_parser("forge")
     forge_commands = forge.add_subparsers(dest="forge_command", required=True)
     forge_audit = forge_commands.add_parser("audit")
@@ -471,14 +493,23 @@ def _parser() -> argparse.ArgumentParser:
     forge_recommend.add_argument("--require", action="append", dest="required_features")
     forge_recommend.add_argument("--visibility", choices=["public", "private", "internal"], default="")
     forge_recommend.add_argument("--prefer-self-managed", action="store_true")
+
+
+def _add_dsl_parsers(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     dsl = subparsers.add_parser("dsl", help="execute one fenced GBNF-constrained request")
     dsl_source = dsl.add_mutually_exclusive_group(required=True)
     dsl_source.add_argument("--file", type=Path)
     dsl_source.add_argument("--expression")
     subparsers.add_parser("grammar", help="print the canonical request grammar")
+
+
+def _add_serve_parser(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     serve = subparsers.add_parser("serve", help="serve the loopback-only CQRS REST API")
     serve.add_argument("--root", type=Path, default=Path.home() / "github")
     serve.add_argument("--bind", default="127.0.0.1")
+
+
+def _add_fleet_parsers(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     fleet = subparsers.add_parser("fleet", help="fleet-wide multi-repo maintenance commands")
     fleet_commands = fleet.add_subparsers(dest="fleet_command", required=True)
     fleet_reconcile = fleet_commands.add_parser(
@@ -512,6 +543,34 @@ def _parser() -> argparse.ArgumentParser:
     fleet_radar.add_argument("--output-dir", type=Path, default=None, help="write radar.json, radar.md, radar.svg, radar.png")
     fleet_radar.add_argument("--willman-db", type=Path, default=None, help="optional path to .willman.sqlite3")
     fleet_radar.add_argument("--summary-only", action="store_true", help="omit per-repository array from JSON output")
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="diagit",
+        description=(
+            "Read-only Git repository, worktree, branch, and remote-topology auditor "
+            "(live executor and service liveness belongs to monag)"
+        ),
+    )
+    parser.add_argument("--state-dir", type=Path, default=default_state_dir())
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    subparsers = parser.add_subparsers(dest="command")
+    _add_audit_parser(subparsers)
+    _add_watch_parser(subparsers)
+    _add_worktrees_parser(subparsers)
+    _add_ask_parser(subparsers)
+    _add_query_parsers(subparsers)
+    _add_uri_parsers(subparsers)
+    _add_diagnostics_parsers(subparsers)
+    _add_remote_parsers(subparsers)
+    _add_plan_parsers(subparsers)
+    _add_apply_parser(subparsers)
+    _add_onedev_parser(subparsers)
+    _add_forge_parsers(subparsers)
+    _add_dsl_parsers(subparsers)
+    _add_serve_parser(subparsers)
+    _add_fleet_parsers(subparsers)
 
     subparsers.add_parser("shell", help="open an interactive Diagit DSL shell")
     return parser
