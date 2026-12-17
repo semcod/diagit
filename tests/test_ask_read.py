@@ -68,21 +68,9 @@ def test_no_query_for_preview_or_invalid(tmp_path: Path, capsys: pytest.CaptureF
 def test_d1_restricted_choices(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    decision = pytest.importorskip("apifit.decision")
-    request = Mock(
-        return_value={
-            "model": "d1:2b",
-            "answers": {
-                "operation": {
-                    "type": "choice",
-                    "choice": "findings",
-                    "confidence": 1.0,
-                    "probabilities": {"findings": 1, "summary": 0, "reject": 0},
-                }
-            },
-        }
-    )
-    monkeypatch.setattr(decision, "_request", request)
+    pytest.importorskip("apifit.ask")
+    request = Mock(return_value="findings")
+    monkeypatch.setattr("diagit.ask_read._decision_request", request)
     assert run("co jest do poprawy?", tmp_path, as_json=True, explain=True) == 0
     result = json.loads(capsys.readouterr().out)
     assert result["argv"] == ["diagit", "query", "findings"]
@@ -92,8 +80,33 @@ def test_d1_restricted_choices(
     assert run("co jest do poprawy?", tmp_path, no_fallback=True) == 2
     assert run("co jest do poprawy w example/demo", tmp_path) == 2
     request.assert_called_once()
-    request.return_value = {"model": "d1:2b", "choice": "rebuild"}
+    request.return_value = "rebuild"
     assert run("co jest do poprawy?", tmp_path) == 2
+
+
+def test_cloud_decision_request(monkeypatch: pytest.MonkeyPatch) -> None:
+    from io import BytesIO
+    from typing import Any
+
+    from diagit.ask_read import _decision_request
+
+    monkeypatch.setenv("OQLLM_API_KEY", "test-key")
+    monkeypatch.delenv("OQLLM_URL", raising=False)
+
+    class Opener:
+        def open(self, request: Any, timeout: float) -> BytesIO:
+            assert request.full_url == "https://api.oqllm.com/v1/decide"
+            assert request.headers["Authorization"] == "Bearer test-key"
+            body = json.loads(request.data)
+            assert body["model"] == "d1:2b" and body["offline"] is True
+            assert body["state"] == {"request": "co jest do poprawy"}
+            assert body["questions"][0]["id"] == "operation"
+            assert set(body["questions"][0]["options"]) == {"summary", "findings", "reject"}
+            return BytesIO(b'{"model":"d1:2b","answers":{"operation":"summary"}}')
+
+    monkeypatch.setattr("urllib.request.build_opener", lambda *args, **kwargs: Opener())
+    options = {"summary": "overview", "findings": "issues", "reject": "unclear"}
+    assert _decision_request("co jest do poprawy", options) == "summary"
 
 
 def test_stale_lock_evidence_is_separate_from_saved_data(

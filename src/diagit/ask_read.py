@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import json
+import os
 import shlex
 import sqlite3
 import subprocess
 import sys
 import tomllib
-from importlib import import_module
+import urllib.request
 from pathlib import Path
 from typing import Any
 
@@ -43,6 +44,80 @@ def _current() -> Path | None:
     if common and Path(common).name == ".git":
         return Path(common).parent.resolve()
     return None
+
+
+def _oqllm_origin() -> str:
+    configured = os.environ.get("OQLLM_URL")
+    if configured:
+        origin = configured.rstrip("/")
+        if origin != "https://api.oqllm.com":
+            raise ValueError("OQLLM_URL must be https://api.oqllm.com")
+        return origin
+    config_dir = Path(os.environ.get("OQLLM_CONFIG_DIR") or Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "oqllm")
+    try:
+        credentials = json.loads((config_dir / "credentials.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        credentials = {}
+    api = credentials.get("api") if isinstance(credentials, dict) else None
+    return api.rstrip("/") if isinstance(api, str) and api else "https://api.oqllm.com"
+
+
+def _oqllm_key() -> str:
+    explicit = os.environ.get("OQLLM_API_KEY")
+    if explicit:
+        return explicit
+    config_dir = Path(os.environ.get("OQLLM_CONFIG_DIR") or Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "oqllm")
+    try:
+        credentials = json.loads((config_dir / "credentials.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        credentials = {}
+    key = credentials.get("api_key") if isinstance(credentials, dict) else None
+    if not isinstance(key, str) or not key:
+        raise ValueError("OQLLM_API_KEY or ~/.config/oqllm/credentials.json is required")
+    return key
+
+
+def _decision_request(text: str, options: dict[str, str]) -> str:
+    origin = _oqllm_origin()
+    if origin != "https://api.oqllm.com":
+        raise ValueError("OQLLM decision origin must be https://api.oqllm.com")
+    body = {
+        "model": "d1:2b",
+        "offline": True,
+        "state": {"request": text},
+        "questions": [{
+            "id": "operation",
+            "type": "choice",
+            "question": "Select the requested audit view.",
+            "options": options,
+        }],
+    }
+    request = urllib.request.Request(
+        origin + "/v1/decide",
+        data=json.dumps(body).encode(),
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": "Bearer " + _oqllm_key(),
+        },
+    )
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args: Any, **kwargs: Any) -> Any:
+            return None
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+    with opener.open(request, timeout=12) as response:
+        raw = response.read(65537)
+    if len(raw) > 65536:
+        raise ValueError("invalid decision response")
+    reply = json.loads(raw)
+    if not isinstance(reply, dict) or reply.get("model") != "d1:2b" or reply.get("error"):
+        raise ValueError("unexpected decision model")
+    answers = reply.get("answers")
+    answer = answers.get("operation") if isinstance(answers, dict) else None
+    if isinstance(answer, dict):
+        answer = answer.get("choice")
+    if not isinstance(answer, str) or answer not in options:
+        raise ValueError("invalid decision")
+    return answer
 
 
 def _resolve(prompt: str, allow_model: bool) -> dict[str, Any]:
@@ -87,19 +162,16 @@ def _resolve(prompt: str, allow_model: bool) -> dict[str, Any]:
     if not words or not words <= allowed or len(text) > 120 or not text.isprintable():
         raise ValueError("Nieznane zapytanie. Użyj 'pokaż problemy' lub 'pokaż podsumowanie'.")
     try:
-        decision = import_module("apifit.decision")
         options = {
             "summary": "ogólny stan audytu, overall audit status",
             "findings": "problemy do poprawy, issues to fix",
             "reject": "unclear",
         }
-        question = {"type": "choice", "instructions": "Select the requested audit view.", "criteria": options}
-        answer = decision._request(
-            {"model": decision.MODEL, "state": text, "questions": {"operation": question}}
-        )
-        choice = decision._verify(answer, options)
+        choice = _decision_request(text, options)
+        if choice not in {"summary", "findings"}:
+            raise ValueError("unclear decision")
         phrase = {"summary": "show summary", "findings": "show findings"}[choice]
-    except (ImportError, AttributeError, KeyError, ValueError) as exc:
+    except (KeyError, OSError, ValueError) as exc:
         raise ValueError("Niepewny wybór widoku. Podaj 'pokaż problemy' lub 'pokaż podsumowanie'.") from exc
     return {**preview(phrase), "source": "d1:2b"}
 
