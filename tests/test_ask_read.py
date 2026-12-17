@@ -68,6 +68,7 @@ def test_no_query_for_preview_or_invalid(tmp_path: Path, capsys: pytest.CaptureF
 def test_d1_restricted_choices(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    pytest.importorskip("apifit.ask")
     request = Mock(return_value="findings")
     monkeypatch.setattr("diagit.ask_read._decision_request", request)
     assert run("co jest do poprawy?", tmp_path, as_json=True, explain=True) == 0
