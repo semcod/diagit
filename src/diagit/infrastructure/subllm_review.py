@@ -1,4 +1,4 @@
-"""Advisory SubLLM opinions on worktree findings and control plans.
+"""Advisory OQLLM opinions on worktree findings and control plans.
 
 The advisory opinion is never the trust root. Deterministic checks decide
 whether a plan may be applied; this module only explains, summarises and
@@ -12,12 +12,13 @@ from __future__ import annotations
 
 import json
 import os
+import urllib.request
 from dataclasses import dataclass, field
 from typing import Any
 
-_APPLICATION = "diagit"
 _MAX_ITEMS = 40
 _MAX_OUTPUT_TOKENS = 700
+_MODEL = "qwen3.5:4b"
 
 
 @dataclass(frozen=True)
@@ -48,42 +49,48 @@ def _unavailable(role: str, reason: str) -> Advisory:
     return Advisory(role=role, status="advisory_unavailable", unavailable_reason=reason)
 
 
-def _route(function: str) -> Any:
-    """The resolved SubLLM route for a function, credential included.
-
-    Returned whole rather than unpacked: `ResolvedRoute.litellm_kwargs()` also
-    carries `api_base`, `extra_headers` and per-provider request fields, and it
-    refuses the Cursor SDK transport that must not go through LiteLLM at all.
-    Rebuilding those by hand silently drops them for any provider that needs a
-    custom base URL.
-    """
-    try:
-        from subllm import MissingCredentialError, resolve
-    except ImportError as error:  # optional dependency
-        raise RuntimeError(f"subllm is not installed: {error}") from error
-    try:
-        return resolve(_APPLICATION, function)
-    except MissingCredentialError as error:
-        raise RuntimeError(f"no credential for a {function} route: {error}") from error
-
-
 def _ask(function: str, system: str, user: str) -> tuple[str, str]:
-    route = _route(function)
-    import litellm
+    from diagit.ask_read import _oqllm_key, _oqllm_origin
 
-    # SubLLM owns provider transport, so the call is assembled there. Nothing
-    # about the credential is handled here beyond passing the route through.
-    response = litellm.completion(
-        **route.litellm_kwargs(),
-        messages=[
+    origin = _oqllm_origin()
+    body = {
+        "model": _MODEL,
+        "messages": [
             {"role": "system", "content": system},
             {"role": "user", "content": user},
         ],
-        max_tokens=_MAX_OUTPUT_TOKENS,
-        temperature=0,
-        timeout=int(os.environ.get("DIAGIT_ADVISORY_TIMEOUT_SEC", "60")),
+        "max_tokens": _MAX_OUTPUT_TOKENS,
+        "temperature": 0,
+        "reasoning_effort": "none",
+    }
+    request = urllib.request.Request(
+        origin + "/v1/chat/completions",
+        data=json.dumps(body).encode(),
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": "Bearer " + _oqllm_key(),
+        },
     )
-    return str(response.choices[0].message.content or "").strip(), route.litellm_model
+
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args: Any, **kwargs: Any) -> Any:
+            return None
+
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+    with opener.open(request, timeout=int(os.environ.get("DIAGIT_ADVISORY_TIMEOUT_SEC", "60"))) as response:
+        raw = response.read(1024 * 1024 + 1)
+    if len(raw) > 1024 * 1024:
+        raise RuntimeError("advisory response exceeds 1 MiB")
+    reply = json.loads(raw)
+    if not isinstance(reply, dict) or reply.get("error"):
+        raise RuntimeError("advisory backend error")
+    choices = reply.get("choices")
+    if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+        raise RuntimeError("advisory response contained no choices")
+    message = choices[0].get("message")
+    if not isinstance(message, dict) or not isinstance(message.get("content"), str):
+        raise TypeError("advisory response contained no content")
+    return message["content"].strip(), str(reply.get("model") or _MODEL)
 
 
 def _ask_json(function: str, system: str, user: str) -> tuple[dict[str, Any], str]:

@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import json
 import subprocess
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -157,6 +159,9 @@ def test_plan_rejects_unsafe_registrations(registrations: list[str]) -> None:
 
 def test_advisories_degrade_instead_of_raising(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DIAGIT_ADVISORY_TIMEOUT_SEC", "1")
+    monkeypatch.setenv("OQLLM_CONFIG_DIR", "/nonexistent")
+    monkeypatch.delenv("OQLLM_API_KEY", raising=False)
+    monkeypatch.delenv("OQLLM_URL", raising=False)
     for advisory in (
         explain_overlap({"left_branch": "a", "right_branch": "b", "conflicting_paths": "x"}),
         classify_branches("example/demo", ["fix/x"], "main"),
@@ -201,3 +206,27 @@ def test_generated_plan_is_registered_so_apply_accepts_it(
         assert registered[0] == result["plans"][0]["digest"]
     finally:
         service.close()
+def test_advisory_request_uses_api_oqllm(monkeypatch: pytest.MonkeyPatch) -> None:
+    from io import BytesIO
+
+    from diagit.infrastructure.subllm_review import review_plan
+
+    monkeypatch.setenv("OQLLM_API_KEY", "test-key")
+    monkeypatch.delenv("OQLLM_URL", raising=False)
+
+    class Opener:
+        def open(self, request: Any, timeout: float) -> BytesIO:
+            assert request.full_url == "https://api.oqllm.com/v1/chat/completions"
+            assert request.headers["Authorization"] == "Bearer test-key"
+            body = json.loads(request.data)
+            assert body["model"] == "qwen3.5:4b" and body["reasoning_effort"] == "none"
+            content = json.dumps({"verdict": "agree", "summary": "ok", "concerns": []})
+            return BytesIO(json.dumps({
+                "model": "qwen3.5:4b",
+                "choices": [{"message": {"content": content}, "finish_reason": "stop"}],
+            }).encode())
+
+    monkeypatch.setattr("urllib.request.build_opener", lambda *args, **kwargs: Opener())
+    advisory = review_plan({"plan_id": "p"}, [])
+    assert advisory.status == "advisory" and advisory.model == "qwen3.5:4b"
+    assert advisory.summary == "ok"
