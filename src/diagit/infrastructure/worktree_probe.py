@@ -299,15 +299,7 @@ def stale_registrations(repo: Path) -> list[WorktreeEntry]:
     return [item for item in entries(repo, default_ref) if not item.present]
 
 
-def derive_worktree_findings(repo: Path) -> list[audit_pb2.Finding]:
-    """Findings about the whole set of worktrees this repository owns."""
-    findings: list[audit_pb2.Finding] = []
-    try:
-        default_ref = _default_ref(repo)
-        observed = entries(repo, default_ref)
-    except WorktreeProbeError:
-        return findings
-
+def _worktree_missing_findings(observed: list[WorktreeEntry], findings: list[audit_pb2.Finding]) -> None:
     missing = [item for item in observed if not item.present]
     if missing:
         findings.append(
@@ -320,6 +312,10 @@ def derive_worktree_findings(repo: Path) -> list[audit_pb2.Finding]:
             )
         )
 
+
+def _worktree_collision_findings(
+    observed: list[WorktreeEntry], repo: Path, findings: list[audit_pb2.Finding]
+) -> list[WorktreeEntry]:
     writers = [item for item in observed if item.writer]
     collisions: list[tuple[WorktreeEntry, WorktreeEntry, tuple[str, ...]]] = []
     for index, first in enumerate(writers):
@@ -359,7 +355,10 @@ def derive_worktree_findings(repo: Path) -> list[audit_pb2.Finding]:
                 },
             )
         )
+    return writers
 
+
+def _worktree_scope_findings(writers: list[WorktreeEntry], findings: list[audit_pb2.Finding]) -> None:
     scoped = [(item, ticket_scopes(item.path)) for item in writers if item.present]
     for index, (first, first_scopes) in enumerate(scoped):
         for second, second_scopes in scoped[index + 1 :]:
@@ -393,6 +392,10 @@ def derive_worktree_findings(repo: Path) -> list[audit_pb2.Finding]:
                             )
                         )
 
+
+def _worktree_leftover_findings(
+    observed: list[WorktreeEntry], repo: Path, findings: list[audit_pb2.Finding]
+) -> None:
     leftovers = [item for item in observed if item.present and not item.writer and item.path != repo]
     if leftovers:
         findings.append(
@@ -405,6 +408,10 @@ def derive_worktree_findings(repo: Path) -> list[audit_pb2.Finding]:
             )
         )
 
+
+def _worktree_orphan_findings(
+    default_ref: str | None, findings: list[audit_pb2.Finding], observed: list[WorktreeEntry], repo: Path
+) -> None:
     if default_ref is not None:
         occupied = {item.branch for item in observed if item.branch}
         listed = [
@@ -430,6 +437,26 @@ def derive_worktree_findings(repo: Path) -> list[audit_pb2.Finding]:
                     },
                 )
             )
+
+
+def derive_worktree_findings(repo: Path) -> list[audit_pb2.Finding]:
+    """Findings about the whole set of worktrees this repository owns."""
+    findings: list[audit_pb2.Finding] = []
+    try:
+        default_ref = _default_ref(repo)
+        observed = entries(repo, default_ref)
+    except WorktreeProbeError:
+        return findings
+
+    _worktree_missing_findings(observed, findings)
+
+    writers = _worktree_collision_findings(observed, repo, findings)
+
+    _worktree_scope_findings(writers, findings)
+
+    _worktree_leftover_findings(observed, repo, findings)
+
+    _worktree_orphan_findings(default_ref, findings, observed, repo)
     return findings
 
 
