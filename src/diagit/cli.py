@@ -903,8 +903,7 @@ def _control_dispatch(
     raise ValueError("URI does not identify a remote control process")
 
 
-def main(argv: list[str] | None = None) -> int:
-    args = _parser().parse_args(argv)
+def _main_no_command(args: argparse.Namespace) -> tuple[bool, int | None]:
     if args.command is None:
         audit = AuditService(args.state_dir)
         operator_onedev = OneDevControlClient(
@@ -914,7 +913,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         control = ControlService(args.state_dir, _github_provider(), operator_onedev)
         try:
-            return OperatorService(
+            return True, OperatorService(
                 detect_scope(Path.cwd()),
                 args.state_dir,
                 audit,
@@ -924,10 +923,14 @@ def main(argv: list[str] | None = None) -> int:
         finally:
             control.close()
             audit.close()
+    return False, None
+
+
+def _main_ask(args: argparse.Namespace) -> tuple[bool, int | None]:
     if args.command == "ask":
         from diagit.ask_read import run as ask_read
 
-        return ask_read(
+        return True, ask_read(
             args.prompt,
             args.state_dir,
             preview_only=args.preview,
@@ -935,14 +938,10 @@ def main(argv: list[str] | None = None) -> int:
             as_json=args.json,
             no_fallback=args.no_fallback,
         )
-    if args.command == "grammar":
-        print(grammar_text(), end="")
-        return 0
-    if args.command == "serve":
-        serve_api(args.state_dir, args.root, args.bind, args.port)
-        return 0
-    if args.command == "shell":
-        return run_shell(args.state_dir)
+    return False, None
+
+
+def _main_watch(args: argparse.Namespace) -> tuple[bool, int | None]:
     if args.command == "watch":
         audit_service = AuditService(args.state_dir)
         control_service = ControlService(args.state_dir, _github_provider())
@@ -965,7 +964,7 @@ def main(argv: list[str] | None = None) -> int:
                         sort_keys=True,
                     )
                 )
-                return 1
+                return True, 1
             watch_result = WatchService(audit_service, control_service).run(
                 WatchRequest(
                     source=args.source,
@@ -988,7 +987,88 @@ def main(argv: list[str] | None = None) -> int:
             control_service.close()
             audit_service.close()
         print(json.dumps(watch_result, indent=2, sort_keys=True))
+        return True, 0
+    return False, None
+
+
+def _main_fleet(args: argparse.Namespace) -> tuple[bool, int | None]:
+    if args.command == "fleet":
+        if args.fleet_command == "ticket-radar":
+            import base64
+
+            from diagit.infrastructure.ticket_radar import (
+                build_fleet_ticket_radar,
+                render_radar_markdown,
+                render_radar_png_base64,
+                render_radar_svg,
+            )
+
+            report = build_fleet_ticket_radar(
+                args.root,
+                organizations=tuple(args.organizations or ()),
+                repositories=tuple(args.repositories or ()),
+                willman_db=args.willman_db,
+            )
+            if args.output_dir is not None:
+                args.output_dir.mkdir(parents=True, exist_ok=True)
+                (args.output_dir / "radar.json").write_text(
+                    json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+                )
+                (args.output_dir / "radar.md").write_text(
+                    render_radar_markdown(report), encoding="utf-8"
+                )
+                (args.output_dir / "radar.svg").write_text(
+                    render_radar_svg(report), encoding="utf-8"
+                )
+                (args.output_dir / "radar.png").write_bytes(
+                    base64.b64decode(render_radar_png_base64(report))
+                )
+            if getattr(args, "summary_only", False):
+                report = {k: v for k, v in report.items() if k != "repositories"}
+            if args.format == "markdown":
+                print(render_radar_markdown(report), end="")
+            elif args.format == "svg":
+                print(render_radar_svg(report))
+            else:
+                print(json.dumps(report, indent=2, sort_keys=True))
+            return True, 0
+
+        from diagit.infrastructure.fleet_reconciler import FleetReconciler
+
+        publish = getattr(args, "publish", False) or args.fleet_command == "publish-tickets"
+        reconciler = FleetReconciler(args.root, dry_run=args.dry_run, publish=publish)
+        results = reconciler.reconcile_fleet(
+            organizations=tuple(args.organizations or ()),
+            repositories=tuple(args.repositories or ()),
+            excluded_repositories=tuple(args.excluded_repositories or ()),
+        )
+        print(json.dumps(reconciler.to_dict(results), indent=2, sort_keys=True))
+        return True, 0
+    return False, None
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
+    found_2, value_3 = _main_no_command(args)
+    if found_2:
+        assert value_3 is not None
+        return value_3
+    found_2, value_3 = _main_ask(args)
+    if found_2:
+        assert value_3 is not None
+        return value_3
+    if args.command == "grammar":
+        print(grammar_text(), end="")
         return 0
+    if args.command == "serve":
+        serve_api(args.state_dir, args.root, args.bind, args.port)
+        return 0
+    if args.command == "shell":
+        return run_shell(args.state_dir)
+    found_2, value_3 = _main_watch(args)
+    if found_2:
+        assert value_3 is not None
+        return value_3
     result: dict[str, Any] | list[dict[str, Any]] | None
     if args.command == "dsl":
         source = (
@@ -1035,58 +1115,10 @@ def main(argv: list[str] | None = None) -> int:
             forge_service.close()
         print(json.dumps(result, indent=2, sort_keys=True))
         return 1 if isinstance(result, dict) and result.get("status") == "failed" else 0
-    if args.command == "fleet":
-        if args.fleet_command == "ticket-radar":
-            import base64
-
-            from diagit.infrastructure.ticket_radar import (
-                build_fleet_ticket_radar,
-                render_radar_markdown,
-                render_radar_png_base64,
-                render_radar_svg,
-            )
-
-            report = build_fleet_ticket_radar(
-                args.root,
-                organizations=tuple(args.organizations or ()),
-                repositories=tuple(args.repositories or ()),
-                willman_db=args.willman_db,
-            )
-            if args.output_dir is not None:
-                args.output_dir.mkdir(parents=True, exist_ok=True)
-                (args.output_dir / "radar.json").write_text(
-                    json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8"
-                )
-                (args.output_dir / "radar.md").write_text(
-                    render_radar_markdown(report), encoding="utf-8"
-                )
-                (args.output_dir / "radar.svg").write_text(
-                    render_radar_svg(report), encoding="utf-8"
-                )
-                (args.output_dir / "radar.png").write_bytes(
-                    base64.b64decode(render_radar_png_base64(report))
-                )
-            if getattr(args, "summary_only", False):
-                report = {k: v for k, v in report.items() if k != "repositories"}
-            if args.format == "markdown":
-                print(render_radar_markdown(report), end="")
-            elif args.format == "svg":
-                print(render_radar_svg(report))
-            else:
-                print(json.dumps(report, indent=2, sort_keys=True))
-            return 0
-
-        from diagit.infrastructure.fleet_reconciler import FleetReconciler
-
-        publish = getattr(args, "publish", False) or args.fleet_command == "publish-tickets"
-        reconciler = FleetReconciler(args.root, dry_run=args.dry_run, publish=publish)
-        results = reconciler.reconcile_fleet(
-            organizations=tuple(args.organizations or ()),
-            repositories=tuple(args.repositories or ()),
-            excluded_repositories=tuple(args.excluded_repositories or ()),
-        )
-        print(json.dumps(reconciler.to_dict(results), indent=2, sort_keys=True))
-        return 0
+    found_2, value_3 = _main_fleet(args)
+    if found_2:
+        assert value_3 is not None
+        return value_3
     remote_uri = args.command == "uri" and args.process_uri.startswith("diagit://github/")
     if args.command in {"remote", "plan", "apply", "onedev"} or remote_uri:
         onedev = None
