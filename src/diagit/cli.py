@@ -585,9 +585,7 @@ def _coerce_budget_seconds(raw: float | str | None) -> float | None:
         raise ValueError("budget_seconds must be a finite positive number") from exc
 
 
-def _dispatch(
-    service: AuditService, args: argparse.Namespace
-) -> dict[str, Any] | list[dict[str, Any]] | None:
+def _dispatch_audit(args: argparse.Namespace, service: AuditService) -> tuple[bool, dict[str, Any] | list[dict[str, Any]] | None]:
     if args.command == "audit":
         audit_result: dict[str, Any]
         try:
@@ -708,7 +706,55 @@ def _dispatch(
                 audit_result["_has_severity_error"] = bool(err_rows)
             else:
                 audit_result["_has_severity_error"] = False
-        return audit_result
+        return True, audit_result
+    return False, None
+
+
+def _dispatch_query(args: argparse.Namespace, service: AuditService) -> tuple[bool, dict[str, Any] | list[dict[str, Any]] | None]:
+    if args.command == "query":
+        query: FleetSummary | RepositoryReport | Findings | WorktreeReport | WindowComparison
+        if args.query == "summary":
+            query = FleetSummary()
+        elif args.query == "repo":
+            query = RepositoryReport(args.repository_id)
+        elif args.query == "worktrees":
+            query = WorktreeReport(
+                repository_id=args.repository,
+                dirty_only=args.dirty_only,
+                limit=args.limit,
+                offset=args.offset,
+                present=args.present,
+            )
+        elif args.query == "window":
+            query = WindowComparison(
+                since=args.since,
+                until=args.until,
+                repositories=tuple(args.repositories or ()),
+                root=args.root,
+            )
+        else:
+            query = Findings(args.code, args.severity, args.limit, args.offset)
+        result = service.query(query)
+        _warn_if_truncated(service, query, result)
+        return True, result
+    return False, None
+
+
+def _dispatch_priority(args: argparse.Namespace, service: AuditService) -> tuple[bool, dict[str, Any] | list[dict[str, Any]] | None]:
+    if args.command == "priority":
+        document = json.loads(args.document.read_text(encoding="utf-8"))
+        if not isinstance(document, dict):
+            raise ValueError("priority document must be a JSON object")
+        return True, build_priority_readings(document, service)
+    return False, None
+
+
+def _dispatch(
+    service: AuditService, args: argparse.Namespace
+) -> dict[str, Any] | list[dict[str, Any]] | None:
+    found, value_2 = _dispatch_audit(args, service)
+    if found:
+        return value_2
     if args.command == "worktrees":
         try:
             effective_workers = resolve_cli_workers(
@@ -742,37 +788,12 @@ def _dispatch(
         return summary
     if args.command == "rebuild":
         return service.execute(RebuildProjection())
-    if args.command == "query":
-        query: FleetSummary | RepositoryReport | Findings | WorktreeReport | WindowComparison
-        if args.query == "summary":
-            query = FleetSummary()
-        elif args.query == "repo":
-            query = RepositoryReport(args.repository_id)
-        elif args.query == "worktrees":
-            query = WorktreeReport(
-                repository_id=args.repository,
-                dirty_only=args.dirty_only,
-                limit=args.limit,
-                offset=args.offset,
-                present=args.present,
-            )
-        elif args.query == "window":
-            query = WindowComparison(
-                since=args.since,
-                until=args.until,
-                repositories=tuple(args.repositories or ()),
-                root=args.root,
-            )
-        else:
-            query = Findings(args.code, args.severity, args.limit, args.offset)
-        result = service.query(query)
-        _warn_if_truncated(service, query, result)
-        return result
-    if args.command == "priority":
-        document = json.loads(args.document.read_text(encoding="utf-8"))
-        if not isinstance(document, dict):
-            raise ValueError("priority document must be a JSON object")
-        return build_priority_readings(document, service)
+    found, value_2 = _dispatch_query(args, service)
+    if found:
+        return value_2
+    found, value_2 = _dispatch_priority(args, service)
+    if found:
+        return value_2
     process = parse_process_uri(args.process_uri)
     if isinstance(process, (AuditFleet, RebuildProjection, ObserveWorktrees)):
         return service.execute(process)
