@@ -319,6 +319,59 @@ def _snapshots_findings_dicts(
     return rows, total, truncated
 
 
+def _resume_receipt_validation_errors(
+    receipt: Any,
+    run_id: str,
+    expected_digest: str,
+    inventory_digests: list[str],
+    request_digest: str,
+    request_spec: dict[str, Any],
+) -> tuple[bool, tuple[None, dict[str, Any]] | None]:
+    if not isinstance(receipt, dict):
+        return True, (None, {
+            "status": "failed",
+            "incomplete": False,
+            "code": "corrupt_resume_receipt",
+            "message": "Resume receipt root must be a JSON object.",
+        })
+    if receipt.get("schema") != _RECEIPT_SCHEMA:
+        return True, (None, {
+            "status": "failed",
+            "incomplete": False,
+            "code": "unsupported_receipt_version",
+            "message": f"Unsupported receipt schema: {receipt.get('schema')!r}.",
+        })
+    if receipt.get("run_id") != run_id:
+        return True, (None, {
+            "status": "failed",
+            "incomplete": False,
+            "code": "corrupt_resume_receipt",
+            "message": "Receipt run_id does not match cursor run_id.",
+        })
+    actual_digest = _canonical_json_digest(receipt)
+    if actual_digest != expected_digest or receipt.get("digest") != expected_digest:
+        return True, (None, {
+            "status": "failed",
+            "incomplete": False,
+            "code": "corrupt_resume_receipt",
+            "message": "Receipt digest mismatch; receipt or cursor was modified.",
+        })
+    stored_req = receipt.get("request")
+    if (
+        not isinstance(stored_req, dict)
+        or receipt.get("request_digest") != request_digest
+        or receipt.get("inventory_digests") != inventory_digests
+        or stored_req != request_spec
+    ):
+        return True, (None, {
+            "status": "failed",
+            "incomplete": False,
+            "code": "resume_request_mismatch",
+            "message": "Audit root, layout, selectors, options, or desired inventories do not match the receipt.",
+        })
+    return False, None
+
+
 class AuditService:
     def __init__(self, state_dir: Path, *, read_only: bool = False) -> None:
         self.state_dir = state_dir.expanduser().resolve()
@@ -471,48 +524,17 @@ class AuditService:
                 "code": "corrupt_resume_receipt",
                 "message": "Resume receipt is not valid JSON.",
             }
-        if not isinstance(receipt, dict):
-            return None, {
-                "status": "failed",
-                "incomplete": False,
-                "code": "corrupt_resume_receipt",
-                "message": "Resume receipt root must be a JSON object.",
-            }
-        if receipt.get("schema") != _RECEIPT_SCHEMA:
-            return None, {
-                "status": "failed",
-                "incomplete": False,
-                "code": "unsupported_receipt_version",
-                "message": f"Unsupported receipt schema: {receipt.get('schema')!r}.",
-            }
-        if receipt.get("run_id") != run_id:
-            return None, {
-                "status": "failed",
-                "incomplete": False,
-                "code": "corrupt_resume_receipt",
-                "message": "Receipt run_id does not match cursor run_id.",
-            }
-        actual_digest = _canonical_json_digest(receipt)
-        if actual_digest != expected_digest or receipt.get("digest") != expected_digest:
-            return None, {
-                "status": "failed",
-                "incomplete": False,
-                "code": "corrupt_resume_receipt",
-                "message": "Receipt digest mismatch; receipt or cursor was modified.",
-            }
-        stored_req = receipt.get("request")
-        if (
-            not isinstance(stored_req, dict)
-            or receipt.get("request_digest") != request_digest
-            or receipt.get("inventory_digests") != inventory_digests
-            or stored_req != request_spec
-        ):
-            return None, {
-                "status": "failed",
-                "incomplete": False,
-                "code": "resume_request_mismatch",
-                "message": "Audit root, layout, selectors, options, or desired inventories do not match the receipt.",
-            }
+        found, value = _resume_receipt_validation_errors(
+            receipt,
+            run_id,
+            expected_digest,
+            inventory_digests,
+            request_digest,
+            request_spec,
+        )
+        if found:
+            assert value is not None
+            return value
         try:
             anchor = receipt.get("event_chain_anchor") or {}
             anchor_seq = int(anchor.get("sequence", 0))
