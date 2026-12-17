@@ -181,6 +181,168 @@ def _parse_ticket_status(worktree_path: Path) -> tuple[str | None, str | None]:
     return None, None
 
 
+def _reconcile_prune_worktrees(
+    self: Any, repo: Path, result: RepositoryReconciliationResult
+) -> None:
+    prune_cmd = ["git", "worktree", "prune", "--verbose", "--expire", "now"]
+    if self.dry_run:
+        prune_cmd.append("--dry-run")
+    code, prune_out = _run_cmd(prune_cmd, cwd=repo, timeout=60.0)
+    if code == 0 and prune_out:
+        for line in prune_out.splitlines():
+            if "Removing worktrees/" in line or "Removing " in line:
+                result.pruned_worktrees.append(line.strip())
+    elif code != 0:
+        result.errors.append(f"prune failed: {prune_out[:200]}")
+
+
+def _reconcile_default_ref(repo: Path) -> str | None:
+    default_ref = None
+    for candidate in ("origin/main", "origin/master", "main", "master"):
+        c, _ = _run_cmd(["git", "rev-parse", "--verify", "--quiet", candidate], cwd=repo)
+        if c == 0:
+            default_ref = candidate
+            break
+    return default_ref
+
+
+def _reconcile_parse_worktrees(raw_list: str) -> list[dict[str, Any]]:
+    worktrees: list[dict[str, Any]] = []
+    cur: dict[str, Any] = {}
+    for line in raw_list.splitlines():
+        if line.startswith("worktree "):
+            if cur:
+                worktrees.append(cur)
+            cur = {"path": Path(line.removeprefix("worktree ").strip())}
+        elif line.startswith("HEAD "):
+            cur["head"] = line.removeprefix("HEAD ").strip()
+        elif line.startswith("branch "):
+            cur["branch"] = line.removeprefix("branch ").removeprefix("refs/heads/").strip()
+        elif line.startswith("bare"):
+            cur["bare"] = True
+        elif line.startswith("detached"):
+            cur["detached"] = True
+    if cur:
+        worktrees.append(cur)
+    return worktrees
+
+
+def _reconcile_worktree_entries(
+    default_ref: str | None,
+    repo: Path,
+    result: RepositoryReconciliationResult,
+    self: Any,
+    worktrees: list[dict[str, Any]],
+) -> None:
+    for wt in worktrees:
+        wt_path = wt.get("path")
+        if not wt_path or not isinstance(wt_path, Path):
+            continue
+        head = wt.get("head", "")
+        branch = wt.get("branch", "")
+        present = wt_path.is_dir()
+        is_main = branch in {"main", "master"} or wt_path == repo
+
+        cleaned_items: list[str] = []
+        if present and not is_main and not self.dry_run:
+            cleaned_items = clean_worktree_runtime_artifacts(wt_path)
+
+        # Check dirty
+        dirty = False
+        if present:
+            c, st = _run_cmd(
+                ["git", "status", "--porcelain=v1", "--untracked-files=all"],
+                cwd=wt_path,
+            )
+            dirty = bool(c == 0 and st.strip())
+
+        # Check unpushed commits
+        unpushed = 0
+        if present and branch and not is_main:
+            c, out = _run_cmd(
+                ["git", "rev-list", "--count", f"@{'{u}'}..HEAD"], cwd=wt_path
+            )
+            if c == 0 and out.strip().isdigit():
+                unpushed = int(out.strip())
+            else:
+                # upstream might not be configured; compare to default_ref
+                if default_ref:
+                    c, out = _run_cmd(
+                        ["git", "rev-list", "--count", f"{default_ref}..HEAD"],
+                        cwd=wt_path,
+                    )
+                    if c == 0 and out.strip().isdigit():
+                        unpushed = int(out.strip())
+
+        # Check if merged into main
+        is_merged = False
+        if head and default_ref:
+            is_merged = _is_git_ancestor(repo, head, default_ref)
+
+        ticket_id, ticket_status = _parse_ticket_status(wt_path) if present else (None, None)
+
+        detail = WorktreeDetail(
+            path=wt_path,
+            head=head,
+            branch=branch,
+            present=present,
+            is_main=is_main,
+            is_dirty=dirty,
+            is_merged=is_merged,
+            unpushed_commits=unpushed,
+            active_ticket=ticket_id,
+            ticket_status=ticket_status,
+            cleaned_artifacts=cleaned_items,
+        )
+
+        # Auto publish or reconcile if safe
+        if not is_main and present and not dirty:
+            # Case A: Worktree is clean and already merged into default branch
+            if is_merged:
+                if not self.dry_run:
+                    # Safe to remove worktree
+                    rem_code, rem_out = _run_cmd(
+                        ["git", "worktree", "remove", str(wt_path)], cwd=repo
+                    )
+                    if rem_code == 0:
+                        detail.action_taken = "removed_merged_worktree"
+                    else:
+                        detail.action_taken = f"remove_failed: {rem_out[:100]}"
+                else:
+                    detail.action_taken = "would_remove_merged_worktree"
+
+            # Case B: Worktree has unpushed commits and user wants to publish
+            elif self.publish and branch:
+                push_code, push_out = (0, "dry-run")
+                if not self.dry_run:
+                    push_code, push_out = _run_cmd(
+                        ["git", "push", "-u", "origin", branch], cwd=wt_path
+                    )
+                if push_code == 0:
+                    detail.action_taken = "pushed_branch"
+                    # Try to create PR via gh
+                    pr_code, pr_out = _run_cmd(
+                        [
+                            "gh",
+                            "pr",
+                            "create",
+                            "--fill",
+                            "--head",
+                            branch,
+                        ],
+                        cwd=wt_path,
+                    )
+                    if pr_code == 0:
+                        detail.pr_url = pr_out.strip()
+                        detail.action_taken = f"published_pr: {pr_out.strip()}"
+                    elif "already exists" in pr_out.lower():
+                        detail.action_taken = "pr_already_exists"
+                else:
+                    detail.action_taken = f"push_failed: {push_out[:100]}"
+
+        result.reconciled_worktrees.append(detail)
+
+
 class FleetReconciler:
     def __init__(self, root: Path, *, dry_run: bool = False, publish: bool = False) -> None:
         self.root = root.expanduser().resolve()
@@ -196,16 +358,7 @@ class FleetReconciler:
             clean_worktree_runtime_artifacts(repo)
 
         # 1. Prune dead worktrees
-        prune_cmd = ["git", "worktree", "prune", "--verbose", "--expire", "now"]
-        if self.dry_run:
-            prune_cmd.append("--dry-run")
-        code, prune_out = _run_cmd(prune_cmd, cwd=repo, timeout=60.0)
-        if code == 0 and prune_out:
-            for line in prune_out.splitlines():
-                if "Removing worktrees/" in line or "Removing " in line:
-                    result.pruned_worktrees.append(line.strip())
-        elif code != 0:
-            result.errors.append(f"prune failed: {prune_out[:200]}")
+        _reconcile_prune_worktrees(self, repo, result)
 
         # 2. Inspect worktrees
         code, raw_list = _run_cmd(["git", "worktree", "list", "--porcelain"], cwd=repo)
@@ -214,138 +367,11 @@ class FleetReconciler:
             return result
 
         # Determine default remote/local ref (origin/main, main, etc.)
-        default_ref = None
-        for candidate in ("origin/main", "origin/master", "main", "master"):
-            c, _ = _run_cmd(["git", "rev-parse", "--verify", "--quiet", candidate], cwd=repo)
-            if c == 0:
-                default_ref = candidate
-                break
+        default_ref = _reconcile_default_ref(repo)
 
-        worktrees: list[dict[str, Any]] = []
-        cur: dict[str, Any] = {}
-        for line in raw_list.splitlines():
-            if line.startswith("worktree "):
-                if cur:
-                    worktrees.append(cur)
-                cur = {"path": Path(line.removeprefix("worktree ").strip())}
-            elif line.startswith("HEAD "):
-                cur["head"] = line.removeprefix("HEAD ").strip()
-            elif line.startswith("branch "):
-                cur["branch"] = line.removeprefix("branch ").removeprefix("refs/heads/").strip()
-            elif line.startswith("bare"):
-                cur["bare"] = True
-            elif line.startswith("detached"):
-                cur["detached"] = True
-        if cur:
-            worktrees.append(cur)
+        worktrees = _reconcile_parse_worktrees(raw_list)
 
-        for wt in worktrees:
-            wt_path = wt.get("path")
-            if not wt_path or not isinstance(wt_path, Path):
-                continue
-            head = wt.get("head", "")
-            branch = wt.get("branch", "")
-            present = wt_path.is_dir()
-            is_main = branch in {"main", "master"} or wt_path == repo
-
-            cleaned_items: list[str] = []
-            if present and not is_main and not self.dry_run:
-                cleaned_items = clean_worktree_runtime_artifacts(wt_path)
-
-            # Check dirty
-            dirty = False
-            if present:
-                c, st = _run_cmd(
-                    ["git", "status", "--porcelain=v1", "--untracked-files=all"],
-                    cwd=wt_path,
-                )
-                dirty = bool(c == 0 and st.strip())
-
-            # Check unpushed commits
-            unpushed = 0
-            if present and branch and not is_main:
-                c, out = _run_cmd(
-                    ["git", "rev-list", "--count", f"@{'{u}'}..HEAD"], cwd=wt_path
-                )
-                if c == 0 and out.strip().isdigit():
-                    unpushed = int(out.strip())
-                else:
-                    # upstream might not be configured; compare to default_ref
-                    if default_ref:
-                        c, out = _run_cmd(
-                            ["git", "rev-list", "--count", f"{default_ref}..HEAD"],
-                            cwd=wt_path,
-                        )
-                        if c == 0 and out.strip().isdigit():
-                            unpushed = int(out.strip())
-
-            # Check if merged into main
-            is_merged = False
-            if head and default_ref:
-                is_merged = _is_git_ancestor(repo, head, default_ref)
-
-            ticket_id, ticket_status = _parse_ticket_status(wt_path) if present else (None, None)
-
-            detail = WorktreeDetail(
-                path=wt_path,
-                head=head,
-                branch=branch,
-                present=present,
-                is_main=is_main,
-                is_dirty=dirty,
-                is_merged=is_merged,
-                unpushed_commits=unpushed,
-                active_ticket=ticket_id,
-                ticket_status=ticket_status,
-                cleaned_artifacts=cleaned_items,
-            )
-
-            # Auto publish or reconcile if safe
-            if not is_main and present and not dirty:
-                # Case A: Worktree is clean and already merged into default branch
-                if is_merged:
-                    if not self.dry_run:
-                        # Safe to remove worktree
-                        rem_code, rem_out = _run_cmd(
-                            ["git", "worktree", "remove", str(wt_path)], cwd=repo
-                        )
-                        if rem_code == 0:
-                            detail.action_taken = "removed_merged_worktree"
-                        else:
-                            detail.action_taken = f"remove_failed: {rem_out[:100]}"
-                    else:
-                        detail.action_taken = "would_remove_merged_worktree"
-
-                # Case B: Worktree has unpushed commits and user wants to publish
-                elif self.publish and branch:
-                    push_code, push_out = (0, "dry-run")
-                    if not self.dry_run:
-                        push_code, push_out = _run_cmd(
-                            ["git", "push", "-u", "origin", branch], cwd=wt_path
-                        )
-                    if push_code == 0:
-                        detail.action_taken = "pushed_branch"
-                        # Try to create PR via gh
-                        pr_code, pr_out = _run_cmd(
-                            [
-                                "gh",
-                                "pr",
-                                "create",
-                                "--fill",
-                                "--head",
-                                branch,
-                            ],
-                            cwd=wt_path,
-                        )
-                        if pr_code == 0:
-                            detail.pr_url = pr_out.strip()
-                            detail.action_taken = f"published_pr: {pr_out.strip()}"
-                        elif "already exists" in pr_out.lower():
-                            detail.action_taken = "pr_already_exists"
-                    else:
-                        detail.action_taken = f"push_failed: {push_out[:100]}"
-
-            result.reconciled_worktrees.append(detail)
+        _reconcile_worktree_entries(default_ref, repo, result, self, worktrees)
 
         return result
 
