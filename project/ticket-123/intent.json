@@ -12,6 +12,7 @@
     "project/ticket-123/**",
     "TODO.md",
     "project/TICKETS.md",
+    "dsl-manifest.json",
     "src/diagit/cli.py"
   ],
   "forbiddenPaths": [

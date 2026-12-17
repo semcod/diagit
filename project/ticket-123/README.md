@@ -14,6 +14,7 @@ SESSION_EXECUTION_AUTHORIZATION under the user request to refactor semcod librar
 
 - [x] AC-01: _parser keeps global flags and delegate calls; each command group has a private helper taking subparsers.
 - [x] AC-02: Adding the shared argparse _SubParsersAction type keeps strict mypy passing; ruff and the full suite pass (293 passed).
+- [x] AC-03: dsl-manifest.json refreshes the src/diagit/cli.py SHA-256 digest; scripts/verify passes.
 
 ## Tracking boundary
 
