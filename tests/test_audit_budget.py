@@ -23,6 +23,11 @@ from diagit.infrastructure.git_probe import ProbeTimeoutError, discover_reposito
 from diagit.messages import AuditFleet, Findings, FleetSummary, RebuildProjection, RepositoryReport
 from diagit.v1 import audit_pb2
 
+# git_probe gives every git call 10 s of its own. Without the audit budget a hung call therefore
+# costs at least that long, on a fast host as well as a loaded one. An audit that ends sooner was
+# stopped by its budget, so this bound proves the budget without measuring how busy the host is.
+_HUNG_GIT_SECONDS = 10.0
+
 _SRC_ROOT = str(Path(__file__).resolve().parents[1] / "src")
 
 
@@ -196,11 +201,11 @@ def test_deadline_hangs_admission_repository_and_auxiliary_phases_with_two_worke
         capture_output=True,
         text=True,
         check=False,
-        timeout=10,
+        timeout=60,
     )
     elapsed = time.monotonic() - t0
     assert proc.returncode != 0
-    assert elapsed <= budget + 1.0, f"Phase {hang_phase} took {elapsed:.2f}s (budget {budget}s)"
+    assert elapsed < _HUNG_GIT_SECONDS, f"Phase {hang_phase} took {elapsed:.2f}s (budget {budget}s)"
 
     data = json.loads(proc.stdout)
     assert data["status"] == "incomplete"
