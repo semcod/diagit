@@ -9,6 +9,8 @@ import os
 import time
 import uuid
 from collections import Counter
+from collections.abc import Iterable
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -33,7 +35,30 @@ from diagit.infrastructure.projection import Projection
 from diagit.infrastructure.subllm_review import review_plan
 from diagit.infrastructure.worktree_probe import stale_registrations
 from diagit.skill_registry import SkillRoute, resolve_skill_route
+from diagit.urtlog_bridge import (
+    DEFAULT_AUDIT_PERIOD,
+    DEFAULT_VALIDITY_MARGIN,
+    diagnostic_record_validity,
+    record_diagit_snapshots,
+)
 from diagit.v1 import audit_pb2
+
+# The daily timer runs one audit per day. Incident records must remain current
+# until the next run and through a margin for a delayed or restarted timer.
+DIAGNOSTIC_AUDIT_PERIOD = DEFAULT_AUDIT_PERIOD
+DIAGNOSTIC_VALIDITY_MARGIN = DEFAULT_VALIDITY_MARGIN
+
+
+def diagnostic_validity_for_audit(
+    audit_period: timedelta | None = None,
+    *,
+    margin: timedelta | None = None,
+) -> timedelta:
+    """Return incident validity as the audit period plus a margin, set by the caller."""
+    return diagnostic_record_validity(
+        DIAGNOSTIC_AUDIT_PERIOD if audit_period is None else audit_period,
+        margin=DIAGNOSTIC_VALIDITY_MARGIN if margin is None else margin,
+    )
 
 
 def _canonical_digest(value: Any) -> str:
@@ -120,9 +145,21 @@ class ControlService:
         self.github = github
         self.onedev = onedev
         self.local_git = local_git or LocalGitControl()
+        self.diagnostic_validity = diagnostic_validity_for_audit()
 
     def close(self) -> None:
         self.projection.close()
+
+    def record_diagnostic_snapshots(
+        self,
+        snapshots: Iterable[Any],
+        *,
+        observed_at: str | None = None,
+    ) -> int:
+        """Record audit findings with the validity this service derives for the next audit."""
+        return record_diagit_snapshots(
+            snapshots, observed_at=observed_at, validity=self.diagnostic_validity
+        )
 
     def _record(self, events: list[audit_pb2.AuditEvent]) -> None:
         self.projection.apply(self.store.append(events))
