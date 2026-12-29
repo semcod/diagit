@@ -28,7 +28,283 @@
         }
       },
       "outputSchema": {
-        "type": "object"
+        "type": "object",
+        "anyOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {}
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "repository_id"
+            ],
+            "properties": {
+              "repository_id": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "code",
+              "severity",
+              "limit",
+              "offset"
+            ],
+            "properties": {
+              "code": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "severity": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "limit": {
+                "type": "integer"
+              },
+              "offset": {
+                "type": "integer"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "root",
+              "workers",
+              "organizations",
+              "repositories",
+              "excluded_repositories",
+              "check_registries",
+              "layout",
+              "inventories",
+              "org_aliases"
+            ],
+            "properties": {
+              "root": {
+                "type": "string"
+              },
+              "workers": {
+                "type": "integer"
+              },
+              "organizations": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "repositories": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "excluded_repositories": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "check_registries": {
+                "type": "boolean"
+              },
+              "layout": {
+                "type": "string"
+              },
+              "inventories": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "org_aliases": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "root",
+              "workers",
+              "organizations",
+              "repositories",
+              "excluded_repositories",
+              "layout"
+            ],
+            "properties": {
+              "root": {
+                "type": "string"
+              },
+              "workers": {
+                "type": "integer"
+              },
+              "organizations": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "repositories": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "excluded_repositories": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "layout": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "repository_id",
+              "dirty_only",
+              "limit",
+              "offset",
+              "present"
+            ],
+            "properties": {
+              "repository_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "dirty_only": {
+                "type": "boolean"
+              },
+              "limit": {
+                "type": "integer"
+              },
+              "offset": {
+                "type": "integer"
+              },
+              "present": {
+                "type": "string",
+                "enum": [
+                  "present",
+                  "missing",
+                  "all"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "providers",
+              "max_items"
+            ],
+            "properties": {
+              "providers": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "max_items": {
+                "type": "integer"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "required_features",
+              "visibility",
+              "prefer_self_managed"
+            ],
+            "properties": {
+              "required_features": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "visibility": {
+                "type": "string"
+              },
+              "prefer_self_managed": {
+                "type": "boolean"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "organization"
+            ],
+            "properties": {
+              "organization": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "organization",
+              "code",
+              "severity",
+              "limit",
+              "offset"
+            ],
+            "properties": {
+              "organization": {
+                "type": "string",
+                "minLength": 1
+              },
+              "code": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "severity": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "limit": {
+                "type": "integer"
+              },
+              "offset": {
+                "type": "integer"
+              }
+            }
+          }
+        ]
       }
     },
     {
@@ -53,7 +329,116 @@
         }
       },
       "outputSchema": {
-        "type": "object"
+        "type": "object",
+        "anyOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {}
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "repository_id"
+            ],
+            "properties": {
+              "repository_id": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "code",
+              "severity",
+              "limit",
+              "offset"
+            ],
+            "properties": {
+              "code": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "severity": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "limit": {
+                "type": "integer"
+              },
+              "offset": {
+                "type": "integer"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "root",
+              "workers",
+              "organizations",
+              "repositories",
+              "excluded_repositories",
+              "check_registries",
+              "layout",
+              "inventories",
+              "org_aliases"
+            ],
+            "properties": {
+              "root": {
+                "type": "string"
+              },
+              "workers": {
+                "type": "integer"
+              },
+              "organizations": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "repositories": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "excluded_repositories": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "check_registries": {
+                "type": "boolean"
+              },
+              "layout": {
+                "type": "string"
+              },
+              "inventories": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "org_aliases": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        ]
       }
     },
     {

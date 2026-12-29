@@ -57,6 +57,18 @@ def _resolve_runtime_ref(runtime_ref: str) -> Callable[..., Any]:
 
 
 def _assert_matches_schema(value: Any, schema: dict[str, Any], path: str = "$") -> None:
+    if "anyOf" in schema:
+        branches = schema["anyOf"]
+        if isinstance(branches, list):
+            for branch in branches:
+                if not isinstance(branch, dict):
+                    continue
+                try:
+                    _assert_matches_schema(value, branch, path)
+                except AssertionError:
+                    continue
+                return
+            raise AssertionError(f"{path}: value {value!r} matched no anyOf branch")
     if "const" in schema and value != schema["const"]:
         raise AssertionError(f"{path}: expected const {schema['const']!r}, got {value!r}")
     if "enum" in schema and value not in schema["enum"]:
@@ -68,6 +80,7 @@ def _assert_matches_schema(value: Any, schema: dict[str, Any], path: str = "$") 
             ("object" in allowed and isinstance(value, dict))
             or ("array" in allowed and isinstance(value, list))
             or ("string" in allowed and isinstance(value, str))
+            or ("integer" in allowed and type(value) is int)
             or ("boolean" in allowed and isinstance(value, bool))
             or ("null" in allowed and value is None)
         )
@@ -153,6 +166,7 @@ class TestDockuriManifest(unittest.TestCase):
             self.assertIsInstance(output_schema, dict)
             assert isinstance(output_schema, dict)
             self.assertIn("type", output_schema)
+            self.assertNotEqual(output_schema, {"type": "object"})
 
         self.assertEqual(seen_ids, EXPECTED_OPERATION_IDS)
 
@@ -174,17 +188,32 @@ class TestDockuriManifest(unittest.TestCase):
         schemas: dict[str, dict[str, Any]] = {
             str(op["id"]): cast(dict[str, Any], op["outputSchema"]) for op in operations
         }
+        def _msg_payload(msg: Any) -> dict[str, Any]:
+            return cast(dict[str, Any], json.loads(json.dumps(asdict(msg), default=str)))
+
         parse_process_uri = callables["parse_diagit_process_uri"]
         parsed_uri = parse_process_uri("diagit://fleet/query/summary")
         self.assertIsInstance(parsed_uri, FleetSummary)
-        _assert_matches_schema(asdict(parsed_uri), schemas["parse_diagit_process_uri"])
+        _assert_matches_schema(_msg_payload(parsed_uri), schemas["parse_diagit_process_uri"])
+        _assert_matches_schema(
+            _msg_payload(parse_process_uri("diagit://repository/semcod/diagit/query/report")),
+            schemas["parse_diagit_process_uri"],
+        )
+        _assert_matches_schema(
+            _msg_payload(parse_process_uri("diagit://fleet/query/findings?limit=10")),
+            schemas["parse_diagit_process_uri"],
+        )
         with self.assertRaises(InvalidProcessUri):
             parse_process_uri("https://example.com")
 
         parse_dsl = callables["parse_diagit_dsl"]
         parsed_dsl = parse_dsl("```diagitdsl\nQUERY SUMMARY\n```")
         self.assertIsInstance(parsed_dsl, FleetSummary)
-        _assert_matches_schema(asdict(parsed_dsl), schemas["parse_diagit_dsl"])
+        _assert_matches_schema(_msg_payload(parsed_dsl), schemas["parse_diagit_dsl"])
+        _assert_matches_schema(
+            _msg_payload(parse_dsl("```diagitdsl\nQUERY REPOSITORY ID semcod/diagit\n```")),
+            schemas["parse_diagit_dsl"],
+        )
         with self.assertRaises(DslError):
             parse_dsl("QUERY SUMMARY")
 

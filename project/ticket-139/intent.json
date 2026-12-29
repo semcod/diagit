@@ -1,0 +1,77 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-139",
+  "summary": "Tighten parser CQRS outputSchema contracts to closed anyOf schemas",
+  "workstream": "application",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-139/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "src/dockuri.json",
+    "tests/test_dockuri_manifest.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "1e7db9775f75c0a5c71db4c9aa5f9e9589cb91a0",
+    "architecture": {
+      "components": [
+        {
+          "name": "diagit-dockuri-catalog",
+          "paths": [
+            "src/dockuri.json",
+            "tests/test_dockuri_manifest.py"
+          ]
+        }
+      ],
+      "dataChanges": [],
+      "decision": "Replace bare object outputSchema on parse_diagit_dsl and parse_diagit_process_uri with closed anyOf CQRS dataclass schemas and validate with stdlib helper (no jsonschema dependency).",
+      "interfaceChanges": [],
+      "responsibilityChanges": false,
+      "rollback": "Revert the merge commit.",
+      "status": "accepted",
+      "ui": {
+        "evidence": [],
+        "impact": "none",
+        "states": []
+      }
+    },
+    "budgets": {
+      "maxAffectedComponents": 1,
+      "maxImplementationFiles": 2,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "complexity": "S",
+    "estimatedMinutes": 15,
+    "nonGoals": [
+      "Do not modify Diagit runtime modules, DSL grammar, or CLI behavior.",
+      "Do not add runtime or test dependencies."
+    ],
+    "outcome": "All six operations in semcod/diagit src/dockuri.json declare strictly typed outputSchema contracts with zero bare object schemas.",
+    "runtimeDependencies": [],
+    "targetBranch": "main",
+    "validation": [
+      {
+        "commands": [
+          ".venv/bin/python -B -m ruff check src tests",
+          ".venv/bin/python -B -m mypy src tests",
+          ".venv/bin/python -B -m pytest -q -p no:wellmanifest_governance tests/test_dockuri_manifest.py",
+          "./project/governance-check.sh"
+        ],
+        "criterion": "AC-1",
+        "evidence": "project/ticket-139/README.md"
+      }
+    ]
+  }
+}
