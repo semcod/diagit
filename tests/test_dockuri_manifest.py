@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import importlib
 import json
+import re
 import sys
 import unittest
 from collections.abc import Callable
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any, cast
 
@@ -54,6 +56,53 @@ def _resolve_runtime_ref(runtime_ref: str) -> Callable[..., Any]:
     return cast(Callable[..., Any], fn)
 
 
+def _assert_matches_schema(value: Any, schema: dict[str, Any], path: str = "$") -> None:
+    if "const" in schema and value != schema["const"]:
+        raise AssertionError(f"{path}: expected const {schema['const']!r}, got {value!r}")
+    if "enum" in schema and value not in schema["enum"]:
+        raise AssertionError(f"{path}: expected one of {schema['enum']!r}, got {value!r}")
+    expected_type = schema.get("type")
+    if expected_type is not None:
+        allowed = [expected_type] if isinstance(expected_type, str) else list(expected_type)
+        matches = (
+            ("object" in allowed and isinstance(value, dict))
+            or ("array" in allowed and isinstance(value, list))
+            or ("string" in allowed and isinstance(value, str))
+            or ("boolean" in allowed and isinstance(value, bool))
+            or ("null" in allowed and value is None)
+        )
+        if not matches:
+            raise AssertionError(f"{path}: expected type {allowed!r}, got {type(value).__name__}")
+    if isinstance(value, str):
+        min_len = schema.get("minLength")
+        if isinstance(min_len, int) and len(value) < min_len:
+            raise AssertionError(f"{path}: string shorter than {min_len}")
+        pattern = schema.get("pattern")
+        if isinstance(pattern, str) and re.fullmatch(pattern, value) is None:
+            raise AssertionError(f"{path}: string {value!r} does not match {pattern!r}")
+    if isinstance(value, list):
+        min_items = schema.get("minItems")
+        if isinstance(min_items, int) and len(value) < min_items:
+            raise AssertionError(f"{path}: array shorter than {min_items}")
+        item_schema = schema.get("items")
+        if isinstance(item_schema, dict):
+            for idx, item in enumerate(value):
+                _assert_matches_schema(item, item_schema, f"{path}[{idx}]")
+    if isinstance(value, dict):
+        props = schema.get("properties")
+        for req in schema.get("required", ()):
+            if req not in value:
+                raise AssertionError(f"{path}: missing required key {req!r}")
+        if schema.get("additionalProperties") is False and isinstance(props, dict):
+            extra = sorted(set(value) - set(props))
+            if extra:
+                raise AssertionError(f"{path}: unexpected keys {extra!r}")
+        if isinstance(props, dict):
+            for key, sub_schema in props.items():
+                if key in value and isinstance(sub_schema, dict):
+                    _assert_matches_schema(value[key], sub_schema, f"{path}.{key}")
+
+
 class TestDockuriManifest(unittest.TestCase):
     def test_manifest_is_closed_pure_and_non_authoritative(self) -> None:
         manifest = _load_manifest()
@@ -100,6 +149,11 @@ class TestDockuriManifest(unittest.TestCase):
             self.assertEqual(schema.get("type"), "object")
             self.assertIs(schema.get("additionalProperties"), False)
 
+            output_schema = op.get("outputSchema")
+            self.assertIsInstance(output_schema, dict)
+            assert isinstance(output_schema, dict)
+            self.assertIn("type", output_schema)
+
         self.assertEqual(seen_ids, EXPECTED_OPERATION_IDS)
 
     def test_runtime_refs_resolve_and_invoke_all_six_operations(self) -> None:
@@ -117,13 +171,20 @@ class TestDockuriManifest(unittest.TestCase):
         }
         self.assertEqual(set(callables.keys()), EXPECTED_OPERATION_IDS)
 
+        schemas: dict[str, dict[str, Any]] = {
+            str(op["id"]): cast(dict[str, Any], op["outputSchema"]) for op in operations
+        }
         parse_process_uri = callables["parse_diagit_process_uri"]
-        self.assertIsInstance(parse_process_uri("diagit://fleet/query/summary"), FleetSummary)
+        parsed_uri = parse_process_uri("diagit://fleet/query/summary")
+        self.assertIsInstance(parsed_uri, FleetSummary)
+        _assert_matches_schema(asdict(parsed_uri), schemas["parse_diagit_process_uri"])
         with self.assertRaises(InvalidProcessUri):
             parse_process_uri("https://example.com")
 
         parse_dsl = callables["parse_diagit_dsl"]
-        self.assertIsInstance(parse_dsl("```diagitdsl\nQUERY SUMMARY\n```"), FleetSummary)
+        parsed_dsl = parse_dsl("```diagitdsl\nQUERY SUMMARY\n```")
+        self.assertIsInstance(parsed_dsl, FleetSummary)
+        _assert_matches_schema(asdict(parsed_dsl), schemas["parse_diagit_dsl"])
         with self.assertRaises(DslError):
             parse_dsl("QUERY SUMMARY")
 
@@ -132,6 +193,7 @@ class TestDockuriManifest(unittest.TestCase):
         self.assertIsInstance(grammar, str)
         self.assertIn("QUERY", grammar)
         self.assertIn("SUMMARY", grammar)
+        _assert_matches_schema(grammar, schemas["read_diagit_dsl_grammar"])
 
         diagnostics_catalog = callables["read_diagit_diagnostics_catalog"]
         catalog = diagnostics_catalog()
@@ -140,6 +202,7 @@ class TestDockuriManifest(unittest.TestCase):
         first = catalog[0]
         self.assertIsInstance(first, dict)
         self.assertTrue({"code", "id", "severity"}.issubset(first.keys()))
+        _assert_matches_schema(catalog, schemas["read_diagit_diagnostics_catalog"])
 
         responsibility_boundary = callables["read_diagit_responsibility_boundary"]
         boundary = responsibility_boundary()
@@ -147,6 +210,7 @@ class TestDockuriManifest(unittest.TestCase):
         self.assertEqual(boundary.get("owner"), "diagit")
         self.assertTrue(boundary.get("owns"))
         self.assertTrue(boundary.get("excludes"))
+        _assert_matches_schema(boundary, schemas["read_diagit_responsibility_boundary"])
 
         action_id = callables["compute_diagit_action_id"]
         digest_a = action_id("delete_branch", "semcod/diagit", {"branch": "ticket/1"})
@@ -156,3 +220,4 @@ class TestDockuriManifest(unittest.TestCase):
         self.assertEqual(digest_a, digest_b)
         self.assertNotEqual(digest_a, digest_c)
         self.assertTrue(all(ch in "0123456789abcdef" for ch in digest_a))
+        _assert_matches_schema(digest_a, schemas["compute_diagit_action_id"])
