@@ -26,6 +26,9 @@
             "minLength": 1
           }
         }
+      },
+      "outputSchema": {
+        "type": "object"
       }
     },
     {
@@ -48,6 +51,9 @@
             "minLength": 1
           }
         }
+      },
+      "outputSchema": {
+        "type": "object"
       }
     },
     {
@@ -62,6 +68,10 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {}
+      },
+      "outputSchema": {
+        "type": "string",
+        "minLength": 1
       }
     },
     {
@@ -76,6 +86,64 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {}
+      },
+      "outputSchema": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "code",
+            "category",
+            "severity",
+            "error_class",
+            "retryable",
+            "message",
+            "repair_uri"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "code": {
+              "type": "string",
+              "minLength": 1
+            },
+            "category": {
+              "type": "string",
+              "minLength": 1
+            },
+            "severity": {
+              "type": "string",
+              "enum": [
+                "INFO",
+                "WARNING",
+                "ERROR",
+                "CRITICAL"
+              ]
+            },
+            "error_class": {
+              "type": "string",
+              "minLength": 1
+            },
+            "retryable": {
+              "type": "boolean"
+            },
+            "message": {
+              "type": "string",
+              "minLength": 1
+            },
+            "repair_uri": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        }
       }
     },
     {
@@ -90,6 +158,44 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {}
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "owner",
+          "owns",
+          "excludes",
+          "peer_boundaries",
+          "daemon_polling_contract"
+        ],
+        "properties": {
+          "owner": {
+            "const": "diagit"
+          },
+          "owns": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "excludes": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "peer_boundaries": {
+            "type": "object"
+          },
+          "daemon_polling_contract": {
+            "type": "object"
+          }
+        }
       }
     },
     {
@@ -124,6 +230,10 @@
             }
           }
         }
+      },
+      "outputSchema": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$"
       }
     }
   ]

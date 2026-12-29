@@ -5,8 +5,11 @@ import json
 import sys
 import unittest
 from collections.abc import Callable
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any, cast
+
+from jsonschema import Draft202012Validator  # type: ignore[import-untyped]
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC_DIR = ROOT / "src"
@@ -100,6 +103,11 @@ class TestDockuriManifest(unittest.TestCase):
             self.assertEqual(schema.get("type"), "object")
             self.assertIs(schema.get("additionalProperties"), False)
 
+            output_schema = op.get("outputSchema")
+            self.assertIsInstance(output_schema, dict)
+            assert isinstance(output_schema, dict)
+            Draft202012Validator.check_schema(output_schema)
+
         self.assertEqual(seen_ids, EXPECTED_OPERATION_IDS)
 
     def test_runtime_refs_resolve_and_invoke_all_six_operations(self) -> None:
@@ -117,13 +125,20 @@ class TestDockuriManifest(unittest.TestCase):
         }
         self.assertEqual(set(callables.keys()), EXPECTED_OPERATION_IDS)
 
+        schemas: dict[str, dict[str, Any]] = {
+            str(op["id"]): cast(dict[str, Any], op["outputSchema"]) for op in operations
+        }
         parse_process_uri = callables["parse_diagit_process_uri"]
-        self.assertIsInstance(parse_process_uri("diagit://fleet/query/summary"), FleetSummary)
+        parsed_uri = parse_process_uri("diagit://fleet/query/summary")
+        self.assertIsInstance(parsed_uri, FleetSummary)
+        Draft202012Validator(schemas["parse_diagit_process_uri"]).validate(asdict(parsed_uri))
         with self.assertRaises(InvalidProcessUri):
             parse_process_uri("https://example.com")
 
         parse_dsl = callables["parse_diagit_dsl"]
-        self.assertIsInstance(parse_dsl("```diagitdsl\nQUERY SUMMARY\n```"), FleetSummary)
+        parsed_dsl = parse_dsl("```diagitdsl\nQUERY SUMMARY\n```")
+        self.assertIsInstance(parsed_dsl, FleetSummary)
+        Draft202012Validator(schemas["parse_diagit_dsl"]).validate(asdict(parsed_dsl))
         with self.assertRaises(DslError):
             parse_dsl("QUERY SUMMARY")
 
@@ -132,6 +147,7 @@ class TestDockuriManifest(unittest.TestCase):
         self.assertIsInstance(grammar, str)
         self.assertIn("QUERY", grammar)
         self.assertIn("SUMMARY", grammar)
+        Draft202012Validator(schemas["read_diagit_dsl_grammar"]).validate(grammar)
 
         diagnostics_catalog = callables["read_diagit_diagnostics_catalog"]
         catalog = diagnostics_catalog()
@@ -140,6 +156,7 @@ class TestDockuriManifest(unittest.TestCase):
         first = catalog[0]
         self.assertIsInstance(first, dict)
         self.assertTrue({"code", "id", "severity"}.issubset(first.keys()))
+        Draft202012Validator(schemas["read_diagit_diagnostics_catalog"]).validate(catalog)
 
         responsibility_boundary = callables["read_diagit_responsibility_boundary"]
         boundary = responsibility_boundary()
@@ -147,6 +164,7 @@ class TestDockuriManifest(unittest.TestCase):
         self.assertEqual(boundary.get("owner"), "diagit")
         self.assertTrue(boundary.get("owns"))
         self.assertTrue(boundary.get("excludes"))
+        Draft202012Validator(schemas["read_diagit_responsibility_boundary"]).validate(boundary)
 
         action_id = callables["compute_diagit_action_id"]
         digest_a = action_id("delete_branch", "semcod/diagit", {"branch": "ticket/1"})
@@ -156,3 +174,4 @@ class TestDockuriManifest(unittest.TestCase):
         self.assertEqual(digest_a, digest_b)
         self.assertNotEqual(digest_a, digest_c)
         self.assertTrue(all(ch in "0123456789abcdef" for ch in digest_a))
+        Draft202012Validator(schemas["compute_diagit_action_id"]).validate(digest_a)
