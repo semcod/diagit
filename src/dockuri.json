@@ -1,0 +1,130 @@
+{
+  "schema": "wellmanifest.dockuri/manifest/v1",
+  "app": "semcod-diagit",
+  "version": "1.0.0",
+  "repository": "https://github.com/semcod/diagit",
+  "authority": "catalog_only_no_execution_grant",
+  "grants_execution_authority": false,
+  "operations": [
+    {
+      "id": "parse_diagit_process_uri",
+      "uri": "proc://semcod-diagit/parse-process-uri/v1",
+      "description": "Parse an allowlisted diagit:// process URI into its corresponding CQRS message.",
+      "effects": [
+        "pure"
+      ],
+      "runtimeRef": "src/diagit/uri.py:parse_process_uri",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "uri"
+        ],
+        "properties": {
+          "uri": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    {
+      "id": "parse_diagit_dsl",
+      "uri": "proc://semcod-diagit/parse-dsl/v1",
+      "description": "Deterministically parse one fenced diagitdsl statement into a typed CQRS message.",
+      "effects": [
+        "pure"
+      ],
+      "runtimeRef": "src/diagit/dsl.py:parse_dsl",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "source"
+        ],
+        "properties": {
+          "source": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    {
+      "id": "read_diagit_dsl_grammar",
+      "uri": "proc://semcod-diagit/read-dsl-grammar/v1",
+      "description": "Read the bundled GBNF grammar text defining the Diagit request DSL.",
+      "effects": [
+        "read"
+      ],
+      "runtimeRef": "src/diagit/dsl.py:grammar_text",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "id": "read_diagit_diagnostics_catalog",
+      "uri": "proc://semcod-diagit/read-diagnostics-catalog/v1",
+      "description": "Return the versioned catalog of registered Diagit diagnostic definitions.",
+      "effects": [
+        "read"
+      ],
+      "runtimeRef": "src/diagit/diagnostics.py:diagnostics_catalog",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "id": "read_diagit_responsibility_boundary",
+      "uri": "proc://semcod-diagit/read-responsibility-boundary/v1",
+      "description": "Return the declared Diagit responsibility boundary metadata from the diagnostic registry.",
+      "effects": [
+        "read"
+      ],
+      "runtimeRef": "src/diagit/diagnostics.py:responsibility_boundary",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      }
+    },
+    {
+      "id": "compute_diagit_action_id",
+      "uri": "proc://semcod-diagit/compute-action-id/v1",
+      "description": "Compute the deterministic SHA-256 identifier for a control-plan action specification.",
+      "effects": [
+        "pure"
+      ],
+      "runtimeRef": "src/diagit/control_dsl.py:action_id",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "repository_id",
+          "parameters"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "minLength": 1
+          },
+          "repository_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "parameters": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  ]
+}
