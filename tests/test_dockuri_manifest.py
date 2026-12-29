@@ -13,13 +13,6 @@ SRC_DIR = ROOT / "src"
 PKG_DIR = SRC_DIR / "diagit"
 MANIFEST_PATH = SRC_DIR / "dockuri.json"
 
-if str(SRC_DIR) not in sys.path:
-    sys.path.insert(0, str(SRC_DIR))
-
-from diagit.dsl import DslError
-from diagit.messages import FleetSummary
-from diagit.uri import InvalidProcessUri
-
 EXPECTED_OPERATION_IDS = {
     "parse_diagit_process_uri",
     "parse_diagit_dsl",
@@ -110,6 +103,13 @@ class TestDockuriManifest(unittest.TestCase):
         self.assertEqual(seen_ids, EXPECTED_OPERATION_IDS)
 
     def test_runtime_refs_resolve_and_invoke_all_six_operations(self) -> None:
+        if str(SRC_DIR) not in sys.path:
+            sys.path.insert(0, str(SRC_DIR))
+
+        from diagit.dsl import DslError
+        from diagit.messages import FleetSummary
+        from diagit.uri import InvalidProcessUri
+
         manifest = _load_manifest()
         operations = manifest["operations"]
         callables: dict[str, Callable[..., Any]] = {
