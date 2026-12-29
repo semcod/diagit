@@ -1,0 +1,90 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-137",
+  "summary": "Add read-only DockURI v1 catalog and live conformance tests for diagit",
+  "workstream": "application",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-137/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "src/dockuri.json",
+    "tests/test_dockuri_manifest.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "d789ec0f00fa1bf82ca950c25604e6841176db5a",
+    "architecture": {
+      "components": [
+        {
+          "name": "diagit-dockuri-catalog",
+          "paths": [
+            "src/dockuri.json",
+            "tests/test_dockuri_manifest.py"
+          ]
+        }
+      ],
+      "dataChanges": [],
+      "decision": "Expose six existing pure/read Diagit functions via a closed, non-authoritative DockURI v1 manifest (src/dockuri.json) and verify schema, runtimeRef resolution, and live invocations with zero-skip conformance tests (tests/test_dockuri_manifest.py).",
+      "interfaceChanges": [],
+      "responsibilityChanges": false,
+      "rollback": "Remove src/dockuri.json and tests/test_dockuri_manifest.py; no existing module or runtime schema is modified.",
+      "status": "accepted",
+      "ui": {
+        "evidence": [],
+        "impact": "none",
+        "states": []
+      }
+    },
+    "budgets": {
+      "maxAffectedComponents": 1,
+      "maxImplementationFiles": 2,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "complexity": "S",
+    "estimatedMinutes": 30,
+    "nonGoals": [
+      "Do not modify existing Diagit runtime modules, DSL grammars, or CLI behavior.",
+      "Do not grant execution authority or expose mutating Git/GitHub/OneDev operations.",
+      "Do not add runtime dependencies or skip guards in tests."
+    ],
+    "outcome": "Diagit publishes a closed, read-only/pure DockURI v1 catalog covering six existing operations with zero-skip live conformance tests.",
+    "runtimeDependencies": [],
+    "targetBranch": "main",
+    "validation": [
+      {
+        "commands": [
+          "python -m pytest -q tests/test_dockuri_manifest.py"
+        ],
+        "criterion": "AC-1",
+        "evidence": "Manifest schema, app identity, non-authoritative flags, unique IDs/URIs, pure/read effects, and closed inputSchemas pass validation."
+      },
+      {
+        "commands": [
+          "python -m pytest -q tests/test_dockuri_manifest.py"
+        ],
+        "criterion": "AC-2",
+        "evidence": "All six runtimeRef targets resolve under src/diagit/ and pass live positive and negative invocations without skips."
+      },
+      {
+        "commands": [
+          "sh scripts/verify",
+          "./project/governance-check.sh"
+        ],
+        "criterion": "AC-3",
+        "evidence": "ruff, mypy --strict, full pytest suite, verify-dsl, wheel build, and governance-check pass cleanly."
+      }
+    ]
+  }
+}
