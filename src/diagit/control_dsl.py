@@ -233,6 +233,139 @@ def _plan_blocker(
     return blocker
 
 
+def _plan_default_branch(
+    snapshot: audit_pb2.RemoteRepositorySnapshot,
+    rename_default_to_main: bool,
+    actions: list[audit_pb2.ControlAction],
+    blockers: list[audit_pb2.Finding],
+) -> None:
+    default = next(
+        (branch for branch in snapshot.branches if branch.name == snapshot.default_branch),
+        None,
+    )
+    main_exists = any(branch.name == "main" for branch in snapshot.branches)
+    if rename_default_to_main and default is not None and not main_exists:
+        parameters = {"branch": default.name, "expected_head": default.head_sha}
+        actions.append(
+            audit_pb2.ControlAction(
+                action_id=action_id("rename_branch_to_main", snapshot.repository_id, parameters),
+                kind=audit_pb2.CONTROL_ACTION_RENAME_BRANCH_TO_MAIN,
+                repository_id=snapshot.repository_id,
+                process_uri=f"diagit://github/{snapshot.repository_id}/branch/{default.name}/rename-main",
+                parameters=parameters,
+            )
+        )
+    else:
+        blockers.extend(
+            _plan_blocker(item, snapshot.repository_id)
+            for item in snapshot.findings
+            if item.code == "DEFAULT_BRANCH_NOT_MAIN"
+        )
+
+
+def _plan_branches(
+    snapshot: audit_pb2.RemoteRepositorySnapshot,
+    archive_unmerged: bool,
+    green_pull_keys: set[tuple[str, str]],
+    actions: list[audit_pb2.ControlAction],
+    blockers: list[audit_pb2.Finding],
+) -> dict[tuple[str, str], str]:
+    archive_actions: dict[tuple[str, str], str] = {}
+    for branch in sorted(snapshot.branches, key=lambda item: item.name):
+        if branch.name == "main":
+            continue
+        if not branch.merged_into_main:
+            if (branch.name, branch.head_sha) in green_pull_keys:
+                continue
+            if not archive_unmerged:
+                blockers.extend(
+                    _plan_blocker(item, snapshot.repository_id)
+                    for item in snapshot.findings
+                    if item.code == "UNMERGED_REMOTE_BRANCH"
+                    and item.evidence.get("branch") == branch.name
+                )
+                continue
+            tag = f"diagit/archive/{branch.name}-{branch.head_sha[:12]}"
+            archive_parameters = {
+                "branch": branch.name,
+                "expected_head": branch.head_sha,
+                "tag": tag,
+            }
+            archive_id = action_id("archive_branch", snapshot.repository_id, archive_parameters)
+            actions.append(
+                audit_pb2.ControlAction(
+                    action_id=archive_id,
+                    kind=audit_pb2.CONTROL_ACTION_ARCHIVE_BRANCH,
+                    repository_id=snapshot.repository_id,
+                    process_uri=f"diagit://github/{snapshot.repository_id}/branch/{branch.name}/archive",
+                    parameters=archive_parameters,
+                )
+            )
+            archive_actions[(branch.name, branch.head_sha)] = archive_id
+        parameters = {"branch": branch.name, "expected_head": branch.head_sha}
+        dependency = archive_actions.get((branch.name, branch.head_sha))
+        if dependency:
+            parameters["depends_on_action_id"] = dependency
+        actions.append(
+            audit_pb2.ControlAction(
+                action_id=action_id("delete_branch", snapshot.repository_id, parameters),
+                kind=audit_pb2.CONTROL_ACTION_DELETE_BRANCH,
+                repository_id=snapshot.repository_id,
+                process_uri=f"diagit://github/{snapshot.repository_id}/branch/{branch.name}/delete",
+                parameters=parameters,
+            )
+        )
+    return archive_actions
+
+
+def _plan_pull_requests(
+    snapshot: audit_pb2.RemoteRepositorySnapshot,
+    merged_branches: set[str],
+    green_pull_keys: set[tuple[str, str]],
+    archive_actions: dict[tuple[str, str], str],
+    actions: list[audit_pb2.ControlAction],
+    blockers: list[audit_pb2.Finding],
+) -> None:
+    for pull in sorted(snapshot.open_pull_requests, key=lambda item: item.number):
+        dependency = archive_actions.get((pull.head_branch, pull.head_sha), "")
+        if (pull.head_branch, pull.head_sha) in green_pull_keys:
+            blockers.append(
+                finding(
+                    "PR_GREEN_REQUIRES_MERGE",
+                    evidence={
+                        "repository": snapshot.repository_id,
+                        "number": str(pull.number),
+                        "head_sha": pull.head_sha,
+                    },
+                )
+            )
+            continue
+        if pull.head_branch not in merged_branches and not dependency:
+            blockers.append(
+                finding(
+                    "OPEN_PR_REQUIRES_VALIDATION",
+                    evidence={
+                        "repository": snapshot.repository_id,
+                        "number": str(pull.number),
+                        "head_sha": pull.head_sha,
+                    },
+                )
+            )
+            continue
+        parameters = {"number": str(pull.number), "expected_head": pull.head_sha}
+        if dependency:
+            parameters["depends_on_action_id"] = dependency
+        actions.append(
+            audit_pb2.ControlAction(
+                action_id=action_id("close_pull_request", snapshot.repository_id, parameters),
+                kind=audit_pb2.CONTROL_ACTION_CLOSE_PULL_REQUEST,
+                repository_id=snapshot.repository_id,
+                process_uri=f"diagit://github/{snapshot.repository_id}/pull-request/{pull.number}/close",
+                parameters=parameters,
+            )
+        )
+
+
 def governance_plan(
     organization: str,
     source_run_id: str,
@@ -251,30 +384,9 @@ def governance_plan(
             )
             continue
         if snapshot.default_branch != "main":
-            default = next(
-                (branch for branch in snapshot.branches if branch.name == snapshot.default_branch),
-                None,
-            )
-            main_exists = any(branch.name == "main" for branch in snapshot.branches)
-            if rename_default_to_main and default is not None and not main_exists:
-                parameters = {"branch": default.name, "expected_head": default.head_sha}
-                actions.append(
-                    audit_pb2.ControlAction(
-                        action_id=action_id("rename_branch_to_main", snapshot.repository_id, parameters),
-                        kind=audit_pb2.CONTROL_ACTION_RENAME_BRANCH_TO_MAIN,
-                        repository_id=snapshot.repository_id,
-                        process_uri=f"diagit://github/{snapshot.repository_id}/branch/{default.name}/rename-main",
-                        parameters=parameters,
-                    )
-                )
-            else:
-                blockers.extend(
-                    _plan_blocker(item, snapshot.repository_id)
-                    for item in snapshot.findings
-                    if item.code == "DEFAULT_BRANCH_NOT_MAIN"
-                )
+            _plan_default_branch(snapshot, rename_default_to_main, actions, blockers)
             continue
-        merged_branches = {branch.name: branch for branch in snapshot.branches if branch.merged_into_main}
+        merged_branches = {branch.name for branch in snapshot.branches if branch.merged_into_main}
         green_pull_keys = {
             (pull.head_branch, pull.head_sha)
             for pull in snapshot.open_pull_requests
@@ -285,89 +397,8 @@ def governance_plan(
             and pull.review_decision in {"", "APPROVED"}
             and pull.head_branch not in merged_branches
         }
-        archive_actions: dict[tuple[str, str], str] = {}
-        for branch in sorted(snapshot.branches, key=lambda item: item.name):
-            if branch.name == "main":
-                continue
-            if not branch.merged_into_main:
-                if (branch.name, branch.head_sha) in green_pull_keys:
-                    continue
-                if not archive_unmerged:
-                    blockers.extend(
-                        _plan_blocker(item, snapshot.repository_id)
-                        for item in snapshot.findings
-                        if item.code == "UNMERGED_REMOTE_BRANCH"
-                        and item.evidence.get("branch") == branch.name
-                    )
-                    continue
-                tag = f"diagit/archive/{branch.name}-{branch.head_sha[:12]}"
-                archive_parameters = {
-                    "branch": branch.name,
-                    "expected_head": branch.head_sha,
-                    "tag": tag,
-                }
-                archive_id = action_id("archive_branch", snapshot.repository_id, archive_parameters)
-                actions.append(
-                    audit_pb2.ControlAction(
-                        action_id=archive_id,
-                        kind=audit_pb2.CONTROL_ACTION_ARCHIVE_BRANCH,
-                        repository_id=snapshot.repository_id,
-                        process_uri=f"diagit://github/{snapshot.repository_id}/branch/{branch.name}/archive",
-                        parameters=archive_parameters,
-                    )
-                )
-                archive_actions[(branch.name, branch.head_sha)] = archive_id
-            parameters = {"branch": branch.name, "expected_head": branch.head_sha}
-            dependency = archive_actions.get((branch.name, branch.head_sha))
-            if dependency:
-                parameters["depends_on_action_id"] = dependency
-            actions.append(
-                audit_pb2.ControlAction(
-                    action_id=action_id("delete_branch", snapshot.repository_id, parameters),
-                    kind=audit_pb2.CONTROL_ACTION_DELETE_BRANCH,
-                    repository_id=snapshot.repository_id,
-                    process_uri=f"diagit://github/{snapshot.repository_id}/branch/{branch.name}/delete",
-                    parameters=parameters,
-                )
-            )
-        for pull in sorted(snapshot.open_pull_requests, key=lambda item: item.number):
-            dependency = archive_actions.get((pull.head_branch, pull.head_sha), "")
-            if (pull.head_branch, pull.head_sha) in green_pull_keys:
-                blockers.append(
-                    finding(
-                        "PR_GREEN_REQUIRES_MERGE",
-                        evidence={
-                            "repository": snapshot.repository_id,
-                            "number": str(pull.number),
-                            "head_sha": pull.head_sha,
-                        },
-                    )
-                )
-                continue
-            if pull.head_branch not in merged_branches and not dependency:
-                blockers.append(
-                    finding(
-                        "OPEN_PR_REQUIRES_VALIDATION",
-                        evidence={
-                            "repository": snapshot.repository_id,
-                            "number": str(pull.number),
-                            "head_sha": pull.head_sha,
-                        },
-                    )
-                )
-                continue
-            parameters = {"number": str(pull.number), "expected_head": pull.head_sha}
-            if dependency:
-                parameters["depends_on_action_id"] = dependency
-            actions.append(
-                audit_pb2.ControlAction(
-                    action_id=action_id("close_pull_request", snapshot.repository_id, parameters),
-                    kind=audit_pb2.CONTROL_ACTION_CLOSE_PULL_REQUEST,
-                    repository_id=snapshot.repository_id,
-                    process_uri=f"diagit://github/{snapshot.repository_id}/pull-request/{pull.number}/close",
-                    parameters=parameters,
-                )
-            )
+        archive_actions = _plan_branches(snapshot, archive_unmerged, green_pull_keys, actions, blockers)
+        _plan_pull_requests(snapshot, merged_branches, green_pull_keys, archive_actions, actions, blockers)
     plan_material = (
         f"{organization}\0{source_run_id}\0archive={archive_unmerged}\0"
         f"rename={rename_default_to_main}"

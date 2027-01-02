@@ -25,7 +25,7 @@ from diagit.control_dsl import (
     write_plan,
 )
 from diagit.desired_inventory import load_desired_inventory, reconcile_remote_inventory
-from diagit.diagnostics import diagnostic
+from diagit.diagnostics import DiagnosticDefinition, diagnostic
 from diagit.domain import finding
 from diagit.infrastructure.event_store import EventStore
 from diagit.infrastructure.github import GitHubProvider
@@ -128,6 +128,167 @@ def _exact_base_sha(
         ),
         "",
     )
+
+
+def _bootstrap_bindings(
+    route: SkillRoute, routed_findings: list[audit_pb2.Finding], base_sha: str
+) -> dict[str, str]:
+    if route.operation_id != "repository:bootstrap":
+        return {}
+    visibility = {
+        item.evidence.get("visibility", "") for item in routed_findings
+    }
+    if base_sha or visibility != {"private"}:
+        raise ValueError(
+            "repository bootstrap requires observed absence and explicit private visibility"
+        )
+    desired_default_branch = _exact_desired_value(
+        routed_findings, "default_branch"
+    )
+    if desired_default_branch != "main":
+        raise ValueError(
+            "repository bootstrap requires desired default branch main"
+        )
+    return {
+        "desired_visibility": "private",
+        "desired_default_branch": desired_default_branch,
+        "desired_profile_ref": _exact_desired_value(
+            routed_findings, "profile_ref"
+        ),
+        "desired_inventory_digest": _exact_desired_value(
+            routed_findings, "inventory_digest"
+        ),
+        "grant_single_use": "true",
+        "secret_material_included": "false",
+    }
+
+
+def _repair_instruction(
+    repository_id: str,
+    route: SkillRoute,
+    routed_findings: list[audit_pb2.Finding],
+    definitions: list[DiagnosticDefinition],
+    counts: Counter[str],
+    finding_digest: str,
+    desired_state_digest: str,
+) -> str:
+    instruction_lines = [
+        f"Resolve current Diagit findings for {repository_id}.",
+        "Preserve unrelated changes. Run the repository verification gate and return independent validator evidence.",
+        f"Governed operation: {route.operation_id}.",
+        f"Governed skill: {route.skill_id}.",
+        f"Finding digest: {finding_digest}.",
+        f"Desired-state digest: {desired_state_digest}.",
+        "Findings:",
+    ]
+    for definition in definitions:
+        matches = sorted(
+            (
+                item
+                for item in routed_findings
+                if item.code == definition.code
+            ),
+            key=lambda item: item.fingerprint,
+        )
+        samples = [
+            ", ".join(
+                f"{key}={value}"
+                for key, value in sorted(item.evidence.items())
+            )
+            for item in matches[:3]
+            if item.evidence
+        ]
+        evidence = f" Evidence: {'; '.join(samples)}." if samples else ""
+        if len(matches) > len(samples):
+            evidence += f" Additional occurrences: {len(matches) - len(samples)}."
+        instruction_lines.append(
+            f"- {definition.diagnostic_id} {definition.code} x{counts[definition.code]}: "
+            f"{definition.message}{evidence}"
+        )
+    instruction = "\n".join(instruction_lines)
+    if len(instruction) > 2000:
+        instruction = (
+            instruction[:1960].rstrip()
+            + "\n[Evidence truncated; re-audit current state.]"
+        )
+    return instruction
+
+
+def _generated_plan_entry(
+    common: dict[str, Any],
+    plan: audit_pb2.ControlPlan,
+    filename: str,
+    route: SkillRoute,
+    finding_digest: str,
+    desired_state_digest: str,
+    base_sha: str,
+) -> dict[str, Any]:
+    return {
+        **common,
+        "digest": plan.digest,
+        "path": filename,
+        "follow_up_operations": (
+            [
+                "repository:register-mirror",
+                "repository:profile-validate",
+                "repository:profile-apply",
+                "diagit:re-audit",
+            ]
+            if route.operation_id == "repository:bootstrap"
+            else []
+        ),
+        "grant_requirements": {
+            "external": True,
+            "plan_digest": plan.digest,
+            "operation_id": route.operation_id,
+            "finding_digest": finding_digest,
+            "desired_state_digest": desired_state_digest,
+            "exact_base_sha": base_sha or None,
+            "single_use": True,
+        },
+        "expected_terminal_receipt": {
+            "schema": "diagit.expected-terminal-receipt/v1",
+            "plan_digest": plan.digest,
+            "operation_id": route.operation_id,
+            "target_repository": common["repository_id"],
+            "status": "succeeded",
+            "requires": [
+                "external-grant",
+                "doctor-evidence",
+                "repair-receipt",
+                "independent-validator-exact-head",
+                "eql-readback",
+            ],
+        },
+    }
+
+
+def _write_repair_manifest(
+    output_dir: Path,
+    scope: str,
+    run_id: str,
+    generated: list[dict[str, Any]],
+    deduplicated: list[dict[str, Any]],
+) -> dict[str, Any]:
+    manifest = {
+        "schema": "diagit.repair-plan-set/v1",
+        "organization": scope,
+        "source_run_id": run_id,
+        "plan_count": len(generated),
+        "finding_count": sum(
+            int(item["finding_count"]) for item in [*generated, *deduplicated]
+        ),
+        "deduplicated_plan_count": len(deduplicated),
+        "deduplicated_plans": deduplicated,
+        "plans": generated,
+    }
+    manifest_path = output_dir / "manifest.json"
+    descriptor = os.open(manifest_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    os.fchmod(descriptor, 0o600)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+        json.dump(manifest, handle, indent=2, sort_keys=True)
+        handle.write("\n")
+    return {**manifest, "output": str(manifest_path)}
 
 
 class ControlService:
@@ -493,74 +654,11 @@ class ControlService:
                     snapshot.repository_id, routed_findings
                 )
                 base_sha = _exact_base_sha(snapshot)
-                if route.operation_id == "repository:bootstrap":
-                    visibility = {
-                        item.evidence.get("visibility", "") for item in routed_findings
-                    }
-                    if base_sha or visibility != {"private"}:
-                        raise ValueError(
-                            "repository bootstrap requires observed absence and explicit private visibility"
-                        )
-                    desired_default_branch = _exact_desired_value(
-                        routed_findings, "default_branch"
-                    )
-                    if desired_default_branch != "main":
-                        raise ValueError(
-                            "repository bootstrap requires desired default branch main"
-                        )
-                    bootstrap_bindings = {
-                        "desired_visibility": "private",
-                        "desired_default_branch": desired_default_branch,
-                        "desired_profile_ref": _exact_desired_value(
-                            routed_findings, "profile_ref"
-                        ),
-                        "desired_inventory_digest": _exact_desired_value(
-                            routed_findings, "inventory_digest"
-                        ),
-                        "grant_single_use": "true",
-                        "secret_material_included": "false",
-                    }
-                else:
-                    bootstrap_bindings = {}
-                instruction_lines = [
-                    f"Resolve current Diagit findings for {snapshot.repository_id}.",
-                    "Preserve unrelated changes. Run the repository verification gate and return independent validator evidence.",
-                    f"Governed operation: {route.operation_id}.",
-                    f"Governed skill: {route.skill_id}.",
-                    f"Finding digest: {finding_digest}.",
-                    f"Desired-state digest: {desired_state_digest}.",
-                    "Findings:",
-                ]
-                for definition in definitions:
-                    matches = sorted(
-                        (
-                            item
-                            for item in routed_findings
-                            if item.code == definition.code
-                        ),
-                        key=lambda item: item.fingerprint,
-                    )
-                    samples = [
-                        ", ".join(
-                            f"{key}={value}"
-                            for key, value in sorted(item.evidence.items())
-                        )
-                        for item in matches[:3]
-                        if item.evidence
-                    ]
-                    evidence = f" Evidence: {'; '.join(samples)}." if samples else ""
-                    if len(matches) > len(samples):
-                        evidence += f" Additional occurrences: {len(matches) - len(samples)}."
-                    instruction_lines.append(
-                        f"- {definition.diagnostic_id} {definition.code} x{counts[definition.code]}: "
-                        f"{definition.message}{evidence}"
-                    )
-                instruction = "\n".join(instruction_lines)
-                if len(instruction) > 2000:
-                    instruction = (
-                        instruction[:1960].rstrip()
-                        + "\n[Evidence truncated; re-audit current state.]"
-                    )
+                bootstrap_bindings = _bootstrap_bindings(route, routed_findings, base_sha)
+                instruction = _repair_instruction(
+                    snapshot.repository_id, route, routed_findings, definitions, counts,
+                    finding_digest, desired_state_digest,
+                )
                 governance_bindings = {
                     "operation_id": route.operation_id,
                     "skill_id": route.skill_id,
@@ -613,66 +711,13 @@ class ControlService:
                     )
                 )
                 generated.append(
-                    {
-                        **common,
-                        "digest": plan.digest,
-                        "path": filename,
-                        "follow_up_operations": (
-                            [
-                                "repository:register-mirror",
-                                "repository:profile-validate",
-                                "repository:profile-apply",
-                                "diagit:re-audit",
-                            ]
-                            if route.operation_id == "repository:bootstrap"
-                            else []
-                        ),
-                        "grant_requirements": {
-                            "external": True,
-                            "plan_digest": plan.digest,
-                            "operation_id": route.operation_id,
-                            "finding_digest": finding_digest,
-                            "desired_state_digest": desired_state_digest,
-                            "exact_base_sha": base_sha or None,
-                            "single_use": True,
-                        },
-                        "expected_terminal_receipt": {
-                            "schema": "diagit.expected-terminal-receipt/v1",
-                            "plan_digest": plan.digest,
-                            "operation_id": route.operation_id,
-                            "target_repository": snapshot.repository_id,
-                            "status": "succeeded",
-                            "requires": [
-                                "external-grant",
-                                "doctor-evidence",
-                                "repair-receipt",
-                                "independent-validator-exact-head",
-                                "eql-readback",
-                            ],
-                        },
-                    }
+                    _generated_plan_entry(
+                        common, plan, filename, route, finding_digest, desired_state_digest, base_sha
+                    )
                 )
         if events:
             self._record(events)
-        manifest = {
-            "schema": "diagit.repair-plan-set/v1",
-            "organization": scope,
-            "source_run_id": run_id,
-            "plan_count": len(generated),
-            "finding_count": sum(
-                int(item["finding_count"]) for item in [*generated, *deduplicated]
-            ),
-            "deduplicated_plan_count": len(deduplicated),
-            "deduplicated_plans": deduplicated,
-            "plans": generated,
-        }
-        manifest_path = output_dir / "manifest.json"
-        descriptor = os.open(manifest_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        os.fchmod(descriptor, 0o600)
-        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-            json.dump(manifest, handle, indent=2, sort_keys=True)
-            handle.write("\n")
-        return {**manifest, "output": str(manifest_path)}
+        return _write_repair_manifest(output_dir, scope, run_id, generated, deduplicated)
 
     def audit_onedev(self) -> dict[str, Any]:
         if self.onedev is None:
