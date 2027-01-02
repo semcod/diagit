@@ -178,6 +178,132 @@ def _window_repository_diff(
     return added_in_obs, missing_in_obs, shared_repos
 
 
+def _window_runs(
+    partial_receipts: Sequence[dict[str, Any]],
+    raw_root_filter: str | None,
+    root_filter: str | None,
+    run_rows: Sequence[sqlite3.Row],
+) -> tuple[dict[str, dict[str, Any]], int]:
+    receipt_by_run: dict[str, dict[str, Any]] = {}
+    for item in partial_receipts:
+        run_id_val = str(item.get("run_id") or "")
+        if run_id_val:
+            receipt_by_run[run_id_val] = item
+
+    runs_by_id: dict[str, dict[str, Any]] = {}
+    total_matching_root_runs = 0
+    for row in run_rows:
+        run_root = str(row["root"])
+        if raw_root_filter is not None and run_root not in {raw_root_filter, root_filter}:
+            continue
+        total_matching_root_runs += 1
+        run_id_val = str(row["run_id"])
+        started_dt = _parse_utc_timestamp(str(row["started_at"]), field_name="started_at")
+        completed_raw = row["completed_at"]
+        completed_dt = (
+            _parse_utc_timestamp(str(completed_raw), field_name="completed_at")
+            if completed_raw
+            else None
+        )
+        receipt_meta = receipt_by_run.get(run_id_val)
+        incomplete = completed_dt is None or bool(
+            receipt_meta
+            and receipt_meta.get("incomplete", receipt_meta.get("status") != "complete")
+        )
+        updated_dt: datetime | None = None
+        if receipt_meta and isinstance(receipt_meta.get("updated_at_unix"), int | float):
+            updated_dt = datetime.fromtimestamp(
+                float(receipt_meta["updated_at_unix"]), tz=UTC
+            )
+        runs_by_id[run_id_val] = {
+            "rowid": int(row["rowid"]),
+            "run_id": run_id_val,
+            "root": run_root,
+            "started_dt": started_dt,
+            "started_at": _format_utc_timestamp(started_dt),
+            "completed_dt": completed_dt,
+            "completed_at": _format_utc_timestamp(completed_dt) if completed_dt else None,
+            "updated_dt": updated_dt,
+            "incomplete": incomplete,
+            "repository_count": row["repository_count"],
+            "finding_count": row["finding_count"],
+            "duration_ms": row["duration_ms"],
+            "receipt": receipt_meta,
+            "source": "projection+receipt" if receipt_meta else "projection",
+        }
+
+    total_matching_root_runs = _window_merge_receipts(
+        raw_root_filter,
+        receipt_by_run,
+        root_filter,
+        runs_by_id,
+        total_matching_root_runs,
+    )
+    return runs_by_id, total_matching_root_runs
+
+
+def _ordered_window_runs(
+    runs_by_id: dict[str, dict[str, Any]], since_dt: datetime, until_dt: datetime
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+    baselines, in_window_complete, in_window_incomplete = _window_classify_runs(
+        runs_by_id,
+        since_dt,
+        until_dt,
+    )
+
+    baselines.sort(key=lambda item: (item["completed_dt"], item["started_dt"], item["rowid"], item["run_id"]))
+
+    in_window_all = in_window_complete + in_window_incomplete
+    in_window_all.sort(
+        key=lambda item: (
+            item["completed_dt"] or item["updated_dt"] or item["started_dt"],
+            item["started_dt"],
+            item["rowid"],
+            item["run_id"],
+        )
+    )
+    return baselines, in_window_all, in_window_complete, in_window_incomplete
+
+
+def _window_freshness(
+    baseline: dict[str, Any] | None,
+    observation: dict[str, Any] | None,
+    since_dt: datetime,
+    until_dt: datetime,
+    baseline_count: int,
+    complete_count: int,
+    incomplete_count: int,
+) -> dict[str, Any]:
+    baseline_completed_dt = baseline["completed_dt"] if baseline is not None else None
+    obs_completed_dt = observation["completed_dt"] if observation is not None else None
+    ref_dt = obs_completed_dt or (
+        (observation["updated_dt"] or observation["started_dt"])
+        if observation is not None
+        else until_dt
+    )
+    return {
+        "has_baseline_before_window": baseline is not None,
+        "has_observation_in_window": observation is not None,
+        "baseline_before_window_count": baseline_count,
+        "in_window_complete_count": complete_count,
+        "in_window_incomplete_count": incomplete_count,
+        "baseline_completed_at": baseline["completed_at"] if baseline else None,
+        "observation_started_at": observation["started_at"] if observation else None,
+        "observation_completed_at": observation["completed_at"] if observation else None,
+        "observation_is_stale": observation is None and baseline is not None,
+        "baseline_to_since_seconds": (
+            int((since_dt - baseline_completed_dt).total_seconds())
+            if baseline_completed_dt is not None
+            else None
+        ),
+        "baseline_to_reference_seconds": (
+            int((ref_dt - baseline_completed_dt).total_seconds())
+            if baseline_completed_dt is not None
+            else None
+        ),
+    }
+
+
 class Projection:
     def __init__(self, path: Path, *, read_only: bool = False) -> None:
         self.path = path
@@ -252,6 +378,148 @@ class Projection:
             )
         return self.apply(events)
 
+    def _project_worktree_observed(self, event: audit_pb2.AuditEvent, occurred: str) -> None:
+        snapshot = event.worktree_observed.snapshot
+        self.connection.execute(
+            """INSERT OR REPLACE INTO worktrees
+            (repository_id, path, run_id, branch, head_sha, present, dirty,
+             changed_files, untracked_files, ahead, behind, last_commit_unix,
+             writer, ticket_ref, observed_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                snapshot.repository_id,
+                snapshot.path,
+                event.worktree_observed.run_id,
+                snapshot.branch,
+                snapshot.head_sha,
+                int(snapshot.present),
+                int(snapshot.dirty),
+                snapshot.changed_files,
+                snapshot.untracked_files,
+                snapshot.ahead,
+                snapshot.behind,
+                snapshot.last_commit_unix,
+                int(snapshot.writer),
+                snapshot.ticket_ref,
+                occurred,
+            ),
+        )
+
+    def _project_repository_audited(self, event: audit_pb2.AuditEvent) -> None:
+        value = event.repository_audited
+        snapshot = value.snapshot
+        snapshot_json = json.dumps(
+            MessageToDict(snapshot, preserving_proto_field_name=True), sort_keys=True
+        )
+        self.connection.execute(
+            """INSERT OR REPLACE INTO repositories
+            (run_id, repository_id, path, branch, head_sha, dirty, ahead, behind,
+             finding_count, snapshot_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                value.run_id,
+                snapshot.repository_id,
+                snapshot.path,
+                snapshot.branch,
+                snapshot.head_sha,
+                int(snapshot.dirty),
+                snapshot.ahead,
+                snapshot.behind,
+                len(snapshot.findings),
+                snapshot_json,
+            ),
+        )
+        self.connection.execute(
+            "DELETE FROM findings WHERE run_id=? AND repository_id=?",
+            (value.run_id, snapshot.repository_id),
+        )
+        self.connection.executemany(
+            """INSERT INTO findings
+            (run_id, repository_id, code, severity, message, fingerprint, evidence_json,
+             diagnostic_id, category, error_class, retryable)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            [
+                (
+                    value.run_id,
+                    snapshot.repository_id,
+                    item.code,
+                    item.severity,
+                    item.message,
+                    item.fingerprint,
+                    json.dumps(dict(item.evidence), sort_keys=True),
+                    item.diagnostic_id,
+                    item.category,
+                    item.error_class,
+                    int(item.retryable),
+                )
+                for item in snapshot.findings
+            ],
+        )
+
+    def _project_remote_repository_audited(self, event: audit_pb2.AuditEvent) -> None:
+        value = event.remote_repository_audited
+        snapshot = value.snapshot
+        snapshot_json = json.dumps(
+            MessageToDict(snapshot, preserving_proto_field_name=True), sort_keys=True
+        )
+        self.connection.execute(
+            """INSERT OR REPLACE INTO remote_repositories
+            (run_id, repository_id, default_branch, branch_count, open_pr_count,
+             finding_count, snapshot_json) VALUES (?, ?, ?, ?, ?, ?, ?)""",
+            (
+                value.run_id,
+                snapshot.repository_id,
+                snapshot.default_branch,
+                len(snapshot.branches),
+                len(snapshot.open_pull_requests),
+                len(snapshot.findings),
+                snapshot_json,
+            ),
+        )
+
+    def _project_control_plan_generated(self, event: audit_pb2.AuditEvent, occurred: str) -> None:
+        plan = event.control_plan_generated.plan
+        plan_json = json.dumps(
+            MessageToDict(plan, preserving_proto_field_name=True), sort_keys=True
+        )
+        self.connection.execute(
+            """INSERT OR REPLACE INTO control_plans
+            (plan_id, organization, generated_at, digest, status, plan_json)
+            VALUES (?, ?, ?, ?, 'generated', ?)""",
+            (plan.plan_id, plan.organization, occurred, plan.digest, plan_json),
+        )
+
+    def _project_control_plan_applied(self, event: audit_pb2.AuditEvent) -> None:
+        value = event.control_plan_applied
+        receipts_json = json.dumps(
+            MessageToDict(value, preserving_proto_field_name=True), sort_keys=True
+        )
+        statuses = {receipt.status for receipt in value.receipts}
+        status = (
+            "failed"
+            if "failed" in statuses
+            else ("submitted" if "submitted" in statuses else "validated")
+        )
+        self.connection.execute(
+            """UPDATE control_plans SET status=?, grant_id=?, receipts_json=?
+            WHERE plan_id=?""",
+            (status, value.grant_id, receipts_json, value.plan_id),
+        )
+
+    def _project_forge_account_twin_observed(self, event: audit_pb2.AuditEvent) -> None:
+        snapshot = event.forge_account_twin_observed.snapshot
+        snapshot_json = json.dumps(
+            MessageToDict(snapshot, preserving_proto_field_name=True), sort_keys=True
+        )
+        self.connection.execute(
+            """INSERT OR REPLACE INTO forge_account_twins
+            (provider, instance_id, observed_at, map_hash, complete,
+             repository_count, scope_count, snapshot_json)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+            (snapshot.provider, snapshot.instance_id, snapshot.observed_at,
+             snapshot.map_hash, int(snapshot.complete), len(snapshot.repositories),
+             len(snapshot.scopes), snapshot_json),
+        )
+
     def _apply_event(self, event: audit_pb2.AuditEvent) -> None:
         kind = event.WhichOneof("payload")
         occurred = event.occurred_at.ToJsonString()
@@ -262,80 +530,9 @@ class Projection:
                 (value.run_id, value.root, occurred),
             )
         elif kind == "worktree_observed":
-            snapshot = event.worktree_observed.snapshot
-            self.connection.execute(
-                """INSERT OR REPLACE INTO worktrees
-                (repository_id, path, run_id, branch, head_sha, present, dirty,
-                 changed_files, untracked_files, ahead, behind, last_commit_unix,
-                 writer, ticket_ref, observed_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (
-                    snapshot.repository_id,
-                    snapshot.path,
-                    event.worktree_observed.run_id,
-                    snapshot.branch,
-                    snapshot.head_sha,
-                    int(snapshot.present),
-                    int(snapshot.dirty),
-                    snapshot.changed_files,
-                    snapshot.untracked_files,
-                    snapshot.ahead,
-                    snapshot.behind,
-                    snapshot.last_commit_unix,
-                    int(snapshot.writer),
-                    snapshot.ticket_ref,
-                    occurred,
-                ),
-            )
+            self._project_worktree_observed(event, occurred)
         elif kind == "repository_audited":
-            value = event.repository_audited
-            snapshot = value.snapshot
-            snapshot_json = json.dumps(
-                MessageToDict(snapshot, preserving_proto_field_name=True), sort_keys=True
-            )
-            self.connection.execute(
-                """INSERT OR REPLACE INTO repositories
-                (run_id, repository_id, path, branch, head_sha, dirty, ahead, behind,
-                 finding_count, snapshot_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (
-                    value.run_id,
-                    snapshot.repository_id,
-                    snapshot.path,
-                    snapshot.branch,
-                    snapshot.head_sha,
-                    int(snapshot.dirty),
-                    snapshot.ahead,
-                    snapshot.behind,
-                    len(snapshot.findings),
-                    snapshot_json,
-                ),
-            )
-            self.connection.execute(
-                "DELETE FROM findings WHERE run_id=? AND repository_id=?",
-                (value.run_id, snapshot.repository_id),
-            )
-            self.connection.executemany(
-                """INSERT INTO findings
-                (run_id, repository_id, code, severity, message, fingerprint, evidence_json,
-                 diagnostic_id, category, error_class, retryable)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                [
-                    (
-                        value.run_id,
-                        snapshot.repository_id,
-                        item.code,
-                        item.severity,
-                        item.message,
-                        item.fingerprint,
-                        json.dumps(dict(item.evidence), sort_keys=True),
-                        item.diagnostic_id,
-                        item.category,
-                        item.error_class,
-                        int(item.retryable),
-                    )
-                    for item in snapshot.findings
-                ],
-            )
+            self._project_repository_audited(event)
         elif kind == "run_completed":
             value = event.run_completed
             self.connection.execute(
@@ -356,25 +553,7 @@ class Projection:
                 (value.run_id, value.organization, occurred),
             )
         elif kind == "remote_repository_audited":
-            value = event.remote_repository_audited
-            snapshot = value.snapshot
-            snapshot_json = json.dumps(
-                MessageToDict(snapshot, preserving_proto_field_name=True), sort_keys=True
-            )
-            self.connection.execute(
-                """INSERT OR REPLACE INTO remote_repositories
-                (run_id, repository_id, default_branch, branch_count, open_pr_count,
-                 finding_count, snapshot_json) VALUES (?, ?, ?, ?, ?, ?, ?)""",
-                (
-                    value.run_id,
-                    snapshot.repository_id,
-                    snapshot.default_branch,
-                    len(snapshot.branches),
-                    len(snapshot.open_pull_requests),
-                    len(snapshot.findings),
-                    snapshot_json,
-                ),
-            )
+            self._project_remote_repository_audited(event)
         elif kind == "organization_run_completed":
             value = event.organization_run_completed
             self.connection.execute(
@@ -389,46 +568,11 @@ class Projection:
                 ),
             )
         elif kind == "control_plan_generated":
-            plan = event.control_plan_generated.plan
-            plan_json = json.dumps(
-                MessageToDict(plan, preserving_proto_field_name=True), sort_keys=True
-            )
-            self.connection.execute(
-                """INSERT OR REPLACE INTO control_plans
-                (plan_id, organization, generated_at, digest, status, plan_json)
-                VALUES (?, ?, ?, ?, 'generated', ?)""",
-                (plan.plan_id, plan.organization, occurred, plan.digest, plan_json),
-            )
+            self._project_control_plan_generated(event, occurred)
         elif kind == "control_plan_applied":
-            value = event.control_plan_applied
-            receipts_json = json.dumps(
-                MessageToDict(value, preserving_proto_field_name=True), sort_keys=True
-            )
-            statuses = {receipt.status for receipt in value.receipts}
-            status = (
-                "failed"
-                if "failed" in statuses
-                else ("submitted" if "submitted" in statuses else "validated")
-            )
-            self.connection.execute(
-                """UPDATE control_plans SET status=?, grant_id=?, receipts_json=?
-                WHERE plan_id=?""",
-                (status, value.grant_id, receipts_json, value.plan_id),
-            )
+            self._project_control_plan_applied(event)
         elif kind == "forge_account_twin_observed":
-            snapshot = event.forge_account_twin_observed.snapshot
-            snapshot_json = json.dumps(
-                MessageToDict(snapshot, preserving_proto_field_name=True), sort_keys=True
-            )
-            self.connection.execute(
-                """INSERT OR REPLACE INTO forge_account_twins
-                (provider, instance_id, observed_at, map_hash, complete,
-                 repository_count, scope_count, snapshot_json)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-                (snapshot.provider, snapshot.instance_id, snapshot.observed_at,
-                 snapshot.map_hash, int(snapshot.complete), len(snapshot.repositories),
-                 len(snapshot.scopes), snapshot_json),
-            )
+            self._project_forge_account_twin_observed(event)
         self.connection.execute(
             "INSERT OR REPLACE INTO metadata(key, value) VALUES ('last_sequence', ?)",
             (str(event.sequence),),
@@ -855,78 +999,11 @@ class Projection:
                ORDER BY started_at ASC, rowid ASC"""
         ).fetchall()
 
-        receipt_by_run: dict[str, dict[str, Any]] = {}
-        for item in partial_receipts:
-            run_id_val = str(item.get("run_id") or "")
-            if run_id_val:
-                receipt_by_run[run_id_val] = item
-
-        runs_by_id: dict[str, dict[str, Any]] = {}
-        total_matching_root_runs = 0
-        for row in run_rows:
-            run_root = str(row["root"])
-            if raw_root_filter is not None and run_root not in {raw_root_filter, root_filter}:
-                continue
-            total_matching_root_runs += 1
-            run_id_val = str(row["run_id"])
-            started_dt = _parse_utc_timestamp(str(row["started_at"]), field_name="started_at")
-            completed_raw = row["completed_at"]
-            completed_dt = (
-                _parse_utc_timestamp(str(completed_raw), field_name="completed_at")
-                if completed_raw
-                else None
-            )
-            receipt_meta = receipt_by_run.get(run_id_val)
-            incomplete = completed_dt is None or bool(
-                receipt_meta
-                and receipt_meta.get("incomplete", receipt_meta.get("status") != "complete")
-            )
-            updated_dt: datetime | None = None
-            if receipt_meta and isinstance(receipt_meta.get("updated_at_unix"), int | float):
-                updated_dt = datetime.fromtimestamp(
-                    float(receipt_meta["updated_at_unix"]), tz=UTC
-                )
-            runs_by_id[run_id_val] = {
-                "rowid": int(row["rowid"]),
-                "run_id": run_id_val,
-                "root": run_root,
-                "started_dt": started_dt,
-                "started_at": _format_utc_timestamp(started_dt),
-                "completed_dt": completed_dt,
-                "completed_at": _format_utc_timestamp(completed_dt) if completed_dt else None,
-                "updated_dt": updated_dt,
-                "incomplete": incomplete,
-                "repository_count": row["repository_count"],
-                "finding_count": row["finding_count"],
-                "duration_ms": row["duration_ms"],
-                "receipt": receipt_meta,
-                "source": "projection+receipt" if receipt_meta else "projection",
-            }
-
-        total_matching_root_runs = _window_merge_receipts(
-            raw_root_filter,
-            receipt_by_run,
-            root_filter,
-            runs_by_id,
-            total_matching_root_runs,
+        runs_by_id, total_matching_root_runs = _window_runs(
+            partial_receipts, raw_root_filter, root_filter, run_rows
         )
-
-        baselines, in_window_complete, in_window_incomplete = _window_classify_runs(
-            runs_by_id,
-            since_dt,
-            until_dt,
-        )
-
-        baselines.sort(key=lambda item: (item["completed_dt"], item["started_dt"], item["rowid"], item["run_id"]))
-
-        in_window_all = in_window_complete + in_window_incomplete
-        in_window_all.sort(
-            key=lambda item: (
-                item["completed_dt"] or item["updated_dt"] or item["started_dt"],
-                item["started_dt"],
-                item["rowid"],
-                item["run_id"],
-            )
+        baselines, in_window_all, in_window_complete, in_window_incomplete = _ordered_window_runs(
+            runs_by_id, since_dt, until_dt
         )
         baseline, baseline_findings, baseline_repos, obs_findings, obs_repos, observation = _window_select_observation(
             in_window_all,
@@ -951,14 +1028,6 @@ class Projection:
             obs_findings=obs_findings,
         )
 
-        baseline_completed_dt = baseline["completed_dt"] if baseline is not None else None
-        obs_completed_dt = observation["completed_dt"] if observation is not None else None
-        ref_dt = obs_completed_dt or (
-            (observation["updated_dt"] or observation["started_dt"])
-            if observation is not None
-            else until_dt
-        )
-
         added_in_obs, missing_in_obs, shared_repos = _window_repository_diff(
             baseline,
             baseline_repos,
@@ -978,27 +1047,10 @@ class Projection:
                 "repositories": list(selectors),
             },
             "status": status,
-            "freshness": {
-                "has_baseline_before_window": baseline is not None,
-                "has_observation_in_window": observation is not None,
-                "baseline_before_window_count": len(baselines),
-                "in_window_complete_count": len(in_window_complete),
-                "in_window_incomplete_count": len(in_window_incomplete),
-                "baseline_completed_at": baseline["completed_at"] if baseline else None,
-                "observation_started_at": observation["started_at"] if observation else None,
-                "observation_completed_at": observation["completed_at"] if observation else None,
-                "observation_is_stale": observation is None and baseline is not None,
-                "baseline_to_since_seconds": (
-                    int((since_dt - baseline_completed_dt).total_seconds())
-                    if baseline_completed_dt is not None
-                    else None
-                ),
-                "baseline_to_reference_seconds": (
-                    int((ref_dt - baseline_completed_dt).total_seconds())
-                    if baseline_completed_dt is not None
-                    else None
-                ),
-            },
+            "freshness": _window_freshness(
+                baseline, observation, since_dt, until_dt,
+                len(baselines), len(in_window_complete), len(in_window_incomplete),
+            ),
             "coverage": {
                 "comparable": comparable,
                 "reason": reason,
